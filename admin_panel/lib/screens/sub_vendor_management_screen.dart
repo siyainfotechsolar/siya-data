@@ -24,6 +24,7 @@ class SubVendorManagementScreen extends StatefulWidget {
   final List<SubVendor>? debugVendors;
   final List<VendorSiteAssignment>? debugAssignments;
   final List<VendorMaterialTransaction>? debugMaterials;
+  final List<SubVendorMaterialOutward>? debugOutwards;
   final List<VendorPayout>? debugPayouts;
   final List<VendorCustomerPayment>? debugCustomerPayments;
   final List<VendorGstRecovery>? debugGstRecoveries;
@@ -35,6 +36,7 @@ class SubVendorManagementScreen extends StatefulWidget {
     this.debugVendors,
     this.debugAssignments,
     this.debugMaterials,
+    this.debugOutwards,
     this.debugPayouts,
     this.debugCustomerPayments,
     this.debugGstRecoveries,
@@ -81,6 +83,7 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
       _vendors = widget.debugVendors!;
       _assignments = widget.debugAssignments ?? [];
       _allMaterials = widget.debugMaterials ?? [];
+      _allOutwards = widget.debugOutwards ?? [];
       _allPayouts = widget.debugPayouts ?? [];
       _allCustomerPayments = widget.debugCustomerPayments ?? [];
       _allGstRecoveries = widget.debugGstRecoveries ?? [];
@@ -1148,6 +1151,10 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
     final filteredEntries = unified.entries.where((e) {
       if (_materialSourceFilter == 'SITE' && !e.isSiteMaterial) return false;
       if (_materialSourceFilter == 'OUTWARD' && !e.isOutward) return false;
+      if (_materialSourceFilter == 'OUTWARD_UNALLOCATED' &&
+          !(e.originalOutward != null && !e.originalOutward!.isSiteAllocated)) {
+        return false;
+      }
       if (q.isEmpty) return true;
       return e.itemName.toLowerCase().contains(q) ||
           e.vendorName.toLowerCase().contains(q) ||
@@ -1248,6 +1255,7 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                     flex: 2,
                     child: DropdownButtonFormField<String?>(
                       value: _selectedVendorFilter,
+                      isExpanded: true,
                       decoration: InputDecoration(
                         labelText: 'Sub-Vendor',
                         isDense: true,
@@ -1255,8 +1263,16 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                       ),
                       items: [
-                        const DropdownMenuItem(value: null, child: Text('All Sub-Vendors')),
-                        ..._vendors.map((v) => DropdownMenuItem(value: v.id, child: Text('${v.name} (${v.vendorCode})'))),
+                        const DropdownMenuItem(
+                          value: null,
+                          child: Text('All Sub-Vendors', overflow: TextOverflow.ellipsis),
+                        ),
+                        ..._vendors.map(
+                          (v) => DropdownMenuItem(
+                            value: v.id,
+                            child: Text('${v.name} (${v.vendorCode})', overflow: TextOverflow.ellipsis),
+                          ),
+                        ),
                       ],
                       onChanged: (v) => setState(() => _selectedVendorFilter = v),
                     ),
@@ -1266,6 +1282,7 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                     flex: 2,
                     child: DropdownButtonFormField<String>(
                       value: _materialSourceFilter,
+                      isExpanded: true,
                       decoration: InputDecoration(
                         labelText: 'Material Source',
                         isDense: true,
@@ -1273,9 +1290,22 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                       ),
                       items: const [
-                        DropdownMenuItem(value: 'All', child: Text('All Sources (Site + Outward)')),
-                        DropdownMenuItem(value: 'SITE', child: Text('Site Issues & Returns')),
-                        DropdownMenuItem(value: 'OUTWARD', child: Text('Material Outwards (OUT-...)')),
+                        DropdownMenuItem(
+                          value: 'All',
+                          child: Text('All Sources (Site + Outward)', overflow: TextOverflow.ellipsis),
+                        ),
+                        DropdownMenuItem(
+                          value: 'SITE',
+                          child: Text('Site Issues & Returns', overflow: TextOverflow.ellipsis),
+                        ),
+                        DropdownMenuItem(
+                          value: 'OUTWARD',
+                          child: Text('Material Outwards (OUT-...)', overflow: TextOverflow.ellipsis),
+                        ),
+                        DropdownMenuItem(
+                          value: 'OUTWARD_UNALLOCATED',
+                          child: Text('Unallocated Outwards (Link Site)', overflow: TextOverflow.ellipsis),
+                        ),
                       ],
                       onChanged: (v) => setState(() => _materialSourceFilter = v ?? 'All'),
                     ),
@@ -1349,6 +1379,52 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                                   style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF0D2B6F)),
                                 ),
                               ),
+                            if (e.customerName != null && e.customerName!.isNotEmpty)
+                              InkWell(
+                                borderRadius: BorderRadius.circular(4),
+                                onTap: (e.originalOutward != null || e.originalSiteMaterial != null)
+                                    ? () => _linkMaterialTrackingEntryToSite(e)
+                                    : null,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFECFDF5),
+                                    borderRadius: BorderRadius.circular(4),
+                                    border: Border.all(color: const Color(0xFFA7F3D0)),
+                                  ),
+                                  child: Text(
+                                    '📍 Site: ${e.customerName}',
+                                    style: const TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
+                                      color: Color(0xFF047857),
+                                    ),
+                                  ),
+                                ),
+                              )
+                            else if (e.isOutward)
+                              InkWell(
+                                borderRadius: BorderRadius.circular(4),
+                                onTap: e.originalOutward != null
+                                    ? () => _linkMaterialTrackingEntryToSite(e)
+                                    : null,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFFFFBEB),
+                                    borderRadius: BorderRadius.circular(4),
+                                    border: Border.all(color: const Color(0xFFFDE68A)),
+                                  ),
+                                  child: const Text(
+                                    '🏭 Unlinked — Click to Link Site',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
+                                      color: Color(0xFFB45309),
+                                    ),
+                                  ),
+                                ),
+                              ),
                           ],
                         ),
                         subtitle: Text(
@@ -1369,7 +1445,12 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                                 fontSize: 14,
                               ),
                             ),
-                            if (e.originalSiteMaterial != null)
+                            if (e.originalSiteMaterial != null) ...[
+                              IconButton(
+                                icon: const Icon(Icons.edit_location_alt_outlined, size: 18, color: Color(0xFF0284C7)),
+                                tooltip: 'Change / Re-link Customer Site',
+                                onPressed: () => _linkMaterialTrackingEntryToSite(e),
+                              ),
                               IconButton(
                                 icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
                                 tooltip: 'Delete Site Material Entry',
@@ -1390,13 +1471,35 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                                     _loadAllData();
                                   }
                                 },
-                              )
-                            else if (e.originalOutward != null)
+                              ),
+                            ] else if (e.originalOutward != null) ...[
+                              if (!e.originalOutward!.isSiteAllocated)
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 6),
+                                  child: TextButton.icon(
+                                    icon: const Icon(Icons.add_location_alt_outlined, size: 16),
+                                    label: const Text('Link Site', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: const Color(0xFF0284C7),
+                                      backgroundColor: const Color(0xFFE0F2FE),
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                    ),
+                                    onPressed: () => _linkMaterialTrackingEntryToSite(e),
+                                  ),
+                                )
+                              else
+                                IconButton(
+                                  icon: const Icon(Icons.edit_location_alt_outlined, size: 18, color: Color(0xFF0284C7)),
+                                  tooltip: 'Change / Unlink Customer Site',
+                                  onPressed: () => _linkMaterialTrackingEntryToSite(e),
+                                ),
                               IconButton(
                                 icon: const Icon(Icons.open_in_new, size: 18, color: Color(0xFF0D2B6F)),
                                 tooltip: 'Open in Material Outward Tab',
                                 onPressed: () => _tabController.animateTo(4),
                               ),
+                            ],
                           ],
                         ),
                       ),
@@ -1406,6 +1509,56 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
         ),
       ],
     );
+  }
+
+  /// Links or re-links a Material Tracking entry (Outward or Site Material) to a Customer Site.
+  Future<void> _linkMaterialTrackingEntryToSite(UnifiedSubVendorMaterialEntry entry) async {
+    final outward = entry.originalOutward;
+    final siteMat = entry.originalSiteMaterial;
+    if (outward == null && siteMat == null) return;
+
+    String? feedback;
+    final saved = await showLinkMaterialSiteDialog(
+      context: context,
+      title: outward != null
+          ? 'Link Site — ${outward.outwardNumber}'
+          : 'Change Site — ${entry.itemName}',
+      subtitle: outward != null
+          ? 'Outward: ${outward.outwardNumber} | ${entry.vendorName}'
+          : 'Site Material: ${entry.itemName} (${entry.quantity} ${entry.unit}) | ${entry.vendorName}',
+      vendorId: entry.vendorId,
+      vendors: _vendors,
+      initialAssignments: _assignments,
+      currentAssignmentId: outward?.assignmentId ?? siteMat?.assignmentId,
+      allowWarehouseUnallocated: outward != null,
+      onConfirm: (picked) async {
+        if (outward != null) {
+          await SubVendorMaterialOutwardService.linkSiteToOutward(
+            outwardId: outward.id,
+            assignment: picked,
+            existingOutward: outward,
+          );
+          feedback = picked != null
+              ? 'Linked ${outward.outwardNumber} to Site: ${picked.customerName ?? picked.id}'
+              : 'Moved ${outward.outwardNumber} back to Warehouse (Unallocated)';
+        } else if (siteMat != null && picked != null) {
+          await SubVendorService.relinkMaterialTransactionSite(
+            txId: siteMat.id,
+            assignment: picked,
+          );
+          feedback = 'Re-linked "${entry.itemName}" to Site: ${picked.customerName ?? picked.id}';
+        }
+      },
+    );
+
+    if (saved && mounted) {
+      await _loadAllData();
+      if (mounted && feedback != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(feedback!), backgroundColor: const Color(0xFF047857)),
+        );
+      }
+    }
   }
 
   // ============================================================================

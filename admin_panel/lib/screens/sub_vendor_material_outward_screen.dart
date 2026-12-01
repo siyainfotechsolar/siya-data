@@ -1808,118 +1808,35 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
   }
 
   /// Link, change, or unlink a Customer Site for an existing outward dispatch.
-  void _showLinkSiteDialog(SubVendorMaterialOutward outward) {
-    final vendorAssignments = _assignments.where((a) => a.vendorId == outward.vendorId).toList();
-    VendorSiteAssignment? picked = outward.assignmentId != null
-        ? vendorAssignments.where((a) => a.id == outward.assignmentId).firstOrNull
-        : null;
-
-    showDialog(
+  Future<void> _showLinkSiteDialog(SubVendorMaterialOutward outward) async {
+    String? linkedLabel;
+    final saved = await showLinkMaterialSiteDialog(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlgState) {
-          return AlertDialog(
-            title: Row(
-              children: [
-                const Icon(Icons.add_location_alt_outlined, color: Color(0xFF0284C7)),
-                const SizedBox(width: 8),
-                Expanded(child: Text('Link Site — ${outward.outwardNumber}', overflow: TextOverflow.ellipsis)),
-              ],
-            ),
-            content: SizedBox(
-              width: 480,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Outward: ${outward.outwardNumber}  |  ${outward.vendorName}',
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-                  ),
-                  const SizedBox(height: 14),
-                  DropdownButtonFormField<VendorSiteAssignment?>(
-                    value: picked,
-                    isExpanded: true,
-                    decoration: InputDecoration(
-                      labelText: 'Customer Site',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                      prefixIcon: const Icon(Icons.location_on_outlined, size: 18),
-                    ),
-                    items: [
-                      const DropdownMenuItem<VendorSiteAssignment?>(
-                        value: null,
-                        child: Text('🏭 Warehouse (Unallocated)'),
-                      ),
-                      ...vendorAssignments.map((a) => DropdownMenuItem<VendorSiteAssignment?>(
-                        value: a,
-                        child: Text(
-                          '📍 ${a.customerName ?? "Site"}${a.consumerNo != null ? " (${a.consumerNo})" : ""}',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      )),
-                    ],
-                    onChanged: (val) => setDlgState(() => picked = val),
-                  ),
-                  const SizedBox(height: 10),
-                  OutlinedButton.icon(
-                    icon: const Icon(Icons.add_location_alt_outlined, size: 15),
-                    label: const Text('+ Assign New Site to this Vendor'),
-                    onPressed: () async {
-                      final result = await showDialog<bool>(
-                        context: ctx,
-                        builder: (_) => AssignSiteDialog(
-                          vendors: _vendors,
-                          preselectedVendorId: outward.vendorId,
-                        ),
-                      );
-                      if (result == true && mounted) {
-                        final refreshed = await SubVendorMaterialOutwardService.fetchActiveSiteAssignments();
-                        setState(() => _assignments = refreshed);
-                        final refreshedForVendor = refreshed.where((a) => a.vendorId == outward.vendorId).toList();
-                        setDlgState(() {
-                          if (refreshedForVendor.isNotEmpty) picked = refreshedForVendor.last;
-                        });
-                      }
-                    },
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0D2B6F), foregroundColor: Colors.white),
-                onPressed: () async {
-                  Navigator.pop(ctx);
-                  try {
-                    await SubVendorMaterialOutwardService.linkSiteToOutward(
-                      outwardId: outward.id,
-                      assignment: picked,
-                    );
-                    await _loadInitialData();
-                    if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                        content: Text(picked != null
-                            ? 'Linked to Site: ${picked!.customerName ?? picked!.id}'
-                            : 'Unlinked — moved back to Warehouse'),
-                        backgroundColor: greenColor,
-                      ));
-                    }
-                  } catch (e) {
-                    if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Failed: $e'), backgroundColor: redColor),
-                      );
-                    }
-                  }
-                },
-                child: Text(picked != null ? 'Link Site' : 'Set as Warehouse'),
-              ),
-            ],
-          );
-        },
-      ),
+      title: 'Link Site — ${outward.outwardNumber}',
+      subtitle: 'Outward: ${outward.outwardNumber}  |  ${outward.vendorName}',
+      vendorId: outward.vendorId,
+      vendors: _vendors,
+      initialAssignments: _assignments,
+      currentAssignmentId: outward.assignmentId,
+      allowWarehouseUnallocated: true,
+      onConfirm: (picked) async {
+        await SubVendorMaterialOutwardService.linkSiteToOutward(
+          outwardId: outward.id,
+          assignment: picked,
+        );
+        linkedLabel = picked != null
+            ? 'Linked to Site: ${picked.customerName ?? picked.id}'
+            : 'Unlinked — moved back to Warehouse';
+      },
     );
+    if (saved && mounted) {
+      await _loadInitialData();
+      if (mounted && linkedLabel != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(linkedLabel!), backgroundColor: greenColor),
+        );
+      }
+    }
   }
 
   void _showCancelOutwardDialog(SubVendorMaterialOutward outward) {

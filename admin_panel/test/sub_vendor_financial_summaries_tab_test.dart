@@ -86,4 +86,109 @@ void main() {
     tester.view.resetPhysicalSize();
     tester.view.resetDevicePixelRatio();
   });
+
+  testWidgets('Material Tracking tab displays Site badges and Link Site controls for outwards & site materials', (tester) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1.0;
+
+    final vendor = SubVendor(
+      id: 'vnd-dhanshree',
+      vendorCode: 'SIYA-VND',
+      name: 'Dhanshree solar',
+      mobile: '8600952048',
+      email: 'dhanshree@vendor.siyasolar.com',
+      defaultRatePerKw: 1000.0,
+    );
+
+    final assignment = VendorSiteAssignment(
+      id: 'asg-1',
+      vendorId: vendor.id,
+      customerId: 'cust-1',
+      customerName: 'PANDURANG SHIRSAGAR',
+      consumerNo: '097030010608',
+      assignedDate: DateTime(2026, 11, 1),
+      siteCapacityKw: 3.5,
+      ratePerKw: 1000.0,
+      vendorCharges: 3500.0,
+    );
+
+    final siteMat = VendorMaterialTransaction(
+      id: 'vmt-1',
+      assignmentId: assignment.id,
+      vendorId: vendor.id,
+      customerId: assignment.customerId,
+      transactionType: 'ISSUE',
+      transactionDate: DateTime(2026, 11, 20),
+      itemName: '550W Solar Panel',
+      itemCategory: 'SOLAR_PANEL',
+      gstRate: 5.0,
+      quantity: 6,
+      unit: 'NOS',
+      unitRate: 10000,
+      taxableAmount: 60000,
+      gstAmount: 3000,
+      totalAmount: 63000,
+    );
+
+    final unlinkedOutward = SubVendorMaterialOutward(
+      id: 'out-1',
+      outwardNumber: 'OUT-20261201-0001',
+      vendorId: vendor.id,
+      vendorName: vendor.name,
+      outwardDate: DateTime(2026, 12, 1),
+      totalItems: 1,
+      totalQuantity: 50,
+      subtotal: 5000,
+      totalGst: 900,
+      totalValue: 5900,
+      status: 'Active',
+      items: const [
+        SubVendorMaterialOutwardItem(
+          id: 'oi-1',
+          outwardId: 'out-1',
+          materialName: 'DC Cable 4 sqmm',
+          unit: 'METER',
+          quantity: 50,
+          unitRate: 100,
+          gstPercentage: 18,
+          baseAmount: 5000,
+          gstAmount: 900,
+          totalPrice: 5900,
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SubVendorManagementScreen(
+          initialTabIndex: 3, // Material Tracking tab
+          debugVendors: [vendor],
+          debugAssignments: [assignment],
+          debugMaterials: [siteMat],
+          debugOutwards: [unlinkedOutward],
+          debugPayouts: const [],
+          debugCustomerPayments: const [],
+          debugGstRecoveries: const [],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('DC Cable 4 sqmm'), findsOneWidget);
+    expect(find.text('550W Solar Panel'), findsOneWidget);
+    expect(find.text('🏭 Unlinked — Click to Link Site'), findsOneWidget);
+    expect(find.text('Link Site'), findsOneWidget);
+    expect(find.textContaining('📍 Site: PANDURANG SHIRSAGAR'), findsOneWidget);
+    expect(find.byTooltip('Change / Re-link Customer Site'), findsOneWidget);
+
+    // Tapping Link Site opens the shared Link Site dialog with the assigned customer
+    await tester.tap(find.text('Link Site'));
+    await tester.pumpAndSettle();
+    expect(find.text('Link Site — OUT-20261201-0001'), findsOneWidget);
+    expect(find.text('+ Assign New Site to this Vendor'), findsOneWidget);
+
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+  });
 }

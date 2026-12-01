@@ -1790,7 +1790,55 @@ class _SubVendorCompleteFinancialDashboardScreenState
                         DataCell(Text(e.itemName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
                         DataCell(Text(e.isOutward ? e.sourceLabel : e.itemCategory, style: const TextStyle(fontSize: 11, color: Colors.grey))),
                         DataCell(Text(e.referenceNo ?? e.remarks ?? '-', style: const TextStyle(fontSize: 11))),
-                        DataCell(Text(e.customerName ?? (e.isOutward ? 'Outward Dispatch' : 'Site'), style: const TextStyle(fontSize: 12))),
+                        DataCell(
+                          widget.isAdmin && (e.originalOutward != null || e.originalSiteMaterial != null)
+                              ? InkWell(
+                                  borderRadius: BorderRadius.circular(6),
+                                  onTap: () => _linkDashboardMaterialToSite(e),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: (e.customerName != null && e.customerName!.isNotEmpty)
+                                          ? const Color(0xFFECFDF5)
+                                          : const Color(0xFFE0F2FE),
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(
+                                        color: (e.customerName != null && e.customerName!.isNotEmpty)
+                                            ? const Color(0xFFA7F3D0)
+                                            : const Color(0xFF7DD3FC),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          (e.customerName != null && e.customerName!.isNotEmpty)
+                                              ? Icons.edit_location_alt_outlined
+                                              : Icons.add_location_alt_outlined,
+                                          size: 13,
+                                          color: (e.customerName != null && e.customerName!.isNotEmpty)
+                                              ? const Color(0xFF047857)
+                                              : const Color(0xFF0284C7),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          (e.customerName != null && e.customerName!.isNotEmpty)
+                                              ? e.customerName!
+                                              : 'Link Site',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: (e.customerName != null && e.customerName!.isNotEmpty)
+                                                ? const Color(0xFF047857)
+                                                : const Color(0xFF0284C7),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                )
+                              : Text(e.customerName ?? (e.isOutward ? 'Outward Dispatch' : 'Site'), style: const TextStyle(fontSize: 12)),
+                        ),
                         DataCell(
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -1837,6 +1885,53 @@ class _SubVendorCompleteFinancialDashboardScreenState
   // ============================================================================
   // TAB 4: GST ACCOUNT
   // ============================================================================
+
+  Future<void> _linkDashboardMaterialToSite(UnifiedSubVendorMaterialEntry entry) async {
+    final outward = entry.originalOutward;
+    final siteMat = entry.originalSiteMaterial;
+    if (outward == null && siteMat == null) return;
+
+    String? feedback;
+    final saved = await showLinkMaterialSiteDialog(
+      context: context,
+      title: outward != null
+          ? 'Link Site — ${outward.outwardNumber}'
+          : 'Change Site — ${entry.itemName}',
+      subtitle: '${entry.itemName} | ${widget.vendor.name}',
+      vendorId: widget.vendor.id,
+      vendors: [widget.vendor],
+      initialAssignments: _assignments,
+      currentAssignmentId: outward?.assignmentId ?? siteMat?.assignmentId,
+      allowWarehouseUnallocated: outward != null,
+      onConfirm: (picked) async {
+        if (outward != null) {
+          await SubVendorMaterialOutwardService.linkSiteToOutward(
+            outwardId: outward.id,
+            assignment: picked,
+            existingOutward: outward,
+          );
+          feedback = picked != null
+              ? 'Linked ${outward.outwardNumber} to Site: ${picked.customerName ?? picked.id}'
+              : 'Moved ${outward.outwardNumber} back to Warehouse';
+        } else if (siteMat != null && picked != null) {
+          await SubVendorService.relinkMaterialTransactionSite(
+            txId: siteMat.id,
+            assignment: picked,
+          );
+          feedback = 'Re-linked "${entry.itemName}" to Site: ${picked.customerName ?? picked.id}';
+        }
+      },
+    );
+
+    if (saved && mounted) {
+      await _loadAllVendorData();
+      if (mounted && feedback != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(feedback!), backgroundColor: const Color(0xFF047857)),
+        );
+      }
+    }
+  }
 
   Widget _buildGstAccountTab() {
     // Statutory 70:30 Composite Output GST Breakdown

@@ -168,12 +168,19 @@ class SubVendorMaterialOutwardService {
   static Future<SubVendorMaterialOutward> linkSiteToOutward({
     required String outwardId,
     VendorSiteAssignment? assignment, // null = unlink back to Warehouse/Unallocated
+    SubVendorMaterialOutward? existingOutward,
   }) async {
     await _ensureLocalInitialized();
 
     final idx = _inMemoryOutwards.indexWhere((o) => o.id == outwardId);
-    if (idx < 0) throw StateError('Outward "$outwardId" not found in cache.');
-    final existing = _inMemoryOutwards[idx];
+    final SubVendorMaterialOutward existing;
+    if (idx >= 0) {
+      existing = _inMemoryOutwards[idx];
+    } else if (existingOutward != null) {
+      existing = existingOutward;
+    } else {
+      throw StateError('Outward "$outwardId" not found in cache.');
+    }
 
     final String? assignId = assignment?.id;
     final String? custId = assignment?.customerId;
@@ -226,7 +233,11 @@ class SubVendorMaterialOutwardService {
           )
         : existing.copyWith(clearSiteLink: true, updatedAt: DateTime.now());
 
-    _inMemoryOutwards[idx] = updated;
+    if (idx >= 0) {
+      _inMemoryOutwards[idx] = updated;
+    } else {
+      _inMemoryOutwards.insert(0, updated);
+    }
     await _saveOutwardsToCache(_inMemoryOutwards);
     if (!remoteRpcSynced && updated.totalValue > 0) {
       await SubVendorAccountLedgerService.syncFromMaterialOutward(

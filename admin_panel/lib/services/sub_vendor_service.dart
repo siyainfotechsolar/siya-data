@@ -538,6 +538,23 @@ class SubVendorService {
     }
   }
 
+  /// Re-link a site material issue/return transaction to another assigned site (or customer)
+  static Future<void> relinkMaterialTransactionSite({
+    required String txId,
+    required VendorSiteAssignment assignment,
+  }) async {
+    try {
+      await _client.from('vendor_material_transactions').update({
+        'assignment_id': assignment.id,
+        'customer_id': assignment.customerId,
+        'vendor_id': assignment.vendorId,
+      }).eq('id', txId);
+    } catch (e, stack) {
+      debugPrint('Error in SubVendorService.relinkMaterialTransactionSite: $e\n$stack');
+      rethrow;
+    }
+  }
+
   /// Delete a material transaction (if not locked by approval)
   static Future<void> deleteMaterialTransaction(String txId) async {
     try {
