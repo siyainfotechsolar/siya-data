@@ -2744,6 +2744,23 @@ class _SubVendorCompleteFinancialDashboardScreenState
                                   ],
                                 ),
                               ),
+                              if (widget.isAdmin) ...[
+                                OutlinedButton.icon(
+                                  icon: const Icon(Icons.edit, size: 13),
+                                  label: const Text('Edit Capacity', style: TextStyle(fontSize: 11)),
+                                  style: OutlinedButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                    foregroundColor: const Color(0xFF0284C7),
+                                    side: const BorderSide(color: Color(0xFF7DD3FC)),
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                  ),
+                                  onPressed: () async {
+                                    final ok = await showEditSiteCapacityDialog(context, a);
+                                    if (ok) _loadAllVendorData();
+                                  },
+                                ),
+                                const SizedBox(width: 8),
+                              ],
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                 decoration: BoxDecoration(

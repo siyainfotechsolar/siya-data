@@ -1160,10 +1160,47 @@ class SubVendorService {
   }
 
   /// Update Site Payment & Loan Configuration (Payment Type, Sanction Amount, Bank, etc.)
+  /// Update site capacity (kW), per-kW rate, and computed vendor charges on a site assignment
+  static Future<void> updateSiteCapacityAndCharges({
+    required String assignmentId,
+    required double siteCapacityKw,
+    required double ratePerKw,
+    double? otherExpenses,
+  }) async {
+    if (siteCapacityKw <= 0) {
+      throw ArgumentError('Site capacity must be greater than 0 kW.');
+    }
+    if (ratePerKw < 0) {
+      throw ArgumentError('Rate per kW cannot be negative.');
+    }
+    try {
+      final vendorCharges = double.parse((siteCapacityKw * ratePerKw).toStringAsFixed(2));
+      final updateData = <String, dynamic>{
+        'site_capacity_kw': siteCapacityKw,
+        'rate_per_kw': ratePerKw,
+        'vendor_charges': vendorCharges,
+        if (otherExpenses != null && otherExpenses >= 0) 'other_expenses': otherExpenses,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+        'updated_by': SupabaseService.currentUser?.id,
+      };
+
+      await _client
+          .from('vendor_site_assignments')
+          .update(updateData)
+          .eq('id', assignmentId);
+    } catch (e, stack) {
+      debugPrint('Error in SubVendorService.updateSiteCapacityAndCharges: $e\n$stack');
+      rethrow;
+    }
+  }
+
+  /// Update customer payment configuration, capacity & loan tracking for a site assignment
   static Future<void> updateSitePaymentConfig({
     required String assignmentId,
     required String paymentType,
     required double totalCustomerSiteAmount,
+    double? siteCapacityKw,
+    double? ratePerKw,
     String? loanBankName,
     String? loanApplicationId,
     double? loanAppliedAmount,
@@ -1176,6 +1213,14 @@ class SubVendorService {
         'updated_at': DateTime.now().toUtc().toIso8601String(),
         'updated_by': SupabaseService.currentUser?.id,
       };
+
+      if (siteCapacityKw != null && siteCapacityKw > 0) {
+        updateData['site_capacity_kw'] = siteCapacityKw;
+        if (ratePerKw != null && ratePerKw >= 0) {
+          updateData['rate_per_kw'] = ratePerKw;
+          updateData['vendor_charges'] = double.parse((siteCapacityKw * ratePerKw).toStringAsFixed(2));
+        }
+      }
 
       if (loanBankName != null) updateData['loan_bank_name'] = loanBankName.trim();
       if (loanApplicationId != null) updateData['loan_application_id'] = loanApplicationId.trim();

@@ -1897,6 +1897,8 @@ class ConfigureSitePaymentDialog extends StatefulWidget {
 class _ConfigureSitePaymentDialogState extends State<ConfigureSitePaymentDialog> {
   final _formKey = GlobalKey<FormState>();
   late String _paymentType;
+  late final TextEditingController _capacityCtrl;
+  late final TextEditingController _rateCtrl;
   late final TextEditingController _siteAmountCtrl;
   late final TextEditingController _bankNameCtrl;
   late final TextEditingController _loanAppIdCtrl;
@@ -1923,6 +1925,8 @@ class _ConfigureSitePaymentDialogState extends State<ConfigureSitePaymentDialog>
     super.initState();
     final a = widget.assignment;
     _paymentType = a.paymentType;
+    _capacityCtrl = TextEditingController(text: a.siteCapacityKw.toStringAsFixed(2));
+    _rateCtrl = TextEditingController(text: a.ratePerKw.toStringAsFixed(2));
     _siteAmountCtrl = TextEditingController(
       text: (a.totalCustomerSiteAmount > 0 ? a.totalCustomerSiteAmount : a.customerTotalAmount).toStringAsFixed(2),
     );
@@ -1938,6 +1942,8 @@ class _ConfigureSitePaymentDialogState extends State<ConfigureSitePaymentDialog>
 
   @override
   void dispose() {
+    _capacityCtrl.dispose();
+    _rateCtrl.dispose();
     _siteAmountCtrl.dispose();
     _bankNameCtrl.dispose();
     _loanAppIdCtrl.dispose();
@@ -1954,6 +1960,8 @@ class _ConfigureSitePaymentDialogState extends State<ConfigureSitePaymentDialog>
     setState(() => _isLoading = true);
 
     try {
+      final capKw = double.tryParse(_capacityCtrl.text.trim()) ?? widget.assignment.siteCapacityKw;
+      final ratePerKw = double.tryParse(_rateCtrl.text.trim()) ?? widget.assignment.ratePerKw;
       final siteAmt = double.tryParse(_siteAmountCtrl.text.trim()) ?? 0.0;
       final applied = double.tryParse(_loanAppliedCtrl.text.trim()) ?? 0.0;
       final sanctioned = double.tryParse(_loanSanctionedCtrl.text.trim()) ?? 0.0;
@@ -1962,6 +1970,8 @@ class _ConfigureSitePaymentDialogState extends State<ConfigureSitePaymentDialog>
         assignmentId: widget.assignment.id,
         paymentType: _paymentType,
         totalCustomerSiteAmount: siteAmt,
+        siteCapacityKw: capKw,
+        ratePerKw: ratePerKw,
         loanBankName: _isLoan ? _bankNameCtrl.text.trim() : null,
         loanApplicationId: _isLoan ? _loanAppIdCtrl.text.trim() : null,
         loanAppliedAmount: _isLoan ? applied : 0.0,
@@ -2049,6 +2059,48 @@ class _ConfigureSitePaymentDialogState extends State<ConfigureSitePaymentDialog>
                     },
                   ),
 
+                  const SizedBox(height: 14),
+
+                  // Site Capacity (kW) & Vendor Rate/kW
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextFormField(
+                          controller: _capacityCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: const InputDecoration(
+                            labelText: 'Site Capacity (kW)',
+                            suffixText: 'kW',
+                            border: OutlineInputBorder(),
+                            contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          ),
+                          validator: (v) {
+                            final parsed = double.tryParse((v ?? '').trim());
+                            if (parsed == null || parsed <= 0) return 'Enter kW > 0';
+                            return null;
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: TextFormField(
+                          controller: _rateCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: const InputDecoration(
+                            labelText: 'Vendor Rate / kW (₹)',
+                            prefixText: '₹ ',
+                            border: OutlineInputBorder(),
+                            contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          ),
+                          validator: (v) {
+                            final parsed = double.tryParse((v ?? '').trim());
+                            if (parsed == null || parsed < 0) return 'Invalid rate';
+                            return null;
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 14),
 
                   // Total Customer Site Amount
@@ -4983,4 +5035,230 @@ Future<bool> showLinkMaterialSiteDialog({
   );
 
   return saved == true;
+}
+
+// ==============================================================================
+// SHARED HELPER: EDIT SITE CAPACITY (kW) & CHARGES DIALOG
+// ==============================================================================
+
+Future<bool> showEditSiteCapacityDialog(
+  BuildContext context,
+  VendorSiteAssignment assignment,
+) async {
+  final result = await showDialog<bool>(
+    context: context,
+    builder: (_) => EditSiteCapacityDialog(assignment: assignment),
+  );
+  return result == true;
+}
+
+class EditSiteCapacityDialog extends StatefulWidget {
+  final VendorSiteAssignment assignment;
+  const EditSiteCapacityDialog({super.key, required this.assignment});
+
+  @override
+  State<EditSiteCapacityDialog> createState() => _EditSiteCapacityDialogState();
+}
+
+class _EditSiteCapacityDialogState extends State<EditSiteCapacityDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _capacityCtrl;
+  late final TextEditingController _rateCtrl;
+  late final TextEditingController _otherExpCtrl;
+  bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _capacityCtrl = TextEditingController(
+      text: widget.assignment.siteCapacityKw.toStringAsFixed(2),
+    );
+    _rateCtrl = TextEditingController(
+      text: widget.assignment.ratePerKw.toStringAsFixed(2),
+    );
+    _otherExpCtrl = TextEditingController(
+      text: widget.assignment.otherExpenses.toStringAsFixed(2),
+    );
+  }
+
+  @override
+  void dispose() {
+    _capacityCtrl.dispose();
+    _rateCtrl.dispose();
+    _otherExpCtrl.dispose();
+    super.dispose();
+  }
+
+  double get _computedCharges {
+    final cap = double.tryParse(_capacityCtrl.text.trim()) ?? 0.0;
+    final rate = double.tryParse(_rateCtrl.text.trim()) ?? 0.0;
+    return SubVendorFinancialEngine.round2(cap * rate);
+  }
+
+  Future<void> _handleSave() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _isSaving = true);
+    try {
+      final cap = double.parse(_capacityCtrl.text.trim());
+      final rate = double.parse(_rateCtrl.text.trim());
+      final otherExp = double.tryParse(_otherExpCtrl.text.trim()) ?? 0.0;
+      await SubVendorService.updateSiteCapacityAndCharges(
+        assignmentId: widget.assignment.id,
+        siteCapacityKw: cap,
+        ratePerKw: rate,
+        otherExpenses: otherExp,
+      );
+      if (mounted) {
+        Navigator.of(context).pop(true);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Updated capacity to ${cap.toStringAsFixed(2)} kW (SIYA Fee: ${_currency.format(cap * rate)})',
+            ),
+            backgroundColor: const Color(0xFF047857),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isSaving = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to update capacity: $e'), backgroundColor: Colors.red.shade700),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final a = widget.assignment;
+    return AlertDialog(
+      title: const Row(
+        children: [
+          Icon(Icons.bolt_rounded, color: Color(0xFF0284C7)),
+          SizedBox(width: 8),
+          Text('Edit Site Capacity & Fee'),
+        ],
+      ),
+      content: SizedBox(
+        width: 440,
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${a.customerName ?? "Customer Site"}${a.consumerNo != null ? " (${a.consumerNo})" : ""}',
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+              ),
+              if (a.vendorName != null && a.vendorName!.isNotEmpty)
+                Text(
+                  'Sub-Vendor: ${a.vendorName}',
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      controller: _capacityCtrl,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: const InputDecoration(
+                        labelText: 'Site Capacity (kW)',
+                        suffixText: 'kW',
+                        border: OutlineInputBorder(),
+                      ),
+                      onChanged: (_) => setState(() {}),
+                      validator: (v) {
+                        final parsed = double.tryParse((v ?? '').trim());
+                        if (parsed == null || parsed <= 0) return 'Enter kW > 0';
+                        return null;
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextFormField(
+                      controller: _rateCtrl,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: const InputDecoration(
+                        labelText: 'Vendor Rate / kW',
+                        prefixText: '₹ ',
+                        border: OutlineInputBorder(),
+                      ),
+                      onChanged: (_) => setState(() {}),
+                      validator: (v) {
+                        final parsed = double.tryParse((v ?? '').trim());
+                        if (parsed == null || parsed < 0) return 'Invalid rate';
+                        return null;
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _otherExpCtrl,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                  labelText: 'Other Site Expenses (₹)',
+                  prefixText: '₹ ',
+                  border: OutlineInputBorder(),
+                ),
+                validator: (v) {
+                  if (v == null || v.trim().isEmpty) return null;
+                  final parsed = double.tryParse(v.trim());
+                  if (parsed == null || parsed < 0) return 'Invalid expense';
+                  return null;
+                },
+              ),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE0F2FE),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFF7DD3FC)),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'SIYA Charges (Capacity × Rate):',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFF0D2B6F)),
+                    ),
+                    Text(
+                      _currency.format(_computedCharges),
+                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF0D2B6F)),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _isSaving ? null : () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: const Color(0xFF0D2B6F),
+            foregroundColor: Colors.white,
+          ),
+          onPressed: _isSaving ? null : _handleSave,
+          child: _isSaving
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                )
+              : const Text('Save Capacity'),
+        ),
+      ],
+    );
+  }
 }

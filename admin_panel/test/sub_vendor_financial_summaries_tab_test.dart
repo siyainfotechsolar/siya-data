@@ -191,4 +191,66 @@ void main() {
     tester.view.resetPhysicalSize();
     tester.view.resetDevicePixelRatio();
   });
+
+  testWidgets('Site Assignments tab allows editing Site Capacity (kW) with live SIYA Charges preview', (tester) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1.0;
+
+    final vendor = SubVendor(
+      id: 'vnd-dhanshree',
+      vendorCode: 'SIYA-VND',
+      name: 'Dhanshree solar',
+      mobile: '8600952048',
+      email: 'dhanshree@vendor.siyasolar.com',
+      defaultRatePerKw: 1000.0,
+    );
+
+    final assignment = VendorSiteAssignment(
+      id: 'asg-1',
+      vendorId: vendor.id,
+      vendorName: vendor.name,
+      vendorCode: vendor.vendorCode,
+      customerId: 'cust-1',
+      customerName: 'PANDURANG SHIRSAGAR',
+      consumerNo: '097030010608',
+      assignedDate: DateTime(2026, 11, 1),
+      siteCapacityKw: 3.5,
+      ratePerKw: 1000.0,
+      vendorCharges: 3500.0,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SubVendorManagementScreen(
+          initialTabIndex: 2, // Site Assignments tab
+          debugVendors: [vendor],
+          debugAssignments: [assignment],
+          debugMaterials: const [],
+          debugOutwards: const [],
+          debugPayouts: const [],
+          debugCustomerPayments: const [],
+          debugGstRecoveries: const [],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Capacity: 3.5 kW'), findsOneWidget);
+
+    await tester.tap(find.text('Capacity: 3.5 kW'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Edit Site Capacity & Fee'), findsOneWidget);
+    expect(find.text('₹3,500.00'), findsOneWidget);
+
+    // Update capacity from 3.50 to 5.00 and check live fee preview becomes ₹5,000.00
+    final capacityField = find.widgetWithText(TextFormField, '3.50');
+    await tester.enterText(capacityField, '5.0');
+    await tester.pumpAndSettle();
+    expect(find.text('₹5,000.00'), findsOneWidget);
+
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+  });
 }

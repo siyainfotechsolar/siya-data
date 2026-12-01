@@ -882,8 +882,42 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                               const SizedBox(height: 8),
                               Wrap(
                                 spacing: 16,
+                                runSpacing: 6,
+                                crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
-                                  Text('Capacity: ${a.siteCapacityKw} kW'),
+                                  Tooltip(
+                                    message: 'Click to Edit Capacity (kW) & Vendor Rate',
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(6),
+                                      onTap: () async {
+                                        final ok = await showEditSiteCapacityDialog(context, a);
+                                        if (ok) _loadAllData();
+                                      },
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFE0F2FE),
+                                          borderRadius: BorderRadius.circular(6),
+                                          border: Border.all(color: const Color(0xFF7DD3FC)),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              'Capacity: ${a.siteCapacityKw} kW',
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                color: Color(0xFF0D2B6F),
+                                                fontSize: 12.5,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 4),
+                                            const Icon(Icons.edit, size: 13, color: Color(0xFF0284C7)),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
                                   Text('Vendor Rate: ${_currency.format(a.ratePerKw)}/kW'),
                                   Text('Vendor Charges: ${_currency.format(a.vendorCharges)}'),
                                   Text('Status: ${a.status}'),
@@ -985,10 +1019,11 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
-                                  Wrap(
-                                    spacing: 6,
-                                    runSpacing: 6,
-                                    children: [
+                                  Expanded(
+                                    child: Wrap(
+                                      spacing: 6,
+                                      runSpacing: 6,
+                                      children: [
                                       // Customer Payment / Bank Credit Button
                                       ElevatedButton.icon(
                                         icon: const Icon(Icons.add_card, size: 14),
@@ -1085,8 +1120,10 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                                           if (ok == true) _loadAllData();
                                         },
                                       ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
+                                  const SizedBox(width: 8),
                                   Row(
                                     children: [
                                       // Details Dialog
