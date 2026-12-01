@@ -90,6 +90,18 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
       _vendorCentralExtras = widget.debugCentralExtras ?? {};
       _isLoading = false;
     } else {
+      _tabController.addListener(() {
+        if (!_tabController.indexIsChanging && mounted) {
+          // Silently sync latest Material Outward / Ledger / Assignment changes
+          // when switching back to Material Tracking, Site Assignments, or Summaries.
+          if (_tabController.index == 0 ||
+              _tabController.index == 2 ||
+              _tabController.index == 3 ||
+              _tabController.index == 6) {
+            _loadAllData(silent: true);
+          }
+        }
+      });
       _loadAllData();
     }
   }
@@ -100,11 +112,13 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
     super.dispose();
   }
 
-  Future<void> _loadAllData() async {
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
+  Future<void> _loadAllData({bool silent = false}) async {
+    if (!silent) {
+      setState(() {
+        _isLoading = true;
+        _errorMessage = null;
+      });
+    }
     try {
       final vendors = await SubVendorService.fetchAllVendors();
       final assignments = await SubVendorService.fetchAssignments();
@@ -232,6 +246,7 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
   Widget build(BuildContext context) {
     final screenWidth = MediaQuery.sizeOf(context).width;
     final isCompactHeader = screenWidth < 960;
+    final isUltraCompact = screenWidth < 560;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -259,52 +274,82 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
             tooltip: 'Refresh All',
             onPressed: _loadAllData,
           ),
-          const SizedBox(width: 6),
-          ElevatedButton.icon(
-            icon: const Icon(Icons.person_add, size: 16),
-            label: Text(isCompactHeader ? 'Vendor' : 'Add Sub-Vendor'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFF59E0B),
-              foregroundColor: Colors.black87,
-              padding: EdgeInsets.symmetric(horizontal: isCompactHeader ? 10 : 14, vertical: 8),
+          if (isUltraCompact) ...[
+            IconButton(
+              icon: const Icon(Icons.person_add, color: Color(0xFFF59E0B)),
+              tooltip: 'Add Sub-Vendor',
+              onPressed: () async {
+                final created = await showDialog<bool>(
+                  context: context,
+                  builder: (_) => const AddEditSubVendorDialog(),
+                );
+                if (created == true) _loadAllData();
+              },
             ),
-            onPressed: () async {
-              final created = await showDialog<bool>(
-                context: context,
-                builder: (_) => const AddEditSubVendorDialog(),
-              );
-              if (created == true) _loadAllData();
-            },
-          ),
-          const SizedBox(width: 6),
-          ElevatedButton.icon(
-            icon: const Icon(Icons.add_task, size: 16),
-            label: Text(isCompactHeader ? 'Assign' : 'Assign Site'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF047857),
-              foregroundColor: Colors.white,
-              padding: EdgeInsets.symmetric(horizontal: isCompactHeader ? 10 : 14, vertical: 8),
+            IconButton(
+              icon: const Icon(Icons.add_task, color: Color(0xFF34D399)),
+              tooltip: 'Assign Site',
+              onPressed: () async {
+                final assigned = await showDialog<bool>(
+                  context: context,
+                  builder: (_) => AssignSiteDialog(vendors: _vendors),
+                );
+                if (assigned == true) _loadAllData();
+              },
             ),
-            onPressed: () async {
-              final assigned = await showDialog<bool>(
-                context: context,
-                builder: (_) => AssignSiteDialog(vendors: _vendors),
-              );
-              if (assigned == true) _loadAllData();
-            },
-          ),
-          const SizedBox(width: 6),
-          ElevatedButton.icon(
-            icon: const Icon(Icons.calculate, size: 16),
-            label: Text(isCompactHeader ? 'Settle' : 'Settlement Calculator'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF2563EB),
-              foregroundColor: Colors.white,
-              padding: EdgeInsets.symmetric(horizontal: isCompactHeader ? 10 : 14, vertical: 8),
+            IconButton(
+              icon: const Icon(Icons.calculate, color: Color(0xFF93C5FD)),
+              tooltip: 'Settlement Calculator',
+              onPressed: _openQuickSettlementCalculatorDialog,
             ),
-            onPressed: _openQuickSettlementCalculatorDialog,
-          ),
-          const SizedBox(width: 12),
+          ] else ...[
+            const SizedBox(width: 6),
+            ElevatedButton.icon(
+              icon: const Icon(Icons.person_add, size: 16),
+              label: Text(isCompactHeader ? 'Vendor' : 'Add Sub-Vendor'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFF59E0B),
+                foregroundColor: Colors.black87,
+                padding: EdgeInsets.symmetric(horizontal: isCompactHeader ? 10 : 14, vertical: 8),
+              ),
+              onPressed: () async {
+                final created = await showDialog<bool>(
+                  context: context,
+                  builder: (_) => const AddEditSubVendorDialog(),
+                );
+                if (created == true) _loadAllData();
+              },
+            ),
+            const SizedBox(width: 6),
+            ElevatedButton.icon(
+              icon: const Icon(Icons.add_task, size: 16),
+              label: Text(isCompactHeader ? 'Assign' : 'Assign Site'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF047857),
+                foregroundColor: Colors.white,
+                padding: EdgeInsets.symmetric(horizontal: isCompactHeader ? 10 : 14, vertical: 8),
+              ),
+              onPressed: () async {
+                final assigned = await showDialog<bool>(
+                  context: context,
+                  builder: (_) => AssignSiteDialog(vendors: _vendors),
+                );
+                if (assigned == true) _loadAllData();
+              },
+            ),
+            const SizedBox(width: 6),
+            ElevatedButton.icon(
+              icon: const Icon(Icons.calculate, size: 16),
+              label: Text(isCompactHeader ? 'Settle' : 'Settlement Calculator'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF2563EB),
+                foregroundColor: Colors.white,
+                padding: EdgeInsets.symmetric(horizontal: isCompactHeader ? 10 : 14, vertical: 8),
+              ),
+              onPressed: _openQuickSettlementCalculatorDialog,
+            ),
+            const SizedBox(width: 12),
+          ],
         ],
         bottom: TabBar(
           controller: _tabController,
@@ -1169,6 +1214,19 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
   // ============================================================================
 
   Widget _buildMaterialTrackingTab() {
+    final validVendorFilter = (_selectedVendorFilter != null &&
+            _vendors.any((v) => v.id == _selectedVendorFilter))
+        ? _selectedVendorFilter
+        : null;
+    final validSourceFilter = const {
+      'All',
+      'SITE',
+      'OUTWARD',
+      'OUTWARD_UNALLOCATED',
+    }.contains(_materialSourceFilter)
+        ? _materialSourceFilter
+        : 'All';
+
     final vendorNameById = {for (final v in _vendors) v.id: v.name};
     final customerNameByAssignmentId = {
       for (final a in _assignments)
@@ -1181,14 +1239,14 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
       accountLedgerEntries: _allLedgerEntries,
       vendorNameById: vendorNameById,
       customerNameByAssignmentId: customerNameByAssignmentId,
-      vendorIdFilter: _selectedVendorFilter,
+      vendorIdFilter: validVendorFilter,
     );
 
     final q = _materialSearchQuery.trim().toLowerCase();
     final filteredEntries = unified.entries.where((e) {
-      if (_materialSourceFilter == 'SITE' && !e.isSiteMaterial) return false;
-      if (_materialSourceFilter == 'OUTWARD' && !e.isOutward) return false;
-      if (_materialSourceFilter == 'OUTWARD_UNALLOCATED' &&
+      if (validSourceFilter == 'SITE' && !e.isSiteMaterial) return false;
+      if (validSourceFilter == 'OUTWARD' && !e.isOutward) return false;
+      if (validSourceFilter == 'OUTWARD_UNALLOCATED' &&
           !(e.originalOutward != null && !e.originalOutward!.isSiteAllocated)) {
         return false;
       }
@@ -1200,277 +1258,405 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
           (e.remarks ?? '').toLowerCase().contains(q);
     }).toList();
 
-    return Column(
-      children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          color: Colors.blue.shade50,
-          child: Row(
-            children: [
-              const Icon(Icons.info_outline, color: Color(0xFF0D2B6F), size: 20),
-              const SizedBox(width: 10),
-              const Expanded(
-                child: Text(
-                  'Unified Material Tracking: Combines Site Material Issues/Returns AND Material Outward Dispatches (OUT-...). Solar Panels & Inverters: 5% GST | BOS: 18% GST.',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF1E3A8A)),
+    final hasActiveFilter = validVendorFilter != null ||
+        validSourceFilter != 'All' ||
+        q.isNotEmpty;
+
+    return CustomScrollView(
+      slivers: [
+        SliverToBoxAdapter(
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            color: Colors.blue.shade50,
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.info_outline, color: Color(0xFF0D2B6F), size: 20),
+                    const SizedBox(width: 10),
+                    Flexible(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 620),
+                        child: const Text(
+                          'Unified Material Tracking: Combines Site Material Issues/Returns AND Material Outward Dispatches (OUT-...). Solar Panels & Inverters: 5% GST | BOS: 18% GST.',
+                          style: TextStyle(fontSize: 12, color: Color(0xFF1E3A8A)),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-              const SizedBox(width: 12),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.outbox_rounded, size: 16),
-                label: const Text('Material Outward Tracking'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: const Color(0xFF0D2B6F),
-                  side: const BorderSide(color: Color(0xFF0D2B6F)),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.outbox_rounded, size: 16),
+                      label: const Text('Material Outward Tracking'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFF0D2B6F),
+                        side: const BorderSide(color: Color(0xFF0D2B6F)),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      ),
+                      onPressed: () => _tabController.animateTo(4),
+                    ),
+                    ElevatedButton.icon(
+                      icon: const Icon(Icons.add, size: 16),
+                      label: const Text('Issue Material to Site'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF0D2B6F),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      ),
+                      onPressed: _openQuickIssueDialog,
+                    ),
+                  ],
                 ),
-                onPressed: () => _tabController.animateTo(4),
-              ),
-              const SizedBox(width: 8),
-              ElevatedButton.icon(
-                icon: const Icon(Icons.add, size: 16),
-                label: const Text('Issue Material to Site'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF0D2B6F),
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                ),
-                onPressed: _openQuickIssueDialog,
-              ),
-            ],
+              ],
+            ),
           ),
         ),
         // KPI Summary Strip + Filters
-        Container(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          color: Colors.white,
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  _metricSummaryCard(
-                    'Combined Material Value',
-                    _currency.format(unified.combinedMaterialTotal),
-                    const Color(0xFF0D2B6F),
-                    icon: Icons.inventory_2_outlined,
-                    subtitle: '5%: ${_currency.format(unified.material5Total)} | 18%: ${_currency.format(unified.material18Total)}',
+        SliverToBoxAdapter(
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+            color: Colors.white,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final isNarrow = constraints.maxWidth < 760;
+                final vendorDropdown = DropdownButtonFormField<String?>(
+                  value: validVendorFilter,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: 'Sub-Vendor',
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                   ),
-                  _metricSummaryCard(
-                    'Site Material Issues (Net)',
-                    _currency.format(unified.netSiteMaterialTotal),
-                    const Color(0xFF047857),
-                    icon: Icons.home_repair_service_outlined,
-                    subtitle: '${unified.siteEntryCount} Site Entries',
-                  ),
-                  _metricSummaryCard(
-                    'Material Outward Dispatches',
-                    _currency.format(unified.outwardTotal),
-                    const Color(0xFFD97706),
-                    icon: Icons.local_shipping_outlined,
-                    subtitle: '${unified.outwardDispatchCount} Outward Dispatches',
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: TextField(
-                      decoration: InputDecoration(
-                        hintText: 'Search Material Name, Outward No (OUT-...), Sub-Vendor, or Site...',
-                        prefixIcon: const Icon(Icons.search, size: 18),
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                      ),
-                      onChanged: (v) => setState(() => _materialSearchQuery = v),
+                  items: [
+                    const DropdownMenuItem(
+                      value: null,
+                      child: Text('All Sub-Vendors', overflow: TextOverflow.ellipsis),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    flex: 2,
-                    child: DropdownButtonFormField<String?>(
-                      value: _selectedVendorFilter,
-                      isExpanded: true,
-                      decoration: InputDecoration(
-                        labelText: 'Sub-Vendor',
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                    ..._vendors.map(
+                      (v) => DropdownMenuItem(
+                        value: v.id,
+                        child: Text('${v.name} (${v.vendorCode})', overflow: TextOverflow.ellipsis),
                       ),
-                      items: [
-                        const DropdownMenuItem(
-                          value: null,
-                          child: Text('All Sub-Vendors', overflow: TextOverflow.ellipsis),
-                        ),
-                        ..._vendors.map(
-                          (v) => DropdownMenuItem(
-                            value: v.id,
-                            child: Text('${v.name} (${v.vendorCode})', overflow: TextOverflow.ellipsis),
+                    ),
+                  ],
+                  onChanged: (v) => setState(() => _selectedVendorFilter = v),
+                );
+                final sourceDropdown = DropdownButtonFormField<String>(
+                  value: validSourceFilter,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: 'Material Source',
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'All',
+                      child: Text('All Sources (Site + Outward)', overflow: TextOverflow.ellipsis),
+                    ),
+                    DropdownMenuItem(
+                      value: 'SITE',
+                      child: Text('Site Issues & Returns', overflow: TextOverflow.ellipsis),
+                    ),
+                    DropdownMenuItem(
+                      value: 'OUTWARD',
+                      child: Text('Material Outwards (OUT-...)', overflow: TextOverflow.ellipsis),
+                    ),
+                    DropdownMenuItem(
+                      value: 'OUTWARD_UNALLOCATED',
+                      child: Text('Unallocated Outwards (Link Site)', overflow: TextOverflow.ellipsis),
+                    ),
+                  ],
+                  onChanged: (v) => setState(() => _materialSourceFilter = v ?? 'All'),
+                );
+                final searchField = TextField(
+                  decoration: InputDecoration(
+                    hintText: 'Search Material Name, Outward No (OUT-...), Sub-Vendor, or Site...',
+                    prefixIcon: const Icon(Icons.search, size: 18),
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                  onChanged: (v) => setState(() => _materialSearchQuery = v),
+                );
+
+                return Column(
+                  children: [
+                    if (isNarrow)
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          SizedBox(
+                            width: (constraints.maxWidth - 8) / 2,
+                            child: _metricSummaryCardBody(
+                              'Combined Material Value',
+                              _currency.format(unified.combinedMaterialTotal),
+                              const Color(0xFF0D2B6F),
+                              icon: Icons.inventory_2_outlined,
+                              subtitle: '5%: ${_currency.format(unified.material5Total)} | 18%: ${_currency.format(unified.material18Total)}',
+                            ),
                           ),
-                        ),
-                      ],
-                      onChanged: (v) => setState(() => _selectedVendorFilter = v),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    flex: 2,
-                    child: DropdownButtonFormField<String>(
-                      value: _materialSourceFilter,
-                      isExpanded: true,
-                      decoration: InputDecoration(
-                        labelText: 'Material Source',
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                          SizedBox(
+                            width: (constraints.maxWidth - 8) / 2,
+                            child: _metricSummaryCardBody(
+                              'Site Material Issues (Net)',
+                              _currency.format(unified.netSiteMaterialTotal),
+                              const Color(0xFF047857),
+                              icon: Icons.home_repair_service_outlined,
+                              subtitle: '${unified.siteEntryCount} Site Entries',
+                            ),
+                          ),
+                          SizedBox(
+                            width: constraints.maxWidth,
+                            child: _metricSummaryCardBody(
+                              'Material Outward Dispatches',
+                              _currency.format(unified.outwardTotal),
+                              const Color(0xFFD97706),
+                              icon: Icons.local_shipping_outlined,
+                              subtitle: '${unified.outwardDispatchCount} Outward Dispatches',
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      Row(
+                        children: [
+                          _metricSummaryCard(
+                            'Combined Material Value',
+                            _currency.format(unified.combinedMaterialTotal),
+                            const Color(0xFF0D2B6F),
+                            icon: Icons.inventory_2_outlined,
+                            subtitle: '5%: ${_currency.format(unified.material5Total)} | 18%: ${_currency.format(unified.material18Total)}',
+                          ),
+                          _metricSummaryCard(
+                            'Site Material Issues (Net)',
+                            _currency.format(unified.netSiteMaterialTotal),
+                            const Color(0xFF047857),
+                            icon: Icons.home_repair_service_outlined,
+                            subtitle: '${unified.siteEntryCount} Site Entries',
+                          ),
+                          _metricSummaryCard(
+                            'Material Outward Dispatches',
+                            _currency.format(unified.outwardTotal),
+                            const Color(0xFFD97706),
+                            icon: Icons.local_shipping_outlined,
+                            subtitle: '${unified.outwardDispatchCount} Outward Dispatches',
+                          ),
+                        ],
                       ),
-                      items: const [
-                        DropdownMenuItem(
-                          value: 'All',
-                          child: Text('All Sources (Site + Outward)', overflow: TextOverflow.ellipsis),
-                        ),
-                        DropdownMenuItem(
-                          value: 'SITE',
-                          child: Text('Site Issues & Returns', overflow: TextOverflow.ellipsis),
-                        ),
-                        DropdownMenuItem(
-                          value: 'OUTWARD',
-                          child: Text('Material Outwards (OUT-...)', overflow: TextOverflow.ellipsis),
-                        ),
-                        DropdownMenuItem(
-                          value: 'OUTWARD_UNALLOCATED',
-                          child: Text('Unallocated Outwards (Link Site)', overflow: TextOverflow.ellipsis),
-                        ),
-                      ],
-                      onChanged: (v) => setState(() => _materialSourceFilter = v ?? 'All'),
-                    ),
-                  ),
-                ],
-              ),
-            ],
+                    const SizedBox(height: 10),
+                    if (isNarrow) ...[
+                      searchField,
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(child: vendorDropdown),
+                          const SizedBox(width: 8),
+                          Expanded(child: sourceDropdown),
+                        ],
+                      ),
+                    ] else
+                      Row(
+                        children: [
+                          Expanded(flex: 3, child: searchField),
+                          const SizedBox(width: 10),
+                          Expanded(flex: 2, child: vendorDropdown),
+                          const SizedBox(width: 10),
+                          Expanded(flex: 2, child: sourceDropdown),
+                        ],
+                      ),
+                  ],
+                );
+              },
+            ),
           ),
         ),
-        const Divider(height: 1),
-        Expanded(
-          child: filteredEntries.isEmpty
-              ? const Center(child: Text('No material transactions recorded yet.'))
-              : ListView.builder(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: filteredEntries.length,
-                  itemBuilder: (context, i) {
-                    final e = filteredEntries[i];
-                    final isRet = e.isReturn;
-                    final isOut = e.isOutward;
-
-                    final Color iconBg = isRet
-                        ? Colors.red.shade100
-                        : (isOut ? Colors.amber.shade100 : Colors.green.shade100);
-                    final Color iconFg = isRet
-                        ? Colors.red
-                        : (isOut ? Colors.amber.shade800 : Colors.green.shade700);
-                    final IconData iconData = isRet
-                        ? Icons.arrow_downward
-                        : (isOut ? Icons.local_shipping_outlined : Icons.arrow_upward);
-
-                    return Card(
-                      elevation: 0,
-                      margin: const EdgeInsets.only(bottom: 8),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        side: BorderSide(color: isOut ? Colors.amber.shade200 : Colors.grey.shade300),
+        const SliverToBoxAdapter(child: Divider(height: 1)),
+        if (filteredEntries.isEmpty)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.inventory_2_outlined, size: 42, color: Colors.grey),
+                    const SizedBox(height: 8),
+                    Text(
+                      hasActiveFilter
+                          ? 'No material entries match the selected filter (${unified.entries.length} total available).'
+                          : 'No material transactions recorded yet.',
+                      style: const TextStyle(color: Colors.grey),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 10),
+                    if (hasActiveFilter)
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.filter_alt_off, size: 16),
+                        label: const Text('Reset Filters & Show All'),
+                        onPressed: () {
+                          setState(() {
+                            _selectedVendorFilter = null;
+                            _materialSourceFilter = 'All';
+                            _materialSearchQuery = '';
+                          });
+                        },
+                      )
+                    else if (widget.debugVendors == null)
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.refresh, size: 16),
+                        label: const Text('Reload Material Tracking'),
+                        onPressed: _loadAllData,
                       ),
-                      child: ListTile(
-                        leading: CircleAvatar(
+                  ],
+                ),
+              ),
+            ),
+          )
+        else
+          SliverPadding(
+            padding: const EdgeInsets.all(16),
+            sliver: SliverList.builder(
+              itemCount: filteredEntries.length,
+              itemBuilder: (context, i) {
+                final e = filteredEntries[i];
+                final isRet = e.isReturn;
+                final isOut = e.isOutward;
+
+                final Color iconBg = isRet
+                    ? Colors.red.shade100
+                    : (isOut ? Colors.amber.shade100 : Colors.green.shade100);
+                final Color iconFg = isRet
+                    ? Colors.red
+                    : (isOut ? Colors.amber.shade800 : Colors.green.shade700);
+                final IconData iconData = isRet
+                    ? Icons.arrow_downward
+                    : (isOut ? Icons.local_shipping_outlined : Icons.arrow_upward);
+
+                return Card(
+                  elevation: 0,
+                  margin: const EdgeInsets.only(bottom: 8),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    side: BorderSide(color: isOut ? Colors.amber.shade200 : Colors.grey.shade300),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        CircleAvatar(
                           backgroundColor: iconBg,
                           child: Icon(iconData, color: iconFg),
                         ),
-                        title: Wrap(
-                          spacing: 8,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(e.itemName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: iconBg.withOpacity(0.75),
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              child: Text(
-                                e.sourceLabel,
-                                style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: iconFg),
-                              ),
-                            ),
-                            if (e.referenceNo != null && e.referenceNo!.isNotEmpty)
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFEFF6FF),
-                                  borderRadius: BorderRadius.circular(4),
-                                  border: Border.all(color: const Color(0xFFBFDBFE)),
-                                ),
-                                child: Text(
-                                  'Ref: ${e.referenceNo}',
-                                  style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF0D2B6F)),
-                                ),
-                              ),
-                            if (e.customerName != null && e.customerName!.isNotEmpty)
-                              InkWell(
-                                borderRadius: BorderRadius.circular(4),
-                                onTap: (e.originalOutward != null || e.originalSiteMaterial != null)
-                                    ? () => _linkMaterialTrackingEntryToSite(e)
-                                    : null,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFECFDF5),
-                                    borderRadius: BorderRadius.circular(4),
-                                    border: Border.all(color: const Color(0xFFA7F3D0)),
-                                  ),
-                                  child: Text(
-                                    '📍 Site: ${e.customerName}',
-                                    style: const TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.bold,
-                                      color: Color(0xFF047857),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text(e.itemName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: iconBg.withOpacity(0.75),
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      e.sourceLabel,
+                                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: iconFg),
                                     ),
                                   ),
-                                ),
-                              )
-                            else if (e.isOutward)
-                              InkWell(
-                                borderRadius: BorderRadius.circular(4),
-                                onTap: e.originalOutward != null
-                                    ? () => _linkMaterialTrackingEntryToSite(e)
-                                    : null,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFFFFBEB),
-                                    borderRadius: BorderRadius.circular(4),
-                                    border: Border.all(color: const Color(0xFFFDE68A)),
-                                  ),
-                                  child: const Text(
-                                    '🏭 Unlinked — Click to Link Site',
-                                    style: TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.bold,
-                                      color: Color(0xFFB45309),
+                                  if (e.referenceNo != null && e.referenceNo!.isNotEmpty)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFEFF6FF),
+                                        borderRadius: BorderRadius.circular(4),
+                                        border: Border.all(color: const Color(0xFFBFDBFE)),
+                                      ),
+                                      child: Text(
+                                        'Ref: ${e.referenceNo}',
+                                        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF0D2B6F)),
+                                      ),
                                     ),
-                                  ),
-                                ),
+                                  if (e.customerName != null && e.customerName!.isNotEmpty)
+                                    InkWell(
+                                      borderRadius: BorderRadius.circular(4),
+                                      onTap: (e.originalOutward != null || e.originalSiteMaterial != null)
+                                          ? () => _linkMaterialTrackingEntryToSite(e)
+                                          : null,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFECFDF5),
+                                          borderRadius: BorderRadius.circular(4),
+                                          border: Border.all(color: const Color(0xFFA7F3D0)),
+                                        ),
+                                        child: Text(
+                                          '📍 Site: ${e.customerName}',
+                                          style: const TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.bold,
+                                            color: Color(0xFF047857),
+                                          ),
+                                        ),
+                                      ),
+                                    )
+                                  else if (e.isOutward)
+                                    InkWell(
+                                      borderRadius: BorderRadius.circular(4),
+                                      onTap: e.originalOutward != null
+                                          ? () => _linkMaterialTrackingEntryToSite(e)
+                                          : null,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFFFFBEB),
+                                          borderRadius: BorderRadius.circular(4),
+                                          border: Border.all(color: const Color(0xFFFDE68A)),
+                                        ),
+                                        child: const Text(
+                                          '🏭 Unlinked — Click to Link Site',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.bold,
+                                            color: Color(0xFFB45309),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
                               ),
-                          ],
+                              const SizedBox(height: 4),
+                              Text(
+                                '${e.quantity} ${e.unit} @ ${_currency.format(e.unitRate)} | GST ${e.gstRate.toStringAsFixed(0)}% (Taxable: ${_currency.format(e.taxableAmount)}) | Date: ${_dateFormat.format(e.transactionDate)}\nSub-Vendor: ${e.vendorName}${e.customerName != null ? " | Site: ${e.customerName}" : ""}${e.remarks != null && e.remarks!.isNotEmpty ? " | Note: ${e.remarks}" : ""}',
+                                style: TextStyle(fontSize: 11.5, color: Colors.grey.shade700),
+                              ),
+                            ],
+                          ),
                         ),
-                        subtitle: Text(
-                          '${e.quantity} ${e.unit} @ ${_currency.format(e.unitRate)} | GST ${e.gstRate.toStringAsFixed(0)}% (Taxable: ${_currency.format(e.taxableAmount)}) | Date: ${_dateFormat.format(e.transactionDate)}\nSub-Vendor: ${e.vendorName}${e.customerName != null ? " | Site: ${e.customerName}" : ""}${e.remarks != null && e.remarks!.isNotEmpty ? " | Note: ${e.remarks}" : ""}',
-                          style: const TextStyle(fontSize: 11.5),
-                        ),
-                        isThreeLine: true,
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
+                        const SizedBox(width: 10),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
                             Text(
                               '${isRet ? "-" : ""}${_currency.format(e.totalAmount)}',
@@ -1482,68 +1668,82 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                                 fontSize: 14,
                               ),
                             ),
-                            if (e.originalSiteMaterial != null) ...[
-                              IconButton(
-                                icon: const Icon(Icons.edit_location_alt_outlined, size: 18, color: Color(0xFF0284C7)),
-                                tooltip: 'Change / Re-link Customer Site',
-                                onPressed: () => _linkMaterialTrackingEntryToSite(e),
-                              ),
-                              IconButton(
-                                icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
-                                tooltip: 'Delete Site Material Entry',
-                                onPressed: () async {
-                                  final confirm = await showDialog<bool>(
-                                    context: context,
-                                    builder: (_) => AlertDialog(
-                                      title: const Text('Delete Material Entry?'),
-                                      content: const Text('This will dynamically adjust the site material cost.'),
-                                      actions: [
-                                        TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
-                                        ElevatedButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Delete')),
-                                      ],
-                                    ),
-                                  );
-                                  if (confirm == true) {
-                                    await SubVendorService.deleteMaterialTransaction(e.originalSiteMaterial!.id);
-                                    _loadAllData();
-                                  }
-                                },
-                              ),
-                            ] else if (e.originalOutward != null) ...[
-                              if (!e.originalOutward!.isSiteAllocated)
-                                Padding(
-                                  padding: const EdgeInsets.only(left: 6),
-                                  child: TextButton.icon(
-                                    icon: const Icon(Icons.add_location_alt_outlined, size: 16),
-                                    label: const Text('Link Site', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
-                                    style: TextButton.styleFrom(
-                                      foregroundColor: const Color(0xFF0284C7),
-                                      backgroundColor: const Color(0xFFE0F2FE),
-                                      visualDensity: VisualDensity.compact,
-                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                    ),
+                            const SizedBox(height: 4),
+                            Wrap(
+                              spacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                if (e.originalSiteMaterial != null) ...[
+                                  IconButton(
+                                    icon: const Icon(Icons.edit_location_alt_outlined, size: 18, color: Color(0xFF0284C7)),
+                                    tooltip: 'Change / Re-link Customer Site',
+                                    constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                    padding: EdgeInsets.zero,
                                     onPressed: () => _linkMaterialTrackingEntryToSite(e),
                                   ),
-                                )
-                              else
-                                IconButton(
-                                  icon: const Icon(Icons.edit_location_alt_outlined, size: 18, color: Color(0xFF0284C7)),
-                                  tooltip: 'Change / Unlink Customer Site',
-                                  onPressed: () => _linkMaterialTrackingEntryToSite(e),
-                                ),
-                              IconButton(
-                                icon: const Icon(Icons.open_in_new, size: 18, color: Color(0xFF0D2B6F)),
-                                tooltip: 'Open in Material Outward Tab',
-                                onPressed: () => _tabController.animateTo(4),
-                              ),
-                            ],
+                                  IconButton(
+                                    icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
+                                    tooltip: 'Delete Site Material Entry',
+                                    constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                    padding: EdgeInsets.zero,
+                                    onPressed: () async {
+                                      final confirm = await showDialog<bool>(
+                                        context: context,
+                                        builder: (_) => AlertDialog(
+                                          title: const Text('Delete Material Entry?'),
+                                          content: const Text('This will dynamically adjust the site material cost.'),
+                                          actions: [
+                                            TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
+                                            ElevatedButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Delete')),
+                                          ],
+                                        ),
+                                      );
+                                      if (confirm == true) {
+                                        await SubVendorService.deleteMaterialTransaction(e.originalSiteMaterial!.id);
+                                        _loadAllData();
+                                      }
+                                    },
+                                  ),
+                                ] else if (e.originalOutward != null) ...[
+                                  if (!e.originalOutward!.isSiteAllocated)
+                                    TextButton.icon(
+                                      icon: const Icon(Icons.add_location_alt_outlined, size: 15),
+                                      label: const Text('Link Site', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                                      style: TextButton.styleFrom(
+                                        foregroundColor: const Color(0xFF0284C7),
+                                        backgroundColor: const Color(0xFFE0F2FE),
+                                        visualDensity: VisualDensity.compact,
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                      ),
+                                      onPressed: () => _linkMaterialTrackingEntryToSite(e),
+                                    )
+                                  else
+                                    IconButton(
+                                      icon: const Icon(Icons.edit_location_alt_outlined, size: 18, color: Color(0xFF0284C7)),
+                                      tooltip: 'Change / Unlink Customer Site',
+                                      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                      padding: EdgeInsets.zero,
+                                      onPressed: () => _linkMaterialTrackingEntryToSite(e),
+                                    ),
+                                  IconButton(
+                                    icon: const Icon(Icons.open_in_new, size: 18, color: Color(0xFF0D2B6F)),
+                                    tooltip: 'Open in Material Outward Tab',
+                                    constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                    padding: EdgeInsets.zero,
+                                    onPressed: () => _tabController.animateTo(4),
+                                  ),
+                                ],
+                              ],
+                            ),
                           ],
                         ),
-                      ),
-                    );
-                  },
-                ),
-        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
       ],
     );
   }
@@ -2111,33 +2311,43 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
 
   Widget _metricSummaryCard(String title, String value, Color color, {IconData? icon, String? subtitle}) {
     return Expanded(
-      child: Card(
-        color: color.withOpacity(0.07),
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8),
-          side: BorderSide(color: color.withOpacity(0.2)),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(title, style: TextStyle(fontSize: 12, color: Colors.grey.shade700, fontWeight: FontWeight.w600)),
-                  if (icon != null) Icon(icon, size: 18, color: color),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Text(value, style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: color)),
-              if (subtitle != null) ...[
-                const SizedBox(height: 4),
-                Text(subtitle, style: TextStyle(fontSize: 10.5, color: Colors.grey.shade600)),
+      child: _metricSummaryCardBody(title, value, color, icon: icon, subtitle: subtitle),
+    );
+  }
+
+  Widget _metricSummaryCardBody(String title, String value, Color color, {IconData? icon, String? subtitle}) {
+    return Card(
+      color: color.withOpacity(0.07),
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: color.withOpacity(0.2)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Text(
+                    title,
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade700, fontWeight: FontWeight.w600),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (icon != null) Icon(icon, size: 18, color: color),
               ],
+            ),
+            const SizedBox(height: 4),
+            Text(value, style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: color)),
+            if (subtitle != null) ...[
+              const SizedBox(height: 4),
+              Text(subtitle, style: TextStyle(fontSize: 10.5, color: Colors.grey.shade600)),
             ],
-          ),
+          ],
         ),
       ),
     );

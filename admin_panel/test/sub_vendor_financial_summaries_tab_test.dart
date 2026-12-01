@@ -87,10 +87,7 @@ void main() {
     tester.view.resetDevicePixelRatio();
   });
 
-  testWidgets('Material Tracking tab displays Site badges and Link Site controls for outwards & site materials', (tester) async {
-    tester.view.physicalSize = const Size(1400, 900);
-    tester.view.devicePixelRatio = 1.0;
-
+  testWidgets('Material Tracking tab displays Site badges and Link Site controls across desktop, tablet & narrow viewports', (tester) async {
     final vendor = SubVendor(
       id: 'vnd-dhanshree',
       vendorCode: 'SIYA-VND',
@@ -158,31 +155,45 @@ void main() {
       ],
     );
 
-    await tester.pumpWidget(
-      MaterialApp(
-        home: SubVendorManagementScreen(
-          initialTabIndex: 3, // Material Tracking tab
-          debugVendors: [vendor],
-          debugAssignments: [assignment],
-          debugMaterials: [siteMat],
-          debugOutwards: [unlinkedOutward],
-          debugPayouts: const [],
-          debugCustomerPayments: const [],
-          debugGstRecoveries: const [],
+    for (final size in const [Size(1400, 900), Size(1024, 768), Size(720, 800), Size(420, 844)]) {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SubVendorManagementScreen(
+            initialTabIndex: 3, // Material Tracking tab
+            debugVendors: [vendor],
+            debugAssignments: [assignment],
+            debugMaterials: [siteMat],
+            debugOutwards: [unlinkedOutward],
+            debugPayouts: const [],
+            debugCustomerPayments: const [],
+            debugGstRecoveries: const [],
+          ),
         ),
-      ),
-    );
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      final materialScrollable = find.descendant(
+        of: find.byType(CustomScrollView),
+        matching: find.byType(Scrollable),
+      ).first;
+      await tester.scrollUntilVisible(find.text('DC Cable 4 sqmm'), -150, scrollable: materialScrollable);
+      expect(find.text('DC Cable 4 sqmm'), findsOneWidget);
+      expect(find.text('🏭 Unlinked — Click to Link Site'), findsOneWidget);
+      expect(find.text('Link Site'), findsOneWidget);
+
+      await tester.scrollUntilVisible(find.text('550W Solar Panel'), 150, scrollable: materialScrollable);
+      expect(find.text('550W Solar Panel'), findsOneWidget);
+      expect(find.textContaining('📍 Site: PANDURANG SHIRSAGAR'), findsOneWidget);
+      expect(find.byTooltip('Change / Re-link Customer Site'), findsOneWidget);
+    }
+
+    // Ensure 'Link Site' is centered in view before tapping
+    await tester.ensureVisible(find.text('Link Site'));
     await tester.pumpAndSettle();
-
-    expect(tester.takeException(), isNull);
-    expect(find.text('DC Cable 4 sqmm'), findsOneWidget);
-    expect(find.text('550W Solar Panel'), findsOneWidget);
-    expect(find.text('🏭 Unlinked — Click to Link Site'), findsOneWidget);
-    expect(find.text('Link Site'), findsOneWidget);
-    expect(find.textContaining('📍 Site: PANDURANG SHIRSAGAR'), findsOneWidget);
-    expect(find.byTooltip('Change / Re-link Customer Site'), findsOneWidget);
-
-    // Tapping Link Site opens the shared Link Site dialog with the assigned customer
     await tester.tap(find.text('Link Site'));
     await tester.pumpAndSettle();
     expect(find.text('Link Site — OUT-20261201-0001'), findsOneWidget);

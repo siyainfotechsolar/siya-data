@@ -729,11 +729,21 @@ class SubVendorMaterialOutwardService {
     final localCached = List<SubVendorMaterialOutward>.from(_inMemoryOutwards);
     try {
       final client = SupabaseService.client;
-      final res = await client
-          .from(_outwardsTable)
-          .select('*, sub_vendor_material_outward_items(*)')
-          .order('outward_date', ascending: false)
-          .order('created_at', ascending: false);
+      dynamic res;
+      try {
+        res = await client
+            .from(_outwardsTable)
+            .select('*, sub_vendor_material_outward_items(*)')
+            .order('outward_date', ascending: false)
+            .order('created_at', ascending: false);
+      } catch (joinErr) {
+        debugPrint('Notice: fetchOutwards nested join failed ($joinErr), falling back to flat query.');
+        res = await client
+            .from(_outwardsTable)
+            .select('*')
+            .order('outward_date', ascending: false)
+            .order('created_at', ascending: false);
+      }
 
       final List<dynamic> rows = res as List<dynamic>;
       final list = rows.map((e) => SubVendorMaterialOutward.fromJson(e as Map<String, dynamic>)).toList();
