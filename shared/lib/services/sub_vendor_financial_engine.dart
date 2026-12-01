@@ -458,6 +458,90 @@ class SubVendorFinancialEngine {
     );
   }
 
+  /// Expands active site-allocated Material Outwards (`assignmentId != null`)
+  /// into read-only [VendorMaterialTransaction] rows so site settlements, GST ITC
+  /// comparisons, and drill-downs reflect linked dispatch materials identically
+  /// without duplicating records in Postgres.
+  static List<VendorMaterialTransaction> outwardItemsAsSiteTransactions(
+    List<SubVendorMaterialOutward> outwards, {
+    String? assignmentIdFilter,
+  }) {
+    final result = <VendorMaterialTransaction>[];
+    for (final o in outwards) {
+      if (!o.isActive) continue;
+      final aId = o.assignmentId;
+      if (aId == null || aId.isEmpty) continue;
+      if (assignmentIdFilter != null && aId != assignmentIdFilter) continue;
+
+      if (o.items.isNotEmpty) {
+        for (var idx = 0; idx < o.items.length; idx++) {
+          final item = o.items[idx];
+          final calc = calculateOutwardRow(
+            quantity: item.quantity,
+            ratePerUnit: item.unitRate,
+            gstPercentage: item.gstPercentage,
+          );
+          final category = (item.gstPercentage - 5.0).abs() < 0.01
+              ? 'SOLAR_PANEL'
+              : ((item.gstPercentage - 18.0).abs() < 0.01 ? 'BOS' : 'OTHER');
+          result.add(
+            VendorMaterialTransaction(
+              id: 'mo_item_${o.id}_${item.id.isNotEmpty ? item.id : idx}',
+              assignmentId: aId,
+              vendorId: o.vendorId,
+              customerId: o.customerId ?? '',
+              transactionType: 'ISSUE',
+              transactionDate: o.outwardDate,
+              itemName: item.materialName,
+              itemCategory: category,
+              gstRate: item.gstPercentage,
+              quantity: item.quantity,
+              unit: item.unit,
+              unitRate: item.unitRate,
+              taxableAmount: item.baseAmount > 0 ? item.baseAmount : calc.baseAmount,
+              gstAmount: item.gstAmount > 0 ? item.gstAmount : calc.gstAmount,
+              totalAmount: item.totalPrice > 0 ? item.totalPrice : calc.finalAmount,
+              challanNumber: o.outwardNumber,
+              remarks: o.remarks,
+              supplierName: 'Material Outward (${o.outwardNumber})',
+              isItcEligible: true,
+              createdAt: o.createdAt,
+              createdBy: o.createdBy,
+            ),
+          );
+        }
+      } else if (o.totalValue > 0) {
+        final taxable = o.subtotal > 0 ? o.subtotal : o.totalValue;
+        result.add(
+          VendorMaterialTransaction(
+            id: 'mo_item_${o.id}',
+            assignmentId: aId,
+            vendorId: o.vendorId,
+            customerId: o.customerId ?? '',
+            transactionType: 'ISSUE',
+            transactionDate: o.outwardDate,
+            itemName: 'Material Outward (${o.totalItems > 0 ? o.totalItems : 1} items)',
+            itemCategory: 'OTHER',
+            gstRate: 0.0,
+            quantity: o.totalQuantity > 0 ? o.totalQuantity : 1.0,
+            unit: 'LOT',
+            unitRate: taxable,
+            taxableAmount: taxable,
+            gstAmount: o.totalGst,
+            totalAmount: o.totalValue,
+            challanNumber: o.outwardNumber,
+            remarks: o.remarks,
+            supplierName: 'Material Outward (${o.outwardNumber})',
+            isItcEligible: true,
+            createdAt: o.createdAt,
+            createdBy: o.createdBy,
+          ),
+        );
+      }
+    }
+    return result;
+  }
+
   // ---------------------------------------------------------------------------
   // 3. PASSBOOK POLARITY & CENTRAL DEDUPLICATION
   // ---------------------------------------------------------------------------
@@ -519,6 +603,10 @@ class SubVendorFinancialEngine {
       if (o.id.isNotEmpty) outwardIds.add(o.id);
       final outNo = o.outwardNumber.trim().toUpperCase();
       if (outNo.isNotEmpty) outwardVendorKeys.add('${o.vendorId}::$outNo');
+
+      // Site-allocated outwards are included in SiteFinancialDetail / siteMaterialCost
+      // to avoid double-counting against unallocated warehouse outward totals.
+      if (o.isSiteAllocated) continue;
 
       if (o.items.isNotEmpty) {
         final calc = calculateOutwardTotals(o.items);

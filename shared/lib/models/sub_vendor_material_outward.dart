@@ -193,6 +193,10 @@ class SubVendorMaterialOutward {
   final String outwardNumber; // e.g. OUT-20261125-0001
   final String vendorId;
   final String vendorName;
+  final String? assignmentId;
+  final String? customerId;
+  final String? customerName;
+  final String? consumerNo;
   final DateTime outwardDate;
   final int totalItems;
   final double totalQuantity;
@@ -214,6 +218,10 @@ class SubVendorMaterialOutward {
     required this.outwardNumber,
     required this.vendorId,
     required this.vendorName,
+    this.assignmentId,
+    this.customerId,
+    this.customerName,
+    this.consumerNo,
     required this.outwardDate,
     this.totalItems = 0,
     this.totalQuantity = 0.0,
@@ -233,6 +241,7 @@ class SubVendorMaterialOutward {
 
   bool get isActive => status.toUpperCase() == 'ACTIVE';
   bool get isCancelled => status.toUpperCase() == 'CANCELLED';
+  bool get isSiteAllocated => assignmentId != null && assignmentId!.isNotEmpty;
 
   factory SubVendorMaterialOutward.fromJson(Map<String, dynamic> json) {
     List<SubVendorMaterialOutwardItem> parsedItems = [];
@@ -261,11 +270,22 @@ class SubVendorMaterialOutward {
         ? SubVendorFinancialEngine.round2((json['total_value'] as num).toDouble())
         : totals.grandTotal;
 
+    final nestedAssign = json['vendor_site_assignments'] is Map
+        ? Map<String, dynamic>.from(json['vendor_site_assignments'] as Map)
+        : null;
+    final nestedCust = nestedAssign?['consumer_records'] is Map
+        ? Map<String, dynamic>.from(nestedAssign!['consumer_records'] as Map)
+        : null;
+
     return SubVendorMaterialOutward(
       id: json['id']?.toString() ?? '',
       outwardNumber: json['outward_number']?.toString() ?? '',
       vendorId: json['vendor_id']?.toString() ?? '',
       vendorName: json['vendor_name']?.toString() ?? '',
+      assignmentId: json['assignment_id']?.toString(),
+      customerId: json['customer_id']?.toString(),
+      customerName: json['customer_name']?.toString() ?? nestedCust?['name']?.toString(),
+      consumerNo: json['consumer_no']?.toString() ?? nestedCust?['consumer_no']?.toString(),
       outwardDate: SubVendorFinancialEngine.parseCalendarDate(json['outward_date']),
       totalItems: totalItems,
       totalQuantity: totalQuantity,
@@ -289,6 +309,10 @@ class SubVendorMaterialOutward {
         'outward_number': outwardNumber,
         'vendor_id': vendorId,
         'vendor_name': vendorName,
+        if (assignmentId != null) 'assignment_id': assignmentId,
+        if (customerId != null) 'customer_id': customerId,
+        if (customerName != null) 'customer_name': customerName,
+        if (consumerNo != null) 'consumer_no': consumerNo,
         'outward_date': outwardDate.toIso8601String().split('T').first,
         'total_items': totalItems,
         'total_quantity': totalQuantity,
@@ -311,6 +335,11 @@ class SubVendorMaterialOutward {
     String? outwardNumber,
     String? vendorId,
     String? vendorName,
+    String? assignmentId,
+    String? customerId,
+    String? customerName,
+    String? consumerNo,
+    bool clearSiteLink = false,
     DateTime? outwardDate,
     int? totalItems,
     double? totalQuantity,
@@ -340,6 +369,10 @@ class SubVendorMaterialOutward {
       outwardNumber: outwardNumber ?? this.outwardNumber,
       vendorId: vendorId ?? this.vendorId,
       vendorName: vendorName ?? this.vendorName,
+      assignmentId: clearSiteLink ? null : (assignmentId ?? this.assignmentId),
+      customerId: clearSiteLink ? null : (customerId ?? this.customerId),
+      customerName: clearSiteLink ? null : (customerName ?? this.customerName),
+      consumerNo: clearSiteLink ? null : (consumerNo ?? this.consumerNo),
       outwardDate: outwardDate ?? this.outwardDate,
       totalItems: effTotalItems,
       totalQuantity: effTotalQty,

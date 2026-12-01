@@ -428,8 +428,13 @@ class VendorFinancialSummary {
         pending++;
       }
 
-      final siteMaterials =
-          allMaterials.where((m) => m.assignmentId == assignment.id).toList();
+      final siteMaterials = [
+        ...allMaterials.where((m) => m.assignmentId == assignment.id),
+        ...SubVendorFinancialEngine.outwardItemsAsSiteTransactions(
+          materialOutwards,
+          assignmentIdFilter: assignment.id,
+        ),
+      ];
       final sitePayouts = validPayouts.where((p) {
         if (p.assignmentId == assignment.id) return true;
         if (p.assignmentId == null && activeAssignments.length == 1) return true;

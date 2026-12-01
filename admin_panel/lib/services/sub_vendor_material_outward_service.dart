@@ -150,12 +150,113 @@ class SubVendorMaterialOutwardService {
   // ---------------------------------------------------------------------------
   // 3. RECORD OUTWARD ENTRY (BULK SAVE WITH RATE & GST, NO STOCK DEDUCTION)
   // ---------------------------------------------------------------------------
+  /// Fetches active site assignments for a vendor (or all vendors).
+  /// Wraps SubVendorService.fetchAssignments with an empty-list fallback.
+  static Future<List<VendorSiteAssignment>> fetchActiveSiteAssignments({String? vendorId}) async {
+    try {
+      final assignments = await SubVendorService.fetchAssignments(vendorId: vendorId);
+      return assignments.where((a) => a.status.trim().toLowerCase() != 'cancelled').toList();
+    } catch (e) {
+      debugPrint('Notice: fetchActiveSiteAssignments ($e)');
+      return [];
+    }
+  }
+
+  /// Links (or unlinks) a Customer Site to an existing outward dispatch.
+  /// Tries the `link_sub_vendor_material_outward_site` RPC first, then falls back
+  /// to a direct table update + local cache patch so it works before the SQL migration runs.
+  static Future<SubVendorMaterialOutward> linkSiteToOutward({
+    required String outwardId,
+    VendorSiteAssignment? assignment, // null = unlink back to Warehouse/Unallocated
+  }) async {
+    await _ensureLocalInitialized();
+
+    final idx = _inMemoryOutwards.indexWhere((o) => o.id == outwardId);
+    if (idx < 0) throw StateError('Outward "$outwardId" not found in cache.');
+    final existing = _inMemoryOutwards[idx];
+
+    final String? assignId = assignment?.id;
+    final String? custId = assignment?.customerId;
+    final String? custName = assignment?.customerName;
+    final String? consNo = assignment?.consumerNo;
+
+    // 1. Try RPC (available after SQL migration 0054)
+    bool remoteRpcSynced = false;
+    try {
+      final client = SupabaseService.client;
+      final currentUser = SupabaseService.currentUser;
+      await client.rpc('link_sub_vendor_material_outward_site', params: {
+        'p_outward_id': outwardId,
+        if (assignId != null) 'p_assignment_id': assignId,
+        'p_updated_by': currentUser?.id,
+      });
+      remoteRpcSynced = true;
+    } catch (rpcErr) {
+      final msg = rpcErr.toString();
+      // If the RPC doesn't exist yet (pre-migration) fall back to direct table update
+      if (msg.contains('PGRST202') ||
+          msg.contains('Could not find the function') ||
+          msg.contains('function') ||
+          msg.contains('does not exist')) {
+        try {
+          final client = SupabaseService.client;
+          await client.from(_outwardsTable).update({
+            'assignment_id': assignId,
+            'customer_id': custId,
+            'customer_name': custName,
+            'consumer_no': consNo,
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          }).eq('id', outwardId);
+        } catch (tblErr) {
+          debugPrint('Notice: linkSiteToOutward table fallback ($tblErr)');
+        }
+      } else {
+        debugPrint('Notice: linkSiteToOutward RPC ($rpcErr)');
+      }
+    }
+
+    // 2. Patch local cache
+    final updated = assignment != null
+        ? existing.copyWith(
+            assignmentId: assignId,
+            customerId: custId,
+            customerName: custName,
+            consumerNo: consNo,
+            updatedAt: DateTime.now(),
+          )
+        : existing.copyWith(clearSiteLink: true, updatedAt: DateTime.now());
+
+    _inMemoryOutwards[idx] = updated;
+    await _saveOutwardsToCache(_inMemoryOutwards);
+    if (!remoteRpcSynced && updated.totalValue > 0) {
+      await SubVendorAccountLedgerService.syncFromMaterialOutward(
+        outwardId: updated.id,
+        outwardNumber: updated.outwardNumber,
+        vendorId: updated.vendorId,
+        vendorName: updated.vendorName,
+        outwardDate: updated.outwardDate,
+        totalOutwardValue: updated.totalValue,
+        totalItems: updated.totalItems,
+        totalQuantity: updated.totalQuantity,
+        remarks: updated.remarks,
+        customerName: custName,
+        isUpdate: true,
+      );
+    }
+    return updated;
+  }
+
   static Future<SubVendorMaterialOutward> recordOutward({
     required String vendorId,
     required String vendorName,
     required DateTime outwardDate,
     String? remarks,
     required List<SubVendorMaterialOutwardItem> items,
+    // Optional site link — pass null for Warehouse/Unallocated dispatch
+    String? assignmentId,
+    String? customerId,
+    String? customerName,
+    String? consumerNo,
   }) async {
     await _ensureLocalInitialized();
 
@@ -200,17 +301,40 @@ class SubVendorMaterialOutwardService {
         'total_price': i.totalPrice,
       }).toList();
 
-      final rpcRes = await client.rpc('record_sub_vendor_material_outward', params: {
+      // Try with p_assignment_id (available after SQL migration 0054)
+      Map<String, dynamic> rpcParams = {
         'p_vendor_id': vendorId,
         'p_outward_date': outwardDate.toIso8601String().split('T').first,
         'p_remarks': remarks,
         'p_items': itemsPayload,
         'p_created_by': currentUser?.id,
-      });
+      };
+      if (assignmentId != null && assignmentId.isNotEmpty) {
+        rpcParams['p_assignment_id'] = assignmentId;
+      }
+
+      dynamic rpcRes;
+      try {
+        rpcRes = await client.rpc('record_sub_vendor_material_outward', params: rpcParams);
+      } catch (rpcErr) {
+        final msg = rpcErr.toString();
+        // Pre-migration fallback: retry without p_assignment_id
+        if ((msg.contains('PGRST202') || msg.contains('Could not find the function') || msg.contains('does not exist')) &&
+            rpcParams.containsKey('p_assignment_id')) {
+          rpcParams.remove('p_assignment_id');
+          rpcRes = await client.rpc('record_sub_vendor_material_outward', params: rpcParams);
+        } else {
+          rethrow;
+        }
+      }
 
       if (rpcRes != null && rpcRes['success'] == true) {
         final outwardId = rpcRes['id'].toString();
         final outwardNumber = rpcRes['outward_number'].toString();
+        // RPC may return resolved customer metadata when assignment_id was passed
+        final resolvedCustName = rpcRes['customer_name'] as String? ?? customerName;
+        final resolvedCustId = rpcRes['customer_id'] as String? ?? customerId;
+        final resolvedConsNo = rpcRes['consumer_no'] as String? ?? consumerNo;
 
         final createdOutward = SubVendorMaterialOutward(
           id: outwardId,
@@ -227,6 +351,10 @@ class SubVendorMaterialOutwardService {
           status: 'Active',
           items: normalizedItems.map((i) => i.copyWith(outwardId: outwardId)).toList(),
           createdAt: DateTime.now(),
+          assignmentId: assignmentId,
+          customerId: resolvedCustId,
+          customerName: resolvedCustName,
+          consumerNo: resolvedConsNo,
         );
 
         _inMemoryOutwards.insert(0, createdOutward);
@@ -263,6 +391,10 @@ class SubVendorMaterialOutwardService {
       items: processedItems,
       createdAt: DateTime.now(),
       updatedAt: DateTime.now(),
+      assignmentId: assignmentId,
+      customerId: customerId,
+      customerName: customerName,
+      consumerNo: consumerNo,
     );
 
     _inMemoryOutwards.insert(0, createdOutward);
@@ -288,6 +420,7 @@ class SubVendorMaterialOutwardService {
         totalItems: processedItems.length,
         totalQuantity: totalQty,
         remarks: remarks,
+        customerName: customerName,
       );
     }
 
@@ -304,6 +437,12 @@ class SubVendorMaterialOutwardService {
     required DateTime outwardDate,
     String? remarks,
     required List<SubVendorMaterialOutwardItem> items,
+    // Optional site link — pass null to keep existing link, clearSiteLink: true to unlink
+    String? assignmentId,
+    String? customerId,
+    String? customerName,
+    String? consumerNo,
+    bool clearSiteLink = false,
   }) async {
     await _ensureLocalInitialized();
 
@@ -336,6 +475,12 @@ class SubVendorMaterialOutwardService {
       throw StateError('Cannot edit a Cancelled Material Outward record.');
     }
 
+    // Resolve final site fields (keep existing if not explicitly changing)
+    final String? finalAssignmentId = clearSiteLink ? null : (assignmentId ?? existing.assignmentId);
+    final String? finalCustomerId = clearSiteLink ? null : (customerId ?? existing.customerId);
+    final String? finalCustomerName = clearSiteLink ? null : (customerName ?? existing.customerName);
+    final String? finalConsumerNo = clearSiteLink ? null : (consumerNo ?? existing.consumerNo);
+
     final masterList = await fetchMaterialMaster();
     final masterMap = {for (var m in masterList) m.id: m};
     final processedItems = _normalizeItemsPricing(items, outwardId, masterMap);
@@ -363,14 +508,32 @@ class SubVendorMaterialOutwardService {
         'total_price': i.totalPrice,
       }).toList();
 
-      final rpcRes = await client.rpc('update_sub_vendor_material_outward', params: {
+      Map<String, dynamic> rpcParams = {
         'p_outward_id': outwardId,
         'p_vendor_id': vendorId,
         'p_outward_date': outwardDate.toIso8601String().split('T').first,
         'p_remarks': remarks,
         'p_items': itemsPayload,
         'p_updated_by': currentUser?.id,
-      });
+      };
+      // Include assignment_id only after migration 0054; fall back without it on PGRST202
+      if (finalAssignmentId != null || clearSiteLink) {
+        rpcParams['p_assignment_id'] = finalAssignmentId;
+      }
+
+      dynamic rpcRes;
+      try {
+        rpcRes = await client.rpc('update_sub_vendor_material_outward', params: rpcParams);
+      } catch (rpcErr) {
+        final msg = rpcErr.toString();
+        if ((msg.contains('PGRST202') || msg.contains('Could not find the function') || msg.contains('does not exist')) &&
+            rpcParams.containsKey('p_assignment_id')) {
+          rpcParams.remove('p_assignment_id');
+          rpcRes = await client.rpc('update_sub_vendor_material_outward', params: rpcParams);
+        } else {
+          rethrow;
+        }
+      }
 
       if (rpcRes != null && rpcRes['success'] == true) {
         final updated = existing.copyWith(
@@ -385,6 +548,11 @@ class SubVendorMaterialOutwardService {
           totalGst: totalGst,
           totalValue: grandTotal,
           updatedAt: DateTime.now(),
+          assignmentId: finalAssignmentId,
+          customerId: finalCustomerId,
+          customerName: finalCustomerName,
+          consumerNo: finalConsumerNo,
+          clearSiteLink: clearSiteLink,
         );
 
         _inMemoryOutwards[existingIndex] = updated;
@@ -399,6 +567,7 @@ class SubVendorMaterialOutwardService {
           totalItems: processedItems.length,
           totalQuantity: totalQty,
           remarks: remarks,
+          customerName: finalCustomerName,
           isUpdate: true,
         );
         return updated;
@@ -419,6 +588,11 @@ class SubVendorMaterialOutwardService {
       totalGst: totalGst,
       totalValue: grandTotal,
       updatedAt: DateTime.now(),
+      assignmentId: finalAssignmentId,
+      customerId: finalCustomerId,
+      customerName: finalCustomerName,
+      consumerNo: finalConsumerNo,
+      clearSiteLink: clearSiteLink,
     );
 
     _inMemoryOutwards[existingIndex] = updated;
@@ -442,6 +616,7 @@ class SubVendorMaterialOutwardService {
       totalItems: processedItems.length,
       totalQuantity: totalQty,
       remarks: remarks,
+      customerName: finalCustomerName,
       isUpdate: true,
     );
 
@@ -725,6 +900,10 @@ class SubVendorMaterialOutwardService {
           'gst_amount': calc.gstAmount,
           'total_price': calc.finalAmount,
           'remarks': entry.remarks ?? '',
+          // Site-link fields (null when unallocated)
+          'assignment_id': entry.assignmentId,
+          'customer_name': entry.customerName,
+          'consumer_no': entry.consumerNo,
         });
       }
     }

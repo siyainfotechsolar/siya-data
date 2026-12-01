@@ -203,6 +203,10 @@ class UnifiedSubVendorMaterialBuilder {
               id: 'mo_${o.id}_${item.id.isNotEmpty ? item.id : idx}',
               vendorId: o.vendorId,
               vendorName: vendorNameById[o.vendorId] ?? o.vendorName,
+              assignmentId: o.assignmentId,
+              customerId: o.customerId,
+              customerName: o.customerName ??
+                  (o.assignmentId != null ? customerNameByAssignmentId[o.assignmentId] : null),
               transactionDate: o.outwardDate,
               sourceType: 'MATERIAL_OUTWARD',
               itemName: item.materialName,
@@ -226,6 +230,10 @@ class UnifiedSubVendorMaterialBuilder {
             id: 'mo_${o.id}',
             vendorId: o.vendorId,
             vendorName: vendorNameById[o.vendorId] ?? o.vendorName,
+            assignmentId: o.assignmentId,
+            customerId: o.customerId,
+            customerName: o.customerName ??
+                (o.assignmentId != null ? customerNameByAssignmentId[o.assignmentId] : null),
             transactionDate: o.outwardDate,
             sourceType: 'MATERIAL_OUTWARD',
             itemName: 'Material Outward (${o.totalItems > 0 ? o.totalItems : 1} items)',

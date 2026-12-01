@@ -6,6 +6,7 @@ import 'package:siya_shared/siya_shared.dart';
 import '../services/sub_vendor_material_outward_pdf_service.dart';
 import '../services/sub_vendor_material_outward_service.dart';
 import '../widgets/searchable_material_picker_dialog.dart';
+import '../widgets/sub_vendor_dialogs.dart';
 
 final _dateFormat = DateFormat('dd-MM-yyyy');
 final _currencyFormat = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 2);
@@ -32,6 +33,7 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
   List<SubVendor> _vendors = [];
   List<MaterialMasterItem> _materials = [];
   List<SubVendorMaterialOutward> _allOutwards = [];
+  List<VendorSiteAssignment> _assignments = [];
 
   bool _isLoading = true;
   String? _errorMessage;
@@ -39,6 +41,7 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
   // Entry Form State
   DateTime _entryDate = DateTime.now();
   SubVendor? _selectedVendor;
+  VendorSiteAssignment? _selectedAssignment; // null = Warehouse/Unallocated
   final TextEditingController _remarksCtrl = TextEditingController();
   final List<_OutwardRowState> _entryRows = [];
   bool _isSavingEntry = false;
@@ -92,12 +95,14 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
       final vendors = await SubVendorMaterialOutwardService.fetchActiveSubVendors();
       final materials = await SubVendorMaterialOutwardService.fetchMaterialMaster();
       final outwards = await SubVendorMaterialOutwardService.fetchOutwards();
+      final assignments = await SubVendorMaterialOutwardService.fetchActiveSiteAssignments();
 
       if (mounted) {
         setState(() {
           _vendors = vendors;
           _materials = materials;
           _allOutwards = outwards;
+          _assignments = assignments;
           _isLoading = false;
 
           // Initialize with 1 empty row if entry form is empty
@@ -321,6 +326,9 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
                             );
                     },
                   ),
+                  const SizedBox(height: 14),
+                  // Site Selector (optional — Warehouse/Unallocated if not selected)
+                  _buildSiteSelectorField(),
                   const SizedBox(height: 14),
                   TextField(
                     controller: _remarksCtrl,
@@ -740,8 +748,90 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
         );
       }).toList(),
       onChanged: (val) {
-        setState(() => _selectedVendor = val);
+        setState(() {
+          _selectedVendor = val;
+          _selectedAssignment = null; // reset site when vendor changes
+        });
       },
+    );
+  }
+
+  /// Site Selector: optional Customer Site link for this outward dispatch.
+  Widget _buildSiteSelectorField() {
+    final vendorAssignments = _selectedVendor == null
+        ? <VendorSiteAssignment>[]
+        : _assignments.where((a) => a.vendorId == _selectedVendor!.id).toList();
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(
+          child: DropdownButtonFormField<VendorSiteAssignment?>(
+            value: _selectedAssignment,
+            isExpanded: true,
+            decoration: InputDecoration(
+              labelText: 'Customer Site (Optional)',
+              hintText: 'Warehouse / Unallocated',
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+              prefixIcon: const Icon(Icons.location_on_outlined, size: 18, color: Color(0xFF0284C7)),
+              suffixIcon: _selectedAssignment != null
+                  ? IconButton(
+                      icon: const Icon(Icons.clear, size: 16),
+                      tooltip: 'Clear Site Link',
+                      onPressed: () => setState(() => _selectedAssignment = null),
+                    )
+                  : null,
+            ),
+            items: [
+              const DropdownMenuItem<VendorSiteAssignment?>(
+                value: null,
+                child: Text('🏭 Warehouse (Unallocated)', style: TextStyle(color: Color(0xFF64748B))),
+              ),
+              ...vendorAssignments.map((a) => DropdownMenuItem<VendorSiteAssignment?>(
+                value: a,
+                child: Text(
+                  '📍 ${a.customerName ?? 'Site'} ${a.consumerNo != null ? "(${a.consumerNo})" : ""}',
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                ),
+              )),
+            ],
+            onChanged: _selectedVendor == null ? null : (val) => setState(() => _selectedAssignment = val),
+          ),
+        ),
+        const SizedBox(width: 8),
+        // "+ Assign Site" button
+        OutlinedButton.icon(
+          icon: const Icon(Icons.add_location_alt_outlined, size: 16),
+          label: const Text('Assign Site'),
+          style: OutlinedButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+            foregroundColor: navyColor,
+          ),
+          onPressed: () async {
+            final result = await showDialog<bool>(
+              context: context,
+              builder: (_) => AssignSiteDialog(
+                vendors: _vendors,
+                preselectedVendorId: _selectedVendor?.id,
+              ),
+            );
+            if (result == true && mounted) {
+              // Reload assignments and auto-select the vendor's latest site
+              final refreshed = await SubVendorMaterialOutwardService.fetchActiveSiteAssignments();
+              setState(() {
+                _assignments = refreshed;
+                if (_selectedVendor != null) {
+                  final vendorSites = refreshed.where((a) => a.vendorId == _selectedVendor!.id).toList();
+                  if (vendorSites.isNotEmpty) {
+                    _selectedAssignment = vendorSites.last;
+                  }
+                }
+              });
+            }
+          },
+        ),
+      ],
     );
   }
 
@@ -827,6 +917,10 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
         outwardDate: _entryDate,
         remarks: _remarksCtrl.text.trim().isNotEmpty ? _remarksCtrl.text.trim() : null,
         items: items,
+        assignmentId: _selectedAssignment?.id,
+        customerId: _selectedAssignment?.customerId,
+        customerName: _selectedAssignment?.customerName,
+        consumerNo: _selectedAssignment?.consumerNo,
       );
 
       // Refresh outwards list
@@ -835,6 +929,7 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
       // Reset form
       _remarksCtrl.clear();
       _entryRows.clear();
+      _selectedAssignment = null;
       _addMaterialRow();
 
       if (mounted) {
@@ -845,7 +940,10 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
                 const Icon(Icons.check_circle, color: Colors.white, size: 20),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Text('Material Outward ${created.outwardNumber} saved (${_currencyFormat.format(created.totalValue)})!'),
+                  child: Text(
+                    'Material Outward ${created.outwardNumber} saved (${_currencyFormat.format(created.totalValue)})'
+                    '${created.customerName != null ? " → Site: ${created.customerName}" : ""}!',
+                  ),
                 ),
               ],
             ),
@@ -1101,6 +1199,46 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
                                     'Sub-Vendor: ${outward.vendorName} | Date: ${_dateFormat.format(outward.outwardDate)}',
                                     style: const TextStyle(fontSize: 12, color: Color(0xFF475569)),
                                   ),
+                                  // Site Chip
+                                  if (outward.isSiteAllocated)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 3),
+                                      child: Row(
+                                        children: [
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFEFF6FF),
+                                              borderRadius: BorderRadius.circular(4),
+                                              border: Border.all(color: const Color(0xFF93C5FD)),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                const Icon(Icons.location_on, size: 11, color: Color(0xFF0284C7)),
+                                                const SizedBox(width: 3),
+                                                Text(
+                                                  'Site: ${outward.customerName ?? "Linked"}${outward.consumerNo != null ? " (${outward.consumerNo})" : ""}',
+                                                  style: const TextStyle(fontSize: 10, color: Color(0xFF0284C7), fontWeight: FontWeight.w600),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    )
+                                  else
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 3),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFF1F5F9),
+                                          borderRadius: BorderRadius.circular(4),
+                                        ),
+                                        child: const Text('🏭 Warehouse (Unallocated)', style: TextStyle(fontSize: 10, color: Color(0xFF64748B))),
+                                      ),
+                                    ),
                                   if (outward.remarks != null && outward.remarks!.isNotEmpty)
                                     Text('Notes: ${outward.remarks}', style: const TextStyle(fontSize: 11, color: Color(0xFF64748B))),
                                   if (outward.isCancelled && outward.cancellationReason != null)
@@ -1126,6 +1264,17 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
                             Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
+                                // Link/Change Site
+                                if (outward.isActive)
+                                  IconButton(
+                                    icon: Icon(
+                                      outward.isSiteAllocated ? Icons.edit_location_alt_outlined : Icons.add_location_alt_outlined,
+                                      color: const Color(0xFF0284C7),
+                                      size: 20,
+                                    ),
+                                    tooltip: outward.isSiteAllocated ? 'Change / Unlink Site' : 'Link Customer Site',
+                                    onPressed: () => _showLinkSiteDialog(outward),
+                                  ),
                                 // View Details
                                 IconButton(
                                   icon: const Icon(Icons.visibility_outlined, color: navyColor, size: 20),
@@ -1574,6 +1723,11 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
                   _dialogInfoRow('Sub-Vendor:', outward.vendorName),
                   _dialogInfoRow('Dispatch Date:', _dateFormat.format(outward.outwardDate)),
                   _dialogInfoRow('Status:', outward.status, color: outward.isActive ? greenColor : redColor),
+                  if (outward.isSiteAllocated) ...[
+                    _dialogInfoRow('Customer Site:', outward.customerName ?? 'Linked', color: const Color(0xFF0284C7)),
+                    if (outward.consumerNo != null) _dialogInfoRow('Consumer No:', outward.consumerNo!),
+                  ] else
+                    _dialogInfoRow('Destination:', '🏭 Warehouse (Unallocated)'),
                   if (outward.remarks != null) _dialogInfoRow('Remarks:', outward.remarks!),
                   const SizedBox(height: 16),
                   const Text('Issued Materials:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: navyColor)),
@@ -1650,6 +1804,121 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
           ],
         );
       },
+    );
+  }
+
+  /// Link, change, or unlink a Customer Site for an existing outward dispatch.
+  void _showLinkSiteDialog(SubVendorMaterialOutward outward) {
+    final vendorAssignments = _assignments.where((a) => a.vendorId == outward.vendorId).toList();
+    VendorSiteAssignment? picked = outward.assignmentId != null
+        ? vendorAssignments.where((a) => a.id == outward.assignmentId).firstOrNull
+        : null;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) {
+          return AlertDialog(
+            title: Row(
+              children: [
+                const Icon(Icons.add_location_alt_outlined, color: Color(0xFF0284C7)),
+                const SizedBox(width: 8),
+                Expanded(child: Text('Link Site — ${outward.outwardNumber}', overflow: TextOverflow.ellipsis)),
+              ],
+            ),
+            content: SizedBox(
+              width: 480,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Outward: ${outward.outwardNumber}  |  ${outward.vendorName}',
+                    style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                  ),
+                  const SizedBox(height: 14),
+                  DropdownButtonFormField<VendorSiteAssignment?>(
+                    value: picked,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: 'Customer Site',
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                      prefixIcon: const Icon(Icons.location_on_outlined, size: 18),
+                    ),
+                    items: [
+                      const DropdownMenuItem<VendorSiteAssignment?>(
+                        value: null,
+                        child: Text('🏭 Warehouse (Unallocated)'),
+                      ),
+                      ...vendorAssignments.map((a) => DropdownMenuItem<VendorSiteAssignment?>(
+                        value: a,
+                        child: Text(
+                          '📍 ${a.customerName ?? "Site"}${a.consumerNo != null ? " (${a.consumerNo})" : ""}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      )),
+                    ],
+                    onChanged: (val) => setDlgState(() => picked = val),
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.add_location_alt_outlined, size: 15),
+                    label: const Text('+ Assign New Site to this Vendor'),
+                    onPressed: () async {
+                      final result = await showDialog<bool>(
+                        context: ctx,
+                        builder: (_) => AssignSiteDialog(
+                          vendors: _vendors,
+                          preselectedVendorId: outward.vendorId,
+                        ),
+                      );
+                      if (result == true && mounted) {
+                        final refreshed = await SubVendorMaterialOutwardService.fetchActiveSiteAssignments();
+                        setState(() => _assignments = refreshed);
+                        final refreshedForVendor = refreshed.where((a) => a.vendorId == outward.vendorId).toList();
+                        setDlgState(() {
+                          if (refreshedForVendor.isNotEmpty) picked = refreshedForVendor.last;
+                        });
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0D2B6F), foregroundColor: Colors.white),
+                onPressed: () async {
+                  Navigator.pop(ctx);
+                  try {
+                    await SubVendorMaterialOutwardService.linkSiteToOutward(
+                      outwardId: outward.id,
+                      assignment: picked,
+                    );
+                    await _loadInitialData();
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                        content: Text(picked != null
+                            ? 'Linked to Site: ${picked!.customerName ?? picked!.id}'
+                            : 'Unlinked — moved back to Warehouse'),
+                        backgroundColor: greenColor,
+                      ));
+                    }
+                  } catch (e) {
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('Failed: $e'), backgroundColor: redColor),
+                      );
+                    }
+                  }
+                },
+                child: Text(picked != null ? 'Link Site' : 'Set as Warehouse'),
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 
@@ -1888,6 +2157,11 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
                         outwardDate: editDate,
                         remarks: editRemarksCtrl.text.trim().isNotEmpty ? editRemarksCtrl.text.trim() : null,
                         items: updatedItems,
+                        // Preserve existing site link (not modified in edit dialog — use Link Site button)
+                        assignmentId: outward.assignmentId,
+                        customerId: outward.customerId,
+                        customerName: outward.customerName,
+                        consumerNo: outward.consumerNo,
                       );
                       await _loadInitialData();
                       if (mounted) {

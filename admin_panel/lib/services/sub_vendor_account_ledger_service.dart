@@ -163,6 +163,7 @@ class SubVendorAccountLedgerService {
     required int totalItems,
     required double totalQuantity,
     String? remarks,
+    String? customerName, // shown in particulars when outward is site-allocated
     bool isUpdate = false,
   }) async {
     await _ensureLocalInitialized();
@@ -171,7 +172,8 @@ class SubVendorAccountLedgerService {
 
     final normalizedAmt = SubVendorFinancialEngine.round2(totalOutwardValue);
     final normDate = SubVendorFinancialEngine.normalizeDate(outwardDate);
-    final particulars = 'Material Outward Dispatch ($totalItems items, Qty: ${totalQuantity.toStringAsFixed(1)})';
+    final siteLabel = (customerName != null && customerName.isNotEmpty) ? ' | Site: $customerName' : '';
+    final particulars = 'Material Outward Dispatch ($totalItems items, Qty: ${totalQuantity.toStringAsFixed(1)})$siteLabel';
 
     if (isUpdate) {
       // Update any existing mirrored rows in Supabase sub_vendor_account_ledger
@@ -795,7 +797,11 @@ class SubVendorAccountLedgerService {
         referenceNumber: (row['outward_number'] as String?) ?? '-',
         referenceId: moId,
         paymentMode: 'Inventory',
-        particulars: 'Material Outward Dispatch ($totalItems items, Qty: $totalQty)',
+        particulars: () {
+          final custName = row['customer_name'] as String?;
+          final base = 'Material Outward Dispatch ($totalItems items, Qty: $totalQty)';
+          return (custName != null && custName.isNotEmpty) ? '$base | Site: $custName' : base;
+        }(),
         remarks: row['remarks'] as String?,
         status: 'Active',
         createdAt: row['created_at'] != null

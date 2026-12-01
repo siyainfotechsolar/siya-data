@@ -533,7 +533,13 @@ class _SubVendorCompleteFinancialDashboardScreenState
               ? match.first
               : SiteFinancialDetail.compute(
                   assignment: a,
-                  materials: _materials.where((m) => m.assignmentId == a.id).toList(),
+                  materials: [
+                    ..._materials.where((m) => m.assignmentId == a.id),
+                    ...SubVendorFinancialEngine.outwardItemsAsSiteTransactions(
+                      _materialOutwards,
+                      assignmentIdFilter: a.id,
+                    ),
+                  ],
                   payouts: _payouts.where((p) => p.assignmentId == a.id && SubVendorFinancialEngine.isDisbursedPayout(p)).toList(),
                   customerPayments: _customerPayments.where((c) => c.assignmentId == a.id).toList(),
                   gstRecoveries: _gstRecoveries.where((g) => g.assignmentId == a.id).toList(),
@@ -2594,7 +2600,13 @@ class _SubVendorCompleteFinancialDashboardScreenState
                   (d) => d.assignment.id == a.id,
                   orElse: () => SiteFinancialDetail.compute(
                     assignment: a,
-                    materials: _materials.where((m) => m.assignmentId == a.id).toList(),
+                    materials: [
+                      ..._materials.where((m) => m.assignmentId == a.id),
+                      ...SubVendorFinancialEngine.outwardItemsAsSiteTransactions(
+                        _materialOutwards,
+                        assignmentIdFilter: a.id,
+                      ),
+                    ],
                     payouts: _payouts.where((p) => p.assignmentId == a.id).toList(),
                   ),
                 );
@@ -3750,12 +3762,19 @@ ${ledger.isPayable ? "(Final Payment Payable to Sub-Vendor)" : "(Amount Recovera
   }
 
   void _openSiteDrillDownDialog(VendorSiteAssignment assignment) {
+    final siteMaterials = [
+      ..._materials.where((m) => m.assignmentId == assignment.id),
+      ...SubVendorFinancialEngine.outwardItemsAsSiteTransactions(
+        _materialOutwards,
+        assignmentIdFilter: assignment.id,
+      ),
+    ];
     showDialog(
       context: context,
       builder: (_) => _SiteComprehensiveDrillDownModal(
         assignment: assignment,
         vendor: widget.vendor,
-        materials: _materials.where((m) => m.assignmentId == assignment.id).toList(),
+        materials: siteMaterials,
         customerPayments: _customerPayments.where((cp) => cp.assignmentId == assignment.id).toList(),
         payouts: _payouts.where((p) => p.assignmentId == assignment.id).toList(),
         isAdmin: widget.isAdmin,

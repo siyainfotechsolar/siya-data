@@ -104,6 +104,10 @@ class SubVendorMaterialOutwardPdfService {
                       children: [
                         _buildInfoLabel('ISSUED TO SUB-VENDOR:', outward.vendorName, isBold: true),
                         _buildInfoLabel('OUTWARD ENTRY NO:', outward.outwardNumber),
+                        if (outward.customerName != null && outward.customerName!.isNotEmpty)
+                          _buildInfoLabel('CUSTOMER SITE:', outward.customerName!, isBold: true, color: greenColor),
+                        if (outward.consumerNo != null && outward.consumerNo!.isNotEmpty)
+                          _buildInfoLabel('CONSUMER NO:', outward.consumerNo!),
                       ],
                     ),
                     pw.Column(
@@ -316,15 +320,16 @@ class SubVendorMaterialOutwardPdfService {
               border: pw.TableBorder.all(color: borderGray, width: 0.5),
               columnWidths: {
                 0: const pw.FixedColumnWidth(20),
-                1: const pw.FlexColumnWidth(1.3),
-                2: const pw.FlexColumnWidth(1.0),
-                3: const pw.FlexColumnWidth(1.7),
-                4: const pw.FlexColumnWidth(2.0),
-                5: const pw.FlexColumnWidth(0.8),
-                6: const pw.FlexColumnWidth(0.9),
-                7: const pw.FlexColumnWidth(1.0),
+                1: const pw.FlexColumnWidth(1.2),
+                2: const pw.FlexColumnWidth(0.9),
+                3: const pw.FlexColumnWidth(1.5),
+                4: const pw.FlexColumnWidth(1.5),
+                5: const pw.FlexColumnWidth(1.8),
+                6: const pw.FlexColumnWidth(0.75),
+                7: const pw.FlexColumnWidth(0.85),
                 8: const pw.FlexColumnWidth(0.9),
-                9: const pw.FlexColumnWidth(1.1),
+                9: const pw.FlexColumnWidth(0.85),
+                10: const pw.FlexColumnWidth(1.0),
               },
               children: [
                 pw.TableRow(
@@ -334,6 +339,7 @@ class SubVendorMaterialOutwardPdfService {
                     _buildTableCell('Outward No', isHeader: true, color: PdfColors.white),
                     _buildTableCell('Date', isHeader: true, color: PdfColors.white, align: pw.TextAlign.center),
                     _buildTableCell('Sub Vendor', isHeader: true, color: PdfColors.white),
+                    _buildTableCell('Site / Customer', isHeader: true, color: PdfColors.white),
                     _buildTableCell('Material Name', isHeader: true, color: PdfColors.white),
                     _buildTableCell('Qty', isHeader: true, color: PdfColors.white, align: pw.TextAlign.right),
                     _buildTableCell('Base (Rs.)', isHeader: true, color: PdfColors.white, align: pw.TextAlign.right),
@@ -343,6 +349,9 @@ class SubVendorMaterialOutwardPdfService {
                   ],
                 ),
                 ...activeEntries.expand((e) {
+                  final siteLabel = (e.customerName != null && e.customerName!.isNotEmpty)
+                      ? e.customerName!
+                      : 'Warehouse';
                   return e.items.map((item) {
                     final calc = SubVendorFinancialEngine.calculateOutwardRow(
                       quantity: item.quantity,
@@ -353,6 +362,7 @@ class SubVendorMaterialOutwardPdfService {
                       'outward_number': e.outwardNumber,
                       'date': _dateFormat.format(e.outwardDate),
                       'vendor': e.vendorName,
+                      'site': siteLabel,
                       'material': '${item.materialName} (${item.unit})',
                       'qty': item.quantity.toStringAsFixed(2),
                       'base': calc.baseAmount.toStringAsFixed(2),
@@ -371,6 +381,7 @@ class SubVendorMaterialOutwardPdfService {
                       _buildTableCell(r['outward_number']!),
                       _buildTableCell(r['date']!, align: pw.TextAlign.center),
                       _buildTableCell(r['vendor']!),
+                      _buildTableCell(r['site']!),
                       _buildTableCell(r['material']!),
                       _buildTableCell(r['qty']!, align: pw.TextAlign.right),
                       _buildTableCell(r['base']!, align: pw.TextAlign.right),

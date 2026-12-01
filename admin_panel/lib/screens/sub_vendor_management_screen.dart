@@ -654,6 +654,7 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                                 // 6+ Aggregated Metrics Row (Canonical Live Aggregation)
                                 () {
                                   final vendorMaterials = _allMaterials.where((m) => m.vendorId == v.id).toList();
+                                  final vendorOutwards = _allOutwards.where((o) => o.vendorId == v.id).toList();
                                   final vendorPayouts = _allPayouts.where((p) => p.vendorId == v.id).toList();
                                   final vendorPayments = _allCustomerPayments.where((c) => c.vendorId == v.id).toList();
                                   final vendorRecoveries = _allGstRecoveries.where((g) => g.vendorId == v.id).toList();
@@ -667,6 +668,7 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                                     allPayouts: vendorPayouts,
                                     customerPayments: vendorPayments,
                                     gstRecoveries: vendorRecoveries,
+                                    materialOutwards: vendorOutwards,
                                     extraMaterialOutwardCost: extras['materialOutwardCost'] ?? 0.0,
                                     extraDirectVendorPayments: extras['directVendorPayments'] ?? 0.0,
                                     extraDirectAdvancesGiven: extras['directAdvancesGiven'] ?? 0.0,
@@ -1965,6 +1967,7 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
         final v = _vendors[index];
         final vendorAssignments = _assignments.where((a) => a.vendorId == v.id).toList();
         final vendorMaterials = _allMaterials.where((m) => m.vendorId == v.id).toList();
+        final vendorOutwards = _allOutwards.where((o) => o.vendorId == v.id).toList();
         final vendorPayouts = _allPayouts.where((p) => p.vendorId == v.id).toList();
         final vendorPayments = _allCustomerPayments.where((c) => c.vendorId == v.id).toList();
         final vendorGstRecoveries = _allGstRecoveries.where((g) => g.vendorId == v.id).toList();
@@ -1979,6 +1982,7 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
           allPayouts: vendorPayouts,
           customerPayments: vendorPayments,
           gstRecoveries: vendorGstRecoveries,
+          materialOutwards: vendorOutwards,
           extraMaterialOutwardCost: extras['materialOutwardCost'] ?? 0.0,
           extraDirectVendorPayments: extras['directVendorPayments'] ?? 0.0,
           extraDirectAdvancesGiven: extras['directAdvancesGiven'] ?? 0.0,

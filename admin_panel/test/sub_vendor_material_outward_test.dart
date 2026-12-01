@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:siya_shared/siya_shared.dart';
 import 'package:admin_panel/services/sub_vendor_account_ledger_service.dart';
+import 'package:admin_panel/services/sub_vendor_material_outward_pdf_service.dart';
 import 'package:admin_panel/services/sub_vendor_material_outward_service.dart';
 
 void main() {
@@ -499,6 +500,185 @@ void main() {
         ),
         throwsA(isA<ArgumentError>()),
       );
+    });
+
+    // -------------------------------------------------------------------------
+    // Scenario 11: Site assignment link on Outward, relink, CSV & PDF reports
+    // -------------------------------------------------------------------------
+    test('Scenario 11: Link/unlink outward to Customer Site updates ledger particulars, CSV, and PDFs', () async {
+      final materials = await SubVendorMaterialOutwardService.fetchMaterialMaster();
+      final panel = materials.firstWhere((m) => m.category == 'PANEL');
+
+      final siteA = VendorSiteAssignment(
+        id: 'asg-site-a',
+        vendorId: 'vnd-001',
+        customerId: 'cust-a',
+        customerName: 'Ramesh Patil',
+        consumerNo: '097030010608',
+        assignedDate: DateTime(2026, 11, 20),
+        siteCapacityKw: 3.0,
+        ratePerKw: 1000.0,
+        vendorCharges: 3000.0,
+      );
+
+      final created = await SubVendorMaterialOutwardService.recordOutward(
+        vendorId: 'vnd-001',
+        vendorName: 'Vendor A',
+        outwardDate: DateTime(2026, 11, 26),
+        assignmentId: siteA.id,
+        customerId: siteA.customerId,
+        customerName: siteA.customerName,
+        consumerNo: siteA.consumerNo,
+        items: [
+          SubVendorMaterialOutwardItem(
+            id: '',
+            outwardId: '',
+            materialId: panel.id,
+            materialName: panel.itemName,
+            unit: 'NOS',
+            quantity: 6.0,
+            unitRate: 10000.0,
+            gstPercentage: 5.0,
+          ),
+        ],
+      );
+
+      expect(created.isSiteAllocated, isTrue);
+      expect(created.assignmentId, equals('asg-site-a'));
+      expect(created.customerName, equals('Ramesh Patil'));
+      expect(created.consumerNo, equals('097030010608'));
+
+      // Ledger entry contains ' | Site: Ramesh Patil'
+      final ledgerEntries = await SubVendorAccountLedgerService.fetchLedgerEntries(vendorId: 'vnd-001');
+      expect(ledgerEntries.any((e) => e.particulars.contains('Site: Ramesh Patil')), isTrue);
+
+      // Report rows & Date-wise PDF include Site column
+      final reportRows = SubVendorMaterialOutwardService.generateDateWiseReportRows([created]);
+      expect(reportRows, hasLength(1));
+      expect(reportRows.first['assignment_id'], equals('asg-site-a'));
+      expect(reportRows.first['customer_name'], equals('Ramesh Patil'));
+      expect(reportRows.first['consumer_no'], equals('097030010608'));
+
+      final slipBytes = await SubVendorMaterialOutwardPdfService.generateOutwardSlipPdfBytes(created);
+      expect(slipBytes.length, greaterThan(500));
+
+      final reportBytes = await SubVendorMaterialOutwardPdfService.generateDateWiseReportPdfBytes([created]);
+      expect(reportBytes.length, greaterThan(500));
+
+      // Relink to another site, then unlink back to Warehouse
+      final siteB = VendorSiteAssignment(
+        id: 'asg-site-b',
+        vendorId: 'vnd-001',
+        customerId: 'cust-b',
+        customerName: 'Suresh Deshmukh',
+        consumerNo: '097030099999',
+        assignedDate: DateTime(2026, 11, 22),
+        siteCapacityKw: 5.0,
+        ratePerKw: 1000.0,
+        vendorCharges: 5000.0,
+      );
+
+      final relinked = await SubVendorMaterialOutwardService.linkSiteToOutward(
+        outwardId: created.id,
+        assignment: siteB,
+      );
+      expect(relinked.isSiteAllocated, isTrue);
+      expect(relinked.assignmentId, equals('asg-site-b'));
+      expect(relinked.customerName, equals('Suresh Deshmukh'));
+
+      final relinkedLedger = await SubVendorAccountLedgerService.fetchLedgerEntries(vendorId: 'vnd-001');
+      expect(relinkedLedger.any((e) => e.particulars.contains('Site: Suresh Deshmukh')), isTrue);
+
+      final unlinked = await SubVendorMaterialOutwardService.linkSiteToOutward(
+        outwardId: created.id,
+        assignment: null,
+      );
+      expect(unlinked.isSiteAllocated, isFalse);
+      expect(unlinked.assignmentId, isNull);
+      expect(unlinked.customerName, isNull);
+
+      final unlinkedLedger = await SubVendorAccountLedgerService.fetchLedgerEntries(vendorId: 'vnd-001');
+      expect(unlinkedLedger.any((e) => e.particulars.contains('Site:')), isFalse);
+    });
+
+    // -------------------------------------------------------------------------
+    // Scenario 12: Zero double-counting between Site Outwards & Warehouse Outwards
+    // -------------------------------------------------------------------------
+    test('Scenario 12: Allocated outwards count per-site only, unallocated in central only (zero double-counting)', () async {
+      final siteA = VendorSiteAssignment(
+        id: 'asg-1',
+        vendorId: 'vnd-1',
+        customerId: 'cust-1',
+        customerName: 'Pandurang Shirsagar',
+        consumerNo: '111222',
+        assignedDate: DateTime(2026, 11, 1),
+        siteCapacityKw: 3.0,
+        ratePerKw: 1000.0,
+        vendorCharges: 3000.0,
+        totalCustomerSiteAmount: 200000.0,
+        totalCustomerReceived: 200000.0,
+      );
+
+      // 1) Site-linked outward: 10 x 10,000 + 5% GST = 1,05,000
+      final allocatedOutward = await SubVendorMaterialOutwardService.recordOutward(
+        vendorId: 'vnd-1',
+        vendorName: 'Dhanshree solar',
+        outwardDate: DateTime(2026, 11, 25),
+        assignmentId: siteA.id,
+        customerId: siteA.customerId,
+        customerName: siteA.customerName,
+        consumerNo: siteA.consumerNo,
+        items: const [
+          SubVendorMaterialOutwardItem(
+            id: 'i1',
+            outwardId: 'o1',
+            materialName: 'Solar Panel',
+            unit: 'NOS',
+            quantity: 10.0,
+            unitRate: 10000.0,
+            gstPercentage: 5.0,
+          ),
+        ],
+      );
+
+      // 2) Warehouse/unallocated outward: 20,000 + 18% GST = 23,600
+      final warehouseOutward = await SubVendorMaterialOutwardService.recordOutward(
+        vendorId: 'vnd-1',
+        vendorName: 'Dhanshree solar',
+        outwardDate: DateTime(2026, 11, 26),
+        items: const [
+          SubVendorMaterialOutwardItem(
+            id: 'i2',
+            outwardId: 'o2',
+            materialName: 'DC Cable',
+            unit: 'MTR',
+            quantity: 200.0,
+            unitRate: 100.0,
+            gstPercentage: 18.0,
+          ),
+        ],
+      );
+
+      final summary = VendorFinancialSummary.compute(
+        vendorId: 'vnd-1',
+        vendorCode: 'VND-001',
+        vendorName: 'Dhanshree solar',
+        assignments: [siteA],
+        allMaterials: const [],
+        allPayouts: const [],
+        materialOutwards: [allocatedOutward, warehouseOutward],
+      );
+
+      // Per-site gets ONLY allocatedOutward (1,05,000)
+      expect(summary.siteDetails.length, equals(1));
+      expect(summary.siteDetails.first.totalMaterialCost, equals(105000.0));
+      expect(summary.totalMaterialCost, equals(105000.0));
+
+      // Central outward gets ONLY warehouseOutward (23,600)
+      expect(summary.totalMaterialOutwardCost, equals(23600.0));
+
+      // Combined = 1,28,600 (zero double-counting)
+      expect(summary.combinedMaterialCost, equals(128600.0));
     });
   });
 }

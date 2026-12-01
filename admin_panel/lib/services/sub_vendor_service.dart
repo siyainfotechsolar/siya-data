@@ -740,14 +740,36 @@ class SubVendorService {
         fetchVendorPayouts(assignment.vendorId),
         fetchCustomerPayments(assignmentId: assignment.id),
         fetchVendorGstRecoveries(assignment.vendorId),
+        () async {
+          try {
+            final moRes = await _client
+                .from('sub_vendor_material_outwards')
+                .select('*, sub_vendor_material_outward_items(*)')
+                .eq('assignment_id', assignment.id)
+                .eq('status', 'Active');
+            return (moRes as List<dynamic>)
+                .map((e) => SubVendorMaterialOutward.fromJson(e as Map<String, dynamic>))
+                .toList();
+          } catch (_) {
+            return <SubVendorMaterialOutward>[];
+          }
+        }(),
       ]);
       final materials = results[0] as List<VendorMaterialTransaction>;
       final payouts = results[1] as List<VendorPayout>;
       final customerPayments = results[2] as List<VendorCustomerPayment>;
       final gstRecoveries = results[3] as List<VendorGstRecovery>;
+      final siteOutwards = results[4] as List<SubVendorMaterialOutward>;
+      final combinedSiteMaterials = [
+        ...materials,
+        ...SubVendorFinancialEngine.outwardItemsAsSiteTransactions(
+          siteOutwards,
+          assignmentIdFilter: assignment.id,
+        ),
+      ];
       return SiteFinancialDetail.compute(
         assignment: assignment,
-        materials: materials,
+        materials: combinedSiteMaterials,
         payouts: payouts
             .where((p) =>
                 p.assignmentId == assignment.id &&
@@ -778,7 +800,7 @@ class SubVendorService {
     try {
       var moQuery = _client
           .from('sub_vendor_material_outwards')
-          .select('id, vendor_id, outward_number, total_value, status')
+          .select('id, vendor_id, outward_number, total_value, status, assignment_id')
           .eq('status', 'Active');
       if (vendorId != null && vendorId.isNotEmpty) {
         moQuery = moQuery.eq('vendor_id', vendorId);
@@ -790,7 +812,10 @@ class SubVendorService {
         final outNo = (map['outward_number'] as String? ?? '').trim().toUpperCase();
         if (id.isNotEmpty) outwardIds.add(id);
         if (outNo.isNotEmpty) outwardNumbers.add(outNo);
-        outwardCost += (map['total_value'] as num?)?.toDouble() ?? 0.0;
+        // Only count unallocated outwards (assignment_id IS NULL) in central cost
+        if (map['assignment_id'] == null) {
+          outwardCost += (map['total_value'] as num?)?.toDouble() ?? 0.0;
+        }
       }
     } catch (e) {
       debugPrint('Notice: fetchVendorCentralLedgerExtras outwards ($e)');
@@ -858,7 +883,7 @@ class SubVendorService {
     try {
       final moRes = await _client
           .from('sub_vendor_material_outwards')
-          .select('id, vendor_id, outward_number, total_value, status')
+          .select('id, vendor_id, outward_number, total_value, status, assignment_id')
           .eq('status', 'Active');
       for (final row in (moRes as List<dynamic>)) {
         final map = row as Map<String, dynamic>;
@@ -868,9 +893,15 @@ class SubVendorService {
         if (vid.isEmpty) continue;
         if (id.isNotEmpty) outwardIds.add(id);
         if (outNo.isNotEmpty) outwardVendorKeys.add('$vid::$outNo');
-        final b = _bucket(vid);
-        b['materialOutwardCost'] = (b['materialOutwardCost'] ?? 0.0) +
-            ((map['total_value'] as num?)?.toDouble() ?? 0.0);
+        // Only count unallocated outwards (assignment_id IS NULL) in central cost
+        if (map['assignment_id'] == null) {
+          final b = _bucket(vid);
+          b['materialOutwardCost'] = (b['materialOutwardCost'] ?? 0.0) +
+              ((map['total_value'] as num?)?.toDouble() ?? 0.0);
+        } else {
+          // Still track the outward for deduplication even when site-allocated
+          _bucket(vid);
+        }
       }
     } catch (e) {
       debugPrint('Notice: fetchAllVendorCentralLedgerExtras outwards ($e)');
@@ -923,6 +954,21 @@ class SubVendorService {
         fetchVendorPayouts(vendorId),
         fetchCustomerPayments(vendorId: vendorId),
         fetchVendorGstRecoveries(vendorId),
+        // Also fetch active material outwards so allocated ones get per-site expansion
+        () async {
+          try {
+            final moRes = await _client
+                .from('sub_vendor_material_outwards')
+                .select('*, sub_vendor_material_outward_items(*)')
+                .eq('vendor_id', vendorId)
+                .eq('status', 'Active');
+            return (moRes as List<dynamic>)
+                .map((e) => SubVendorMaterialOutward.fromJson(e as Map<String, dynamic>))
+                .toList();
+          } catch (_) {
+            return <SubVendorMaterialOutward>[];
+          }
+        }(),
       ]);
       final vendor = results[0] as SubVendor?;
       final assignments = results[1] as List<VendorSiteAssignment>;
@@ -930,6 +976,7 @@ class SubVendorService {
       final payouts = results[3] as List<VendorPayout>;
       final customerPayments = results[4] as List<VendorCustomerPayment>;
       final gstRecoveries = results[5] as List<VendorGstRecovery>;
+      final materialOutwards = results[6] as List<SubVendorMaterialOutward>;
 
       final extras = await fetchVendorCentralLedgerExtras(
         vendorId: vendorId,
@@ -950,6 +997,7 @@ class SubVendorService {
         allPayouts: payouts,
         customerPayments: customerPayments,
         gstRecoveries: gstRecoveries,
+        materialOutwards: materialOutwards,
         extraMaterialOutwardCost: extras['materialOutwardCost'] ?? 0.0,
         extraDirectVendorPayments: extras['directVendorPayments'] ?? 0.0,
         extraDirectAdvancesGiven: extras['directAdvancesGiven'] ?? 0.0,
