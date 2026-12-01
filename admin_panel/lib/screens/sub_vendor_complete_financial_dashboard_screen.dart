@@ -1791,7 +1791,10 @@ class _SubVendorCompleteFinancialDashboardScreenState
                         DataCell(Text(e.isOutward ? e.sourceLabel : e.itemCategory, style: const TextStyle(fontSize: 11, color: Colors.grey))),
                         DataCell(Text(e.referenceNo ?? e.remarks ?? '-', style: const TextStyle(fontSize: 11))),
                         DataCell(
-                          widget.isAdmin && (e.originalOutward != null || e.originalSiteMaterial != null)
+                          widget.isAdmin &&
+                                  (e.originalOutward != null ||
+                                      e.originalSiteMaterial != null ||
+                                      e.originalLedgerEntry != null)
                               ? InkWell(
                                   borderRadius: BorderRadius.circular(6),
                                   onTap: () => _linkDashboardMaterialToSite(e),
@@ -1889,20 +1892,23 @@ class _SubVendorCompleteFinancialDashboardScreenState
   Future<void> _linkDashboardMaterialToSite(UnifiedSubVendorMaterialEntry entry) async {
     final outward = entry.originalOutward;
     final siteMat = entry.originalSiteMaterial;
-    if (outward == null && siteMat == null) return;
+    final ledgerEntry = entry.originalLedgerEntry;
+    if (outward == null && siteMat == null && ledgerEntry == null) return;
 
     String? feedback;
     final saved = await showLinkMaterialSiteDialog(
       context: context,
       title: outward != null
           ? 'Link Site — ${outward.outwardNumber}'
-          : 'Change Site — ${entry.itemName}',
+          : (ledgerEntry != null
+              ? 'Link Site — ${ledgerEntry.referenceNumber.isNotEmpty ? ledgerEntry.referenceNumber : "Manual Outward"}'
+              : 'Change Site — ${entry.itemName}'),
       subtitle: '${entry.itemName} | ${widget.vendor.name}',
       vendorId: widget.vendor.id,
       vendors: [widget.vendor],
       initialAssignments: _assignments,
-      currentAssignmentId: outward?.assignmentId ?? siteMat?.assignmentId,
-      allowWarehouseUnallocated: outward != null,
+      currentAssignmentId: outward?.assignmentId ?? siteMat?.assignmentId ?? entry.assignmentId,
+      allowWarehouseUnallocated: outward != null || ledgerEntry != null,
       onConfirm: (picked) async {
         if (outward != null) {
           await SubVendorMaterialOutwardService.linkSiteToOutward(
@@ -1919,6 +1925,14 @@ class _SubVendorCompleteFinancialDashboardScreenState
             assignment: picked,
           );
           feedback = 'Re-linked "${entry.itemName}" to Site: ${picked.customerName ?? picked.id}';
+        } else if (ledgerEntry != null) {
+          await SubVendorAccountLedgerService.linkSiteToLedgerOutward(
+            entry: ledgerEntry,
+            assignment: picked,
+          );
+          feedback = picked != null
+              ? 'Linked ledger outward ${ledgerEntry.referenceNumber} to Site: ${picked.customerName ?? picked.id}'
+              : 'Unlinked ledger outward back to Warehouse';
         }
       },
     );

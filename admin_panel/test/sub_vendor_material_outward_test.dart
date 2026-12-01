@@ -680,5 +680,51 @@ void main() {
       // Combined = 1,28,600 (zero double-counting)
       expect(summary.combinedMaterialCost, equals(128600.0));
     });
+
+    test('Scenario 13: Linking site to standalone LEDGER_OUTWARD entry updates particulars & unified material tracking', () async {
+      final ledgerEntry = SubVendorAccountLedgerEntry(
+        id: 'ledger-manual-1',
+        vendorId: 'vnd-001',
+        vendorName: 'Vendor A',
+        transactionDate: DateTime(2026, 11, 28),
+        transactionType: 'MATERIAL_OUTWARD',
+        category: 'MATERIAL',
+        debitAmount: 15000.0,
+        referenceNumber: 'CH-1001',
+        particulars: 'Manual Panel & Cable Dispatch',
+      );
+
+      final siteA = VendorSiteAssignment(
+        id: 'asg-1',
+        vendorId: 'vnd-001',
+        customerId: 'cust-1',
+        customerName: 'Ramesh Patil',
+        consumerNo: '097030010608',
+        assignedDate: DateTime(2026, 11, 1),
+        siteCapacityKw: 3.0,
+        ratePerKw: 1000.0,
+        vendorCharges: 3000.0,
+      );
+
+      final linked = await SubVendorAccountLedgerService.linkSiteToLedgerOutward(
+        entry: ledgerEntry,
+        assignment: siteA,
+      );
+      expect(linked.particulars, equals('Manual Panel & Cable Dispatch | Site: Ramesh Patil'));
+
+      final unified = UnifiedSubVendorMaterialBuilder.build(
+        accountLedgerEntries: [linked],
+        customerNameByAssignmentId: {siteA.id: 'Ramesh Patil (097030010608)'},
+      );
+      expect(unified.entries, hasLength(1));
+      expect(unified.entries.first.customerName, equals('Ramesh Patil'));
+      expect(unified.entries.first.assignmentId, equals('asg-1'));
+
+      final unlinked = await SubVendorAccountLedgerService.linkSiteToLedgerOutward(
+        entry: linked,
+        assignment: null,
+      );
+      expect(unlinked.particulars, equals('Manual Panel & Cable Dispatch'));
+    });
   });
 }

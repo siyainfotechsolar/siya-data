@@ -252,6 +252,57 @@ class SubVendorAccountLedgerService {
     }
   }
 
+  /// Links or unlinks a Customer Site on a standalone `MATERIAL_OUTWARD` ledger entry
+  /// by updating its `particulars` (` | Site: <CustomerName>`) in Supabase & local cache.
+  static Future<SubVendorAccountLedgerEntry> linkSiteToLedgerOutward({
+    required SubVendorAccountLedgerEntry entry,
+    VendorSiteAssignment? assignment,
+  }) async {
+    await _ensureLocalInitialized();
+
+    final baseParticulars = entry.particulars
+        .replaceAll(RegExp(r'\s*\|\s*Site:\s*[^|]+'), '')
+        .trim();
+    final custName = assignment?.customerName?.trim();
+    final updatedParticulars = (custName != null && custName.isNotEmpty)
+        ? '$baseParticulars | Site: $custName'
+        : (assignment != null ? '$baseParticulars | Site: Site' : baseParticulars);
+
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final uuidRegex = RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$');
+
+    if (uuidRegex.hasMatch(entry.id)) {
+      try {
+        final client = SupabaseService.client;
+        await client.from(_ledgerTable).update({
+          'particulars': updatedParticulars,
+          'updated_at': nowIso,
+        }).eq('id', entry.id);
+      } catch (e) {
+        final msg = e.toString();
+        final isOfflineTest = msg.contains('_isInitialized') ||
+            msg.contains('initialize the supabase instance');
+        if (!isOfflineTest) {
+          debugPrint('Error linking site to ledger entry ${entry.id}: $e');
+          rethrow;
+        }
+      }
+    }
+
+    final updated = entry.copyWith(
+      particulars: updatedParticulars,
+      updatedAt: DateTime.now(),
+    );
+    final idx = _inMemoryLedger.indexWhere((e) => e.id == entry.id);
+    if (idx >= 0) {
+      _inMemoryLedger[idx] = updated;
+    } else {
+      _inMemoryLedger.insert(0, updated);
+    }
+    await _saveLedgerToCache(_inMemoryLedger);
+    return updated;
+  }
+
   // ---------------------------------------------------------------------------
   // 3. CANCEL TRANSACTION OR CANCEL BY OUTWARD REFERENCE ID
   // ---------------------------------------------------------------------------

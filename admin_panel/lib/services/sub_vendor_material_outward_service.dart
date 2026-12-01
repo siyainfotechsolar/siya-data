@@ -187,38 +187,55 @@ class SubVendorMaterialOutwardService {
     final String? custName = assignment?.customerName;
     final String? consNo = assignment?.consumerNo;
 
-    // 1. Try RPC (available after SQL migration 0054)
+    // 1. Try RPC (available after SQL migration 0054) when outwardId is a server UUID
     bool remoteRpcSynced = false;
-    try {
-      final client = SupabaseService.client;
-      final currentUser = SupabaseService.currentUser;
-      await client.rpc('link_sub_vendor_material_outward_site', params: {
-        'p_outward_id': outwardId,
-        if (assignId != null) 'p_assignment_id': assignId,
-        'p_updated_by': currentUser?.id,
-      });
-      remoteRpcSynced = true;
-    } catch (rpcErr) {
-      final msg = rpcErr.toString();
-      // If the RPC doesn't exist yet (pre-migration) fall back to direct table update
-      if (msg.contains('PGRST202') ||
-          msg.contains('Could not find the function') ||
-          msg.contains('function') ||
-          msg.contains('does not exist')) {
-        try {
-          final client = SupabaseService.client;
-          await client.from(_outwardsTable).update({
-            'assignment_id': assignId,
-            'customer_id': custId,
-            'customer_name': custName,
-            'consumer_no': consNo,
-            'updated_at': DateTime.now().toUtc().toIso8601String(),
-          }).eq('id', outwardId);
-        } catch (tblErr) {
-          debugPrint('Notice: linkSiteToOutward table fallback ($tblErr)');
+    bool remoteTableSynced = false;
+    if (_uuidPattern.hasMatch(outwardId)) {
+      try {
+        final client = SupabaseService.client;
+        final currentUser = SupabaseService.currentUser;
+        await client.rpc('link_sub_vendor_material_outward_site', params: {
+          'p_outward_id': outwardId,
+          if (assignId != null) 'p_assignment_id': assignId,
+          'p_updated_by': currentUser?.id,
+        });
+        remoteRpcSynced = true;
+      } catch (rpcErr) {
+        final msg = rpcErr.toString();
+        final isOfflineTest = msg.contains('_isInitialized') ||
+            msg.contains('initialize the supabase instance');
+        if (!isOfflineTest) {
+          // If the RPC doesn't exist yet (pre-migration 0054), fall back to direct table update
+          if (msg.contains('PGRST202') ||
+              msg.contains('Could not find the function') ||
+              msg.contains('function') ||
+              msg.contains('does not exist')) {
+            try {
+              final client = SupabaseService.client;
+              await client.from(_outwardsTable).update({
+                'assignment_id': assignId,
+                'customer_id': custId,
+                'customer_name': custName,
+                'consumer_no': consNo,
+                'updated_at': DateTime.now().toUtc().toIso8601String(),
+              }).eq('id', outwardId);
+              remoteTableSynced = true;
+            } catch (tblErr) {
+              final tblMsg = tblErr.toString();
+              if (tblMsg.contains('PGRST204') ||
+                  tblMsg.contains('42703') ||
+                  tblMsg.contains('assignment_id') ||
+                  tblMsg.contains('does not exist')) {
+                throw StateError(
+                  'MIGRATION_0054_REQUIRED: Run supabase/migrations/20261128000054_sub_vendor_outward_site_link.sql in Supabase SQL Editor first so Customer Site links save to the database.',
+                );
+              }
+              throw StateError('Failed to save site link to Supabase: $tblErr');
+            }
+          } else {
+            throw StateError('Failed to save site link: $rpcErr');
+          }
         }
-      } else {
-        debugPrint('Notice: linkSiteToOutward RPC ($rpcErr)');
       }
     }
 

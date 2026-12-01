@@ -4910,6 +4910,7 @@ Future<bool> showLinkMaterialSiteDialog({
     context: context,
     builder: (ctx) {
       var isSaving = false;
+      String? inlineError;
       return StatefulBuilder(
         builder: (ctx, setDlgState) {
           return AlertDialog(
@@ -4950,7 +4951,12 @@ Future<bool> showLinkMaterialSiteDialog({
                             ),
                           )),
                     ],
-                    onChanged: isSaving ? null : (val) => setDlgState(() => picked = val),
+                    onChanged: isSaving
+                        ? null
+                        : (val) => setDlgState(() {
+                              picked = val;
+                              inlineError = null;
+                            }),
                   ),
                   if (!allowWarehouseUnallocated && vendorAssignments.isEmpty)
                     const Padding(
@@ -4967,6 +4973,7 @@ Future<bool> showLinkMaterialSiteDialog({
                     onPressed: isSaving || vendors.isEmpty
                         ? null
                         : () async {
+                            final previousIds = vendorAssignments.map((a) => a.id).toSet();
                             final result = await showDialog<bool>(
                               context: ctx,
                               builder: (_) => AssignSiteDialog(
@@ -4984,12 +4991,40 @@ Future<bool> showLinkMaterialSiteDialog({
                                     .where((a) => a.vendorId == vendorId && a.status.trim().toLowerCase() != 'cancelled')
                                     .toList();
                                 if (vendorAssignments.isNotEmpty) {
-                                  picked = vendorAssignments.last;
+                                  final created = vendorAssignments
+                                      .where((a) => !previousIds.contains(a.id))
+                                      .firstOrNull;
+                                  picked = created ?? vendorAssignments.first;
                                 }
+                                inlineError = null;
                               });
                             }
                           },
                   ),
+                  if (inlineError != null) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFEF2F2),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFFFCA5A5)),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(Icons.error_outline, size: 18, color: Color(0xFFDC2626)),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: SelectableText(
+                              inlineError!,
+                              style: const TextStyle(fontSize: 11.5, color: Color(0xFF991B1B)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -5006,16 +5041,22 @@ Future<bool> showLinkMaterialSiteDialog({
                 onPressed: (isSaving || (!allowWarehouseUnallocated && picked == null))
                     ? null
                     : () async {
-                        setDlgState(() => isSaving = true);
+                        setDlgState(() {
+                          isSaving = true;
+                          inlineError = null;
+                        });
                         try {
                           await onConfirm(picked);
                           if (ctx.mounted) Navigator.pop(ctx, true);
                         } catch (e) {
                           if (ctx.mounted) {
-                            setDlgState(() => isSaving = false);
-                            ScaffoldMessenger.of(ctx).showSnackBar(
-                              SnackBar(content: Text('Failed: $e'), backgroundColor: Colors.red.shade700),
-                            );
+                            final msg = e.toString().replaceFirst('Bad state: ', '');
+                            setDlgState(() {
+                              isSaving = false;
+                              inlineError = msg.contains('MIGRATION_0054_REQUIRED')
+                                  ? 'Database Setup Pending: Please execute migration "supabase/migrations/20261128000054_sub_vendor_outward_site_link.sql" in Supabase Dashboard → SQL Editor so Customer Site links persist.'
+                                  : msg;
+                            });
                           }
                         }
                       },

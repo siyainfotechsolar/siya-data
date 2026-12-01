@@ -124,6 +124,16 @@ class UnifiedSubVendorMaterialResult {
 }
 
 class UnifiedSubVendorMaterialBuilder {
+  static String? _extractSiteFromParticulars(String particulars) {
+    final idx = particulars.indexOf(' | Site: ');
+    if (idx < 0) return null;
+    final after = particulars.substring(idx + 9).trim();
+    if (after.isEmpty) return null;
+    final nextPipe = after.indexOf(' | ');
+    final siteName = (nextPipe >= 0 ? after.substring(0, nextPipe) : after).trim();
+    return siteName.isEmpty ? null : siteName;
+  }
+
   static UnifiedSubVendorMaterialResult build({
     List<VendorMaterialTransaction> siteMaterials = const [],
     List<SubVendorMaterialOutward> materialOutwards = const [],
@@ -276,6 +286,19 @@ class UnifiedSubVendorMaterialBuilder {
           le.debitAmount > 0 ? le.debitAmount : le.creditAmount);
       if (amt <= 0) continue;
 
+      final parsedSiteName = _extractSiteFromParticulars(le.particulars);
+      String? matchedAssignmentId;
+      if (parsedSiteName != null) {
+        final lowerSite = parsedSiteName.toLowerCase();
+        for (final entry in customerNameByAssignmentId.entries) {
+          final label = entry.value.trim().toLowerCase();
+          if (label == lowerSite || label.startsWith('$lowerSite (')) {
+            matchedAssignmentId = entry.key;
+            break;
+          }
+        }
+      }
+
       outwardDispatchCount++;
       outwardTotal += amt;
 
@@ -284,6 +307,8 @@ class UnifiedSubVendorMaterialBuilder {
           id: 'led_${le.id}',
           vendorId: le.vendorId,
           vendorName: vendorNameById[le.vendorId] ?? le.vendorName,
+          assignmentId: matchedAssignmentId,
+          customerName: parsedSiteName,
           transactionDate: le.transactionDate,
           sourceType: 'LEDGER_OUTWARD',
           itemName: le.particulars,

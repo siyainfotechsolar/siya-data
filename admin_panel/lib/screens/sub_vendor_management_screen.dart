@@ -1247,7 +1247,9 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
       if (validSourceFilter == 'SITE' && !e.isSiteMaterial) return false;
       if (validSourceFilter == 'OUTWARD' && !e.isOutward) return false;
       if (validSourceFilter == 'OUTWARD_UNALLOCATED' &&
-          !(e.originalOutward != null && !e.originalOutward!.isSiteAllocated)) {
+          !(e.isOutward &&
+              (e.customerName == null || e.customerName!.isEmpty) &&
+              (e.assignmentId == null || e.assignmentId!.isEmpty))) {
         return false;
       }
       if (q.isEmpty) return true;
@@ -1601,7 +1603,9 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                                   if (e.customerName != null && e.customerName!.isNotEmpty)
                                     InkWell(
                                       borderRadius: BorderRadius.circular(4),
-                                      onTap: (e.originalOutward != null || e.originalSiteMaterial != null)
+                                      onTap: (e.originalOutward != null ||
+                                              e.originalSiteMaterial != null ||
+                                              e.originalLedgerEntry != null)
                                           ? () => _linkMaterialTrackingEntryToSite(e)
                                           : null,
                                       child: Container(
@@ -1624,7 +1628,7 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                                   else if (e.isOutward)
                                     InkWell(
                                       borderRadius: BorderRadius.circular(4),
-                                      onTap: e.originalOutward != null
+                                      onTap: (e.originalOutward != null || e.originalLedgerEntry != null)
                                           ? () => _linkMaterialTrackingEntryToSite(e)
                                           : null,
                                       child: Container(
@@ -1732,6 +1736,27 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                                     padding: EdgeInsets.zero,
                                     onPressed: () => _tabController.animateTo(4),
                                   ),
+                                ] else if (e.originalLedgerEntry != null) ...[
+                                  if (e.customerName == null || e.customerName!.isEmpty)
+                                    TextButton.icon(
+                                      icon: const Icon(Icons.add_location_alt_outlined, size: 15),
+                                      label: const Text('Link Site', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                                      style: TextButton.styleFrom(
+                                        foregroundColor: const Color(0xFF0284C7),
+                                        backgroundColor: const Color(0xFFE0F2FE),
+                                        visualDensity: VisualDensity.compact,
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                      ),
+                                      onPressed: () => _linkMaterialTrackingEntryToSite(e),
+                                    )
+                                  else
+                                    IconButton(
+                                      icon: const Icon(Icons.edit_location_alt_outlined, size: 18, color: Color(0xFF0284C7)),
+                                      tooltip: 'Change / Unlink Customer Site',
+                                      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                      padding: EdgeInsets.zero,
+                                      onPressed: () => _linkMaterialTrackingEntryToSite(e),
+                                    ),
                                 ],
                               ],
                             ),
@@ -1748,26 +1773,31 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
     );
   }
 
-  /// Links or re-links a Material Tracking entry (Outward or Site Material) to a Customer Site.
+  /// Links or re-links a Material Tracking entry (Outward, Site Material, or Ledger Outward) to a Customer Site.
   Future<void> _linkMaterialTrackingEntryToSite(UnifiedSubVendorMaterialEntry entry) async {
     final outward = entry.originalOutward;
     final siteMat = entry.originalSiteMaterial;
-    if (outward == null && siteMat == null) return;
+    final ledgerEntry = entry.originalLedgerEntry;
+    if (outward == null && siteMat == null && ledgerEntry == null) return;
 
     String? feedback;
     final saved = await showLinkMaterialSiteDialog(
       context: context,
       title: outward != null
           ? 'Link Site — ${outward.outwardNumber}'
-          : 'Change Site — ${entry.itemName}',
+          : (ledgerEntry != null
+              ? 'Link Site — ${ledgerEntry.referenceNumber.isNotEmpty ? ledgerEntry.referenceNumber : "Manual Outward"}'
+              : 'Change Site — ${entry.itemName}'),
       subtitle: outward != null
           ? 'Outward: ${outward.outwardNumber} | ${entry.vendorName}'
-          : 'Site Material: ${entry.itemName} (${entry.quantity} ${entry.unit}) | ${entry.vendorName}',
+          : (ledgerEntry != null
+              ? 'Ledger Outward: ${ledgerEntry.referenceNumber} | ${entry.vendorName}'
+              : 'Site Material: ${entry.itemName} (${entry.quantity} ${entry.unit}) | ${entry.vendorName}'),
       vendorId: entry.vendorId,
       vendors: _vendors,
       initialAssignments: _assignments,
-      currentAssignmentId: outward?.assignmentId ?? siteMat?.assignmentId,
-      allowWarehouseUnallocated: outward != null,
+      currentAssignmentId: outward?.assignmentId ?? siteMat?.assignmentId ?? entry.assignmentId,
+      allowWarehouseUnallocated: outward != null || ledgerEntry != null,
       onConfirm: (picked) async {
         if (outward != null) {
           await SubVendorMaterialOutwardService.linkSiteToOutward(
@@ -1784,6 +1814,14 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
             assignment: picked,
           );
           feedback = 'Re-linked "${entry.itemName}" to Site: ${picked.customerName ?? picked.id}';
+        } else if (ledgerEntry != null) {
+          await SubVendorAccountLedgerService.linkSiteToLedgerOutward(
+            entry: ledgerEntry,
+            assignment: picked,
+          );
+          feedback = picked != null
+              ? 'Linked ledger outward ${ledgerEntry.referenceNumber} to Site: ${picked.customerName ?? picked.id}'
+              : 'Unlinked ledger outward ${ledgerEntry.referenceNumber} back to Warehouse';
         }
       },
     );
