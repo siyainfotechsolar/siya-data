@@ -257,6 +257,117 @@
       font-size: 13px;
     }
 
+    /* QR Code Section */
+    .qr-section {
+      margin-top: 18px;
+      padding: 16px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      text-align: center;
+    }
+
+    .qr-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+
+    .qr-title {
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--text-main);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .qr-toggle {
+      display: inline-flex;
+      background: #e2e8f0;
+      padding: 3px;
+      border-radius: 8px;
+      gap: 2px;
+    }
+
+    .qr-toggle-btn {
+      border: none;
+      background: transparent;
+      color: #475569;
+      font-family: var(--font);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 5px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .qr-toggle-btn.active {
+      background: #ffffff;
+      color: var(--primary-hover);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+    }
+
+    .qr-box {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: #ffffff;
+      padding: 12px;
+      border-radius: 12px;
+      border: 1px solid #e2e8f0;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
+      min-width: 196px;
+      min-height: 196px;
+    }
+
+    .qr-box svg,
+    .qr-box img {
+      display: block;
+      width: 172px;
+      height: 172px;
+    }
+
+    .qr-caption {
+      margin-top: 10px;
+      font-size: 12px;
+      color: var(--text-muted);
+      line-height: 1.45;
+    }
+
+    .qr-actions {
+      margin-top: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .qr-action-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #334155;
+      font-family: var(--font);
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+
+    .qr-action-btn:hover {
+      background: #f1f5f9;
+    }
+
     /* Footer */
     footer {
       margin-top: 32px;
@@ -311,6 +422,25 @@
       View All GitHub Releases
     </a>
 
+    <!-- Scan QR to Download on Phone -->
+    <div class="qr-section">
+      <div class="qr-header">
+        <div class="qr-title">
+          <span>📱</span> Scan QR to Download
+        </div>
+        <div class="qr-toggle" role="tablist" aria-label="QR Link Target">
+          <button type="button" class="qr-toggle-btn active" id="qrModeApk" onclick="setQrMode('apk')">Direct APK</button>
+          <button type="button" class="qr-toggle-btn" id="qrModePage" onclick="setQrMode('page')">Download Page</button>
+        </div>
+      </div>
+      <div class="qr-box" id="qrCodeContainer" aria-label="QR Code for APK Download"></div>
+      <p class="qr-caption" id="qrCaption">Scan with your Android phone camera to download <strong>v1.0.39 APK</strong> directly.</p>
+      <div class="qr-actions">
+        <button type="button" class="qr-action-btn" id="copyQrUrlBtn" onclick="copyCurrentQrLink()">📋 Copy Link</button>
+        <button type="button" class="qr-action-btn" id="saveQrBtn" onclick="downloadQrPng()">⬇️ Save QR Image</button>
+      </div>
+    </div>
+
     <!-- Metadata Grid -->
     <div class="meta-grid">
       <div class="meta-box">
@@ -356,15 +486,113 @@
     <p>© 2026 Siya Infotech &amp; Solar Energy • <a href="privacy.html" style="color: #6EE7B7; text-decoration: underline; font-weight: 600;">Privacy Policy</a> • <a href="https://github.com/siyainfotechsolar/siya-data" target="_blank">GitHub Repository</a></p>
   </footer>
 
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
   <script>
     const REPO = 'siyainfotechsolar/siya-data';
     const DIRECT_APK = 'https://github.com/siyainfotechsolar/siya-data/releases/download/v1.0.39/siya-solar-v1.0.39.apk';
+    const PAGE_URL = 'https://siyainfotechsolar.github.io/siya-data/';
 
     const primaryBtn = document.getElementById('primaryDownloadBtn');
     if (primaryBtn) {
       primaryBtn.href = DIRECT_APK;
       primaryBtn.setAttribute('download', 'siya-solar-v1.0.39.apk');
     }
+
+    let qrMode = 'apk';
+
+    function getTargetQrUrl() {
+      return qrMode === 'page' ? PAGE_URL : DIRECT_APK;
+    }
+
+    function renderQrCode() {
+      const container = document.getElementById('qrCodeContainer');
+      const caption = document.getElementById('qrCaption');
+      if (!container) return;
+
+      const url = getTargetQrUrl();
+      if (caption) {
+        caption.innerHTML = qrMode === 'page'
+          ? 'Scan to open the <strong>Siya Solar App Download Page</strong> on your phone.'
+          : 'Scan with your Android phone camera to download <strong>v1.0.39 APK</strong> directly.';
+      }
+
+      if (typeof qrcode === 'function') {
+        try {
+          const qr = qrcode(0, 'M');
+          qr.addData(url);
+          qr.make();
+          container.innerHTML = qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true });
+          const svg = container.querySelector('svg');
+          if (svg) {
+            svg.setAttribute('aria-label', 'APK Download QR Code');
+            svg.style.width = '172px';
+            svg.style.height = '172px';
+          }
+          return;
+        } catch (_) {}
+      }
+
+      const img = document.createElement('img');
+      img.src = 'https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=8&data=' + encodeURIComponent(url);
+      img.alt = 'QR Code for APK Download';
+      container.innerHTML = '';
+      container.appendChild(img);
+    }
+
+    function setQrMode(mode) {
+      qrMode = mode;
+      const btnApk = document.getElementById('qrModeApk');
+      const btnPage = document.getElementById('qrModePage');
+      if (btnApk) btnApk.classList.toggle('active', mode === 'apk');
+      if (btnPage) btnPage.classList.toggle('active', mode === 'page');
+      renderQrCode();
+    }
+
+    function copyCurrentQrLink() {
+      const url = getTargetQrUrl();
+      const btn = document.getElementById('copyQrUrlBtn');
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(() => {
+          if (btn) {
+            const orig = btn.textContent;
+            btn.textContent = '✓ Copied!';
+            setTimeout(() => { btn.textContent = orig; }, 1800);
+          }
+        }).catch(() => {});
+      }
+    }
+
+    function downloadQrPng() {
+      const svg = document.querySelector('#qrCodeContainer svg');
+      if (svg) {
+        const xml = new XMLSerializer().serializeToString(svg);
+        const blob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' });
+        const img = new Image();
+        const url = URL.createObjectURL(blob);
+        img.onload = function () {
+          const canvas = document.createElement('canvas');
+          canvas.width = 512;
+          canvas.height = 512;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, 512, 512);
+          ctx.drawImage(img, 24, 24, 464, 464);
+          URL.revokeObjectURL(url);
+          const a = document.createElement('a');
+          a.href = canvas.toDataURL('image/png');
+          a.download = 'siya-solar-v1.0.39-qr.png';
+          a.click();
+        };
+        img.src = url;
+        return;
+      }
+      const fallbackImg = document.querySelector('#qrCodeContainer img');
+      if (fallbackImg) {
+        window.open(fallbackImg.src, '_blank');
+      }
+    }
+
+    renderQrCode();
   </script>
 </body>
 </html>
