@@ -195,8 +195,8 @@ class VendorSiteAssignment {
   }
 
   factory VendorSiteAssignment.fromJson(Map<String, dynamic> json) {
-    // If joined customer record exists
-    final customer = json['consumer_records'] as Map<String, dynamic>?;
+    // If joined customer record exists (supports both direct consumer_records join and aliased customer join)
+    final customer = (json['consumer_records'] ?? json['customer']) as Map<String, dynamic>?;
     final vendor = json['sub_vendors'] as Map<String, dynamic>?;
 
     final capKw = (json['site_capacity_kw'] as num?)?.toDouble() ?? 3.0;
@@ -257,14 +257,30 @@ class VendorSiteAssignment {
       customerPaidAmount: custPaid,
       vendorCode: vendor?['vendor_code'] as String?,
       vendorName: vendor?['name'] as String?,
-      // Payment & Bank Loan Fields (sync from Customer Module if loan_required == 'Yes')
+      // Payment & Bank Loan Fields (sync from Customer Module & Loan amounts)
       paymentType: () {
-        final rawPayType = json['payment_type'] as String?;
-        final custLoanReq = (customer?['loan_required'] as String?)?.toLowerCase() == 'yes';
-        if (custLoanReq && (rawPayType == null || rawPayType.isEmpty || rawPayType == 'Cash Customer')) {
-          return 'Bank Loan Customer';
+        final rawPayType = (json['payment_type'] as String?)?.trim() ?? '';
+        final rawLoanReq = customer?['loan_required'];
+        final custLoanReq = rawLoanReq == true ||
+            (rawLoanReq?.toString().trim().toLowerCase() == 'yes') ||
+            (rawLoanReq?.toString().trim().toLowerCase() == 'true') ||
+            (rawLoanReq?.toString().trim() == '1');
+        final custLoanStatus = (customer?['loan_status'] as String?)?.trim().toLowerCase() ?? '';
+        final rawLoanStatus = (json['loan_status'] as String?)?.trim().toLowerCase() ?? '';
+        final hasLoanAmounts =
+            ((json['loan_sanctioned_amount'] as num?)?.toDouble() ?? 0.0) > 0 ||
+            ((json['loan_applied_amount'] as num?)?.toDouble() ?? 0.0) > 0 ||
+            totLoanCredit > 0 ||
+            ((json['loan_bank_name'] as String?)?.trim().isNotEmpty ?? false);
+        final hasLoanStatus =
+            (custLoanStatus.isNotEmpty && custLoanStatus != 'not required' && custLoanStatus != 'not applicable') ||
+            (rawLoanStatus.isNotEmpty && rawLoanStatus != 'not required' && rawLoanStatus != 'not applicable');
+        final isLoanSite = custLoanReq || hasLoanAmounts || hasLoanStatus;
+
+        if (isLoanSite && (rawPayType.isEmpty || rawPayType == 'Cash Customer')) {
+          return totCashRecv > 0 ? 'Part Cash + Part Loan' : 'Bank Loan Customer';
         }
-        return rawPayType ?? (custLoanReq ? 'Bank Loan Customer' : 'Cash Customer');
+        return rawPayType.isNotEmpty ? rawPayType : (isLoanSite ? 'Bank Loan Customer' : 'Cash Customer');
       }(),
       totalCustomerSiteAmount: totCustSiteAmt,
       loanBankName: json['loan_bank_name'] as String?,

@@ -461,5 +461,194 @@ void main() {
       expect(res.entries.length, equals(2));
       expect(res.combinedMaterialTotal, closeTo(205559.74, 0.01));
     });
+
+    testWidgets('8. Payouts tab renders direct ADVANCE_GIVEN & MATERIAL_PAYMENT ledger history without duplicate vp_ rows', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      const vid = 'vnd-dhanshree-mob';
+      final testVendor = SubVendor(
+        id: vid,
+        vendorCode: 'SIYA-VND',
+        name: 'Dhanshree solar',
+        mobile: '8600952048',
+        email: '8600952048@vendor.siyasolar.com',
+        defaultRatePerKw: 1000.0,
+        status: 'Active',
+      );
+
+      final ledgerEntries = [
+        SubVendorAccountLedgerEntry(
+          id: 'adv-1',
+          vendorId: vid,
+          vendorName: 'Dhanshree solar',
+          transactionDate: DateTime(2026, 11, 25),
+          transactionType: 'ADVANCE_GIVEN',
+          category: 'ADVANCE',
+          debitAmount: 150000.0,
+          referenceNumber: 'UTR-ADV-150',
+          paymentMode: 'Bank Transfer',
+          particulars: 'Working Capital Advance',
+        ),
+        SubVendorAccountLedgerEntry(
+          id: 'pay-1',
+          vendorId: vid,
+          vendorName: 'Dhanshree solar',
+          transactionDate: DateTime(2026, 11, 24),
+          transactionType: 'MATERIAL_PAYMENT',
+          category: 'MATERIAL',
+          creditAmount: 200000.0,
+          referenceNumber: 'UTR-MAT-200',
+          paymentMode: 'NEFT',
+          particulars: 'Direct Material Settlement Payment',
+        ),
+        // Synthetic mirrored vp_ entry must be deduplicated out
+        SubVendorAccountLedgerEntry(
+          id: 'vp_mirrored_1',
+          vendorId: vid,
+          vendorName: 'Dhanshree solar',
+          transactionDate: DateTime(2026, 11, 23),
+          transactionType: 'ADVANCE_GIVEN',
+          category: 'ADVANCE',
+          debitAmount: 99999.0,
+          referenceNumber: 'MIRROR-99',
+          paymentMode: 'Cash',
+          particulars: 'Mirrored payout',
+        ),
+      ];
+
+      final summary = VendorFinancialSummary.compute(
+        vendorId: vid,
+        vendorCode: 'SIYA-VND',
+        vendorName: 'Dhanshree solar',
+        assignments: const [],
+        allMaterials: const [],
+        allPayouts: const [],
+        accountLedgerEntries: ledgerEntries,
+      );
+
+      expect(summary.combinedPaidAndAdvances, equals(150000.0));
+      expect(summary.totalDirectVendorPayments, equals(200000.0));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SubVendorMobileDashboardScreen(
+            preloadedVendor: testVendor,
+            preloadedSummary: summary,
+            preloadedPayouts: const [],
+            preloadedLedgerEntries: ledgerEntries,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Payouts'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('No payout or advance transactions recorded yet.'), findsNothing);
+      expect(find.textContaining('Working Capital Advance'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.textContaining('Direct Material Settlement Payment'),
+        200.0,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(find.textContaining('Direct Material Settlement Payment'), findsOneWidget);
+      expect(find.textContaining('Mirrored payout'), findsNothing);
+    });
+
+    test('9. VendorSiteAssignment parses loan sites under customer or consumer_records join without defaulting to Cash', () {
+      final loanSiteFromMobileJoin = VendorSiteAssignment.fromJson({
+        'id': 'asg-loan-1',
+        'vendor_id': 'vnd-1',
+        'customer_id': 'cust-1',
+        'site_capacity_kw': 3.0,
+        'rate_per_kw': 1000.0,
+        'payment_type': 'Cash Customer',
+        'customer': {
+          'name': 'Vipula Khairnar',
+          'consumer_no': '0902731273',
+          'loan_required': 'Yes',
+          'loan_status': 'Sanctioned',
+          'total_amount': 210000,
+          'paid_amount': 50000,
+        },
+      });
+
+      expect(loanSiteFromMobileJoin.paymentType, equals('Bank Loan Customer'));
+      expect(loanSiteFromMobileJoin.isBankLoan, isTrue);
+      expect(loanSiteFromMobileJoin.loanStatus, equals('Sanctioned'));
+      expect(loanSiteFromMobileJoin.effectiveSiteAmount, equals(210000.0));
+    });
+
+    testWidgets('10. Tapping material card on Materials tab opens detailed breakdown bottom sheet', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      const vid = 'vnd-dhanshree-mat';
+      final testVendor = SubVendor(
+        id: vid,
+        vendorCode: 'SIYA-VND',
+        name: 'Dhanshree solar',
+        mobile: '8600952048',
+        email: '8600952048@vendor.siyasolar.com',
+        defaultRatePerKw: 1000.0,
+        status: 'Active',
+      );
+
+      final outward = SubVendorMaterialOutward(
+        id: 'out-1',
+        outwardNumber: 'OUT-20261127-0001',
+        vendorId: vid,
+        vendorName: 'Dhanshree solar',
+        outwardDate: DateTime(2026, 11, 27),
+        totalItems: 1,
+        totalQuantity: 6.0,
+        subtotal: 90294.0,
+        totalGst: 4514.70,
+        totalValue: 94808.70,
+        status: 'Active',
+        items: [
+          SubVendorMaterialOutwardItem(
+            id: 'oi-1',
+            outwardId: 'out-1',
+            materialName: 'waree 585w panel',
+            unit: 'NOS',
+            quantity: 6,
+            unitRate: 15049.0,
+            baseAmount: 90294.0,
+            gstPercentage: 5.0,
+            gstAmount: 4514.70,
+            totalPrice: 94808.70,
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SubVendorMobileDashboardScreen(
+            preloadedVendor: testVendor,
+            preloadedOutwards: [outward],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Materials'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('waree 585w panel'), findsOneWidget);
+      await tester.tap(find.text('waree 585w panel'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Outward Dispatch Line Items (OUT-20261127-0001)'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Dispatch Grand Total'),
+        200.0,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(find.text('Dispatch Grand Total'), findsOneWidget);
+    });
   });
 }

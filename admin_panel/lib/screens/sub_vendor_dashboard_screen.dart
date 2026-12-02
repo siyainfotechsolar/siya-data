@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:siya_shared/siya_shared.dart';
 import '../services/sub_vendor_service.dart';
+import '../services/sub_vendor_account_ledger_service.dart';
+import '../services/sub_vendor_material_outward_service.dart';
 import '../services/sub_vendor_pdf_service.dart';
 import '../services/supabase_service.dart';
 import '../widgets/sub_vendor_dialogs.dart';
@@ -28,7 +30,9 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
   VendorFinancialSummary? _summary;
   List<VendorSiteAssignment> _assignments = [];
   List<VendorMaterialTransaction> _materials = [];
+  List<SubVendorMaterialOutward> _outwards = [];
   List<VendorPayout> _payouts = [];
+  List<SubVendorAccountLedgerEntry> _ledgerEntries = [];
 
   bool _isLoading = true;
   String _searchQuery = '';
@@ -67,23 +71,31 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
 
       _vendor = v;
 
-      // 2. Load assignments, materials, payouts & canonical centralized financial summary
+      // 2. Load assignments, materials, outwards, payouts, ledger & canonical financial summary
       final results = await Future.wait([
         SubVendorService.fetchAssignments(vendorId: v.id),
         SubVendorService.fetchVendorMaterials(v.id),
+        SubVendorMaterialOutwardService.fetchOutwards().catchError((_) => <SubVendorMaterialOutward>[]),
         SubVendorService.fetchVendorPayouts(v.id),
+        SubVendorAccountLedgerService.fetchLedgerEntries(vendorId: v.id).catchError((_) => <SubVendorAccountLedgerEntry>[]),
         SubVendorService.getVendorFinancialSummary(v.id),
       ]);
       final assignments = results[0] as List<VendorSiteAssignment>;
       final materials = results[1] as List<VendorMaterialTransaction>;
-      final payouts = results[2] as List<VendorPayout>;
-      final summary = results[3] as VendorFinancialSummary;
+      final outwards = (results[2] as List<SubVendorMaterialOutward>)
+          .where((o) => o.vendorId == v.id && o.isActive)
+          .toList();
+      final payouts = results[3] as List<VendorPayout>;
+      final ledgerEntries = results[4] as List<SubVendorAccountLedgerEntry>;
+      final summary = results[5] as VendorFinancialSummary;
 
       if (mounted) {
         setState(() {
           _assignments = assignments;
           _materials = materials;
+          _outwards = outwards;
           _payouts = payouts;
+          _ledgerEntries = ledgerEntries;
           _summary = summary;
           _isLoading = false;
         });
@@ -553,8 +565,20 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
 
   Widget _buildMaterialsTab() {
     final s = _summary;
+    final customerNameByAssign = {
+      for (final a in _assignments) a.id: a.customerName ?? 'Site',
+    };
+    final unified = UnifiedSubVendorMaterialBuilder.build(
+      siteMaterials: _materials,
+      materialOutwards: _outwards,
+      accountLedgerEntries: _ledgerEntries,
+      vendorNameById: {_vendor?.id ?? '': _vendor?.name ?? 'Sub-Vendor'},
+      customerNameByAssignmentId: customerNameByAssign,
+      vendorIdFilter: _vendor?.id,
+    );
+
     final hasOutwards = (s?.totalMaterialOutwardCost ?? 0) > 0;
-    if (_materials.isEmpty && !hasOutwards) {
+    if (unified.entries.isEmpty && !hasOutwards) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(40.0),
@@ -601,7 +625,7 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
               ],
             ),
           ),
-        if (_materials.isEmpty && hasOutwards)
+        if (unified.entries.isEmpty && hasOutwards)
           Card(
             elevation: 0,
             shape: RoundedRectangleBorder(
@@ -616,32 +640,65 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
               ),
             ),
           ),
-        ..._materials.map((m) {
-          final isRet = m.isReturn;
+        ...unified.entries.map((e) {
+          final isRet = e.isReturn;
+          final isOut = e.isOutward;
           return Card(
             elevation: 0,
             margin: const EdgeInsets.only(bottom: 8),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(8),
-              side: BorderSide(color: Colors.grey.shade300),
+              side: BorderSide(color: isOut ? Colors.purple.shade200 : Colors.grey.shade300),
             ),
             child: ListTile(
+              onTap: () => _showMaterialDetailDialog(e),
               leading: CircleAvatar(
-                backgroundColor: isRet ? Colors.red.shade100 : Colors.green.shade100,
-                child: Icon(isRet ? Icons.arrow_downward : Icons.arrow_upward, color: isRet ? Colors.red : Colors.green, size: 18),
+                backgroundColor: isRet
+                    ? Colors.red.shade100
+                    : (isOut ? Colors.purple.shade50 : Colors.green.shade100),
+                child: Icon(
+                  isRet ? Icons.arrow_downward : (isOut ? Icons.local_shipping_outlined : Icons.arrow_upward),
+                  color: isRet ? Colors.red : (isOut ? const Color(0xFF7C3AED) : Colors.green),
+                  size: 18,
+                ),
               ),
-              title: Text(m.itemName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+              title: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    margin: const EdgeInsets.only(right: 8),
+                    decoration: BoxDecoration(
+                      color: isRet ? Colors.red : (isOut ? const Color(0xFF7C3AED) : const Color(0xFF0D2B6F)),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      isRet ? 'RETURN' : (isOut ? 'OUTWARD' : 'ISSUE'),
+                      style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(e.itemName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                  ),
+                ],
+              ),
               subtitle: Text(
-                '${m.quantity} ${m.unit} @ ${_currency.format(m.unitRate)} | GST: ${m.gstRate.toStringAsFixed(0)}% (Taxable: ${_currency.format(m.taxableAmount)}) | ${_dateFormat.format(m.transactionDate)}',
+                '${e.quantity} ${e.unit} @ ${_currency.format(e.unitRate)} | GST: ${e.gstRate.toStringAsFixed(0)}% (Taxable: ${_currency.format(e.taxableAmount)}) | ${_dateFormat.format(e.transactionDate)}${e.customerName != null ? " | Site: ${e.customerName}" : ""}${e.referenceNo != null && e.referenceNo!.isNotEmpty ? " | Ref: ${e.referenceNo}" : ""}',
                 style: const TextStyle(fontSize: 11),
               ),
-              trailing: Text(
-                '${isRet ? "-" : ""}${_currency.format(m.totalAmount)}',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: isRet ? Colors.red.shade700 : const Color(0xFF0D2B6F),
-                  fontSize: 13,
-                ),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '${isRet ? "-" : ""}${_currency.format(e.totalAmount)}',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: isRet ? Colors.red.shade700 : const Color(0xFF0D2B6F),
+                      fontSize: 13,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  const Icon(Icons.chevron_right, size: 18, color: Colors.grey),
+                ],
               ),
             ),
           );
@@ -650,12 +707,178 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
     );
   }
 
+  void _showMaterialDetailDialog(UnifiedSubVendorMaterialEntry e) {
+    final outward = e.originalOutward;
+    final site = _assignments.cast<VendorSiteAssignment?>().firstWhere(
+          (a) => a?.id == e.assignmentId,
+          orElse: () => null,
+        );
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            Expanded(child: Text(e.itemName, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+            Text(e.sourceLabel, style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
+          ],
+        ),
+        content: SizedBox(
+          width: 520,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _profileField('Transaction Date', _dateFormat.format(e.transactionDate)),
+                if (e.referenceNo != null && e.referenceNo!.isNotEmpty)
+                  _profileField('Reference / Challan', e.referenceNo!),
+                _profileField(
+                  'Linked Site',
+                  site != null
+                      ? '${site.customerName ?? e.customerName ?? 'Assigned Site'} (${site.consumerNo ?? 'CA'})'
+                      : (e.customerName ?? 'Unallocated Warehouse Stock'),
+                ),
+                _profileField('Category', e.itemCategory),
+                const Divider(),
+                _profileField('Quantity', '${e.quantity} ${e.unit}'),
+                _profileField('Unit Rate', _currency.format(e.unitRate)),
+                _profileField('Taxable Value', _currency.format(e.taxableAmount)),
+                _profileField('GST (${e.gstRate.toStringAsFixed(0)}%)', _currency.format(e.gstAmount)),
+                _profileField('Total Amount', _currency.format(e.totalAmount)),
+                if (e.remarks != null && e.remarks!.trim().isNotEmpty) _profileField('Remarks', e.remarks!.trim()),
+                if (outward != null && outward.items.isNotEmpty) ...[
+                  const Divider(height: 20),
+                  Text('Outward Dispatch Line Items (${outward.outwardNumber})',
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                  const SizedBox(height: 8),
+                  ...outward.items.map((item) => Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 3),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${item.materialName} (${item.quantity} ${item.unit} @ ${_currency.format(item.unitRate)}, ${item.gstPercentage.toStringAsFixed(0)}% GST)',
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ),
+                            Text(_currency.format(item.totalPrice),
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                          ],
+                        ),
+                      )),
+                  const Divider(),
+                  _profileField('Dispatch Subtotal', _currency.format(outward.subtotal)),
+                  _profileField('Dispatch Total GST', _currency.format(outward.totalGst)),
+                  _profileField('Dispatch Grand Total', _currency.format(outward.totalValue)),
+                ],
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Close')),
+        ],
+      ),
+    );
+  }
+
   // ============================================================================
   // TAB 3: PAYOUTS & DISBURSEMENTS HISTORY
   // ============================================================================
 
   Widget _buildPayoutsTab() {
-    if (_payouts.isEmpty) {
+    final directEntries = SubVendorFinancialEngine.filterDirectLedgerEntries(
+      vendorIdFilter: _vendor?.id,
+      accountLedgerEntries: _ledgerEntries,
+      knownRawIds: {
+        ..._payouts.map((p) => p.id),
+        ..._materials.map((m) => m.id),
+        ..._outwards.map((o) => o.id),
+      },
+      outwardVendorKeys: _outwards
+          .where((o) => o.isActive && o.outwardNumber.trim().isNotEmpty)
+          .map((o) => '${o.vendorId}::${o.outwardNumber.trim().toUpperCase()}')
+          .toSet(),
+    );
+
+    final advanceEntries = directEntries
+        .where((e) => e.transactionType.toUpperCase() == 'ADVANCE_GIVEN')
+        .toList();
+    final directPaymentsAndRefunds = directEntries
+        .where((e) {
+          final t = e.transactionType.toUpperCase();
+          return t == 'MATERIAL_PAYMENT' || t == 'ADVANCE_REFUND';
+        })
+        .toList()
+      ..sort((a, b) => b.transactionDate.compareTo(a.transactionDate));
+
+    final List<({DateTime date, Widget card})> items = [
+      ..._payouts.map((p) => (
+            date: p.payoutDate,
+            card: Card(
+              elevation: 0,
+              margin: const EdgeInsets.only(bottom: 8),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+                side: BorderSide(color: Colors.grey.shade300),
+              ),
+              child: ListTile(
+                leading: const CircleAvatar(
+                  backgroundColor: Color(0xFFDCFCE7),
+                  child: Icon(Icons.check, color: Color(0xFF16A34A), size: 18),
+                ),
+                title: Text(_currency.format(p.amount), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF047857))),
+                subtitle: Text(
+                  '${p.paymentMode} | Date: ${_dateFormat.format(p.payoutDate)} ${p.referenceNumber != null ? "| UTR: " + p.referenceNumber! : ""}',
+                  style: const TextStyle(fontSize: 11.5),
+                ),
+                trailing: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: Colors.green.shade50,
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: Colors.green.shade200),
+                  ),
+                  child: Text(p.status, style: TextStyle(color: Colors.green.shade800, fontWeight: FontWeight.bold, fontSize: 11)),
+                ),
+              ),
+            ),
+          )),
+      ...advanceEntries.map((le) => (
+            date: le.transactionDate,
+            card: Card(
+              elevation: 0,
+              margin: const EdgeInsets.only(bottom: 8),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+                side: BorderSide(color: Colors.blue.shade200),
+              ),
+              child: ListTile(
+                leading: const CircleAvatar(
+                  backgroundColor: Color(0xFFEFF6FF),
+                  child: Icon(Icons.payments_outlined, color: Color(0xFF0D2B6F), size: 18),
+                ),
+                title: Text(_currency.format(le.debitAmount), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF0D2B6F))),
+                subtitle: Text(
+                  'Advance Given • ${le.paymentMode} | Date: ${_dateFormat.format(le.transactionDate)}${le.particulars.isNotEmpty ? " | ${le.particulars}" : ""}${le.referenceNumber.isNotEmpty ? " | Ref: ${le.referenceNumber}" : ""}',
+                  style: const TextStyle(fontSize: 11.5),
+                ),
+                trailing: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEFF6FF),
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: Colors.blue.shade200),
+                  ),
+                  child: const Text('ADVANCE', style: TextStyle(color: Color(0xFF0D2B6F), fontWeight: FontWeight.bold, fontSize: 11)),
+                ),
+              ),
+            ),
+          )),
+    ]..sort((a, b) => b.date.compareTo(a.date));
+
+    if (items.isEmpty && directPaymentsAndRefunds.isEmpty) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(40.0),
@@ -671,40 +894,54 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
       );
     }
 
-    return ListView.builder(
+    return ListView(
       padding: const EdgeInsets.all(16.0),
-      itemCount: _payouts.length,
-      itemBuilder: (context, index) {
-        final p = _payouts[index];
-        return Card(
-          elevation: 0,
-          margin: const EdgeInsets.only(bottom: 8),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
-            side: BorderSide(color: Colors.grey.shade300),
+      children: [
+        if (items.isNotEmpty) ...[
+          const Padding(
+            padding: EdgeInsets.only(bottom: 8),
+            child: Text('Payouts & Advances History', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
           ),
-          child: ListTile(
-            leading: const CircleAvatar(
-              backgroundColor: Color(0xFFDCFCE7),
-              child: Icon(Icons.check, color: Color(0xFF16A34A), size: 18),
-            ),
-            title: Text(_currency.format(p.amount), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF047857))),
-            subtitle: Text(
-              '${p.paymentMode} | Date: ${_dateFormat.format(p.payoutDate)} ${p.referenceNumber != null ? "| UTR: " + p.referenceNumber! : ""}',
-              style: const TextStyle(fontSize: 11.5),
-            ),
-            trailing: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: Colors.green.shade50,
-                borderRadius: BorderRadius.circular(4),
-                border: Border.all(color: Colors.green.shade200),
+          ...items.map((item) => item.card),
+        ],
+        if (directPaymentsAndRefunds.isNotEmpty) ...[
+          const Padding(
+            padding: EdgeInsets.only(top: 12, bottom: 8),
+            child: Text('Direct Material Payments & Refunds', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+          ),
+          ...directPaymentsAndRefunds.map((le) {
+            final isRefund = le.transactionType.toUpperCase() == 'ADVANCE_REFUND';
+            return Card(
+              elevation: 0,
+              margin: const EdgeInsets.only(bottom: 8),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+                side: BorderSide(color: Colors.green.shade200),
               ),
-              child: Text(p.status, style: TextStyle(color: Colors.green.shade800, fontWeight: FontWeight.bold, fontSize: 11)),
-            ),
-          ),
-        );
-      },
+              child: ListTile(
+                leading: const CircleAvatar(
+                  backgroundColor: Color(0xFFECFDF5),
+                  child: Icon(Icons.receipt_long_outlined, color: Color(0xFF047857), size: 18),
+                ),
+                title: Text(_currency.format(le.creditAmount), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF047857))),
+                subtitle: Text(
+                  '${isRefund ? "Advance Refund" : "Direct Material Payment"} • ${le.paymentMode} | Date: ${_dateFormat.format(le.transactionDate)}${le.particulars.isNotEmpty ? " | ${le.particulars}" : ""}${le.referenceNumber.isNotEmpty ? " | Ref: ${le.referenceNumber}" : ""}',
+                  style: const TextStyle(fontSize: 11.5),
+                ),
+                trailing: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFECFDF5),
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: Colors.green.shade200),
+                  ),
+                  child: Text(isRefund ? 'REFUND' : 'PAID', style: const TextStyle(color: Color(0xFF047857), fontWeight: FontWeight.bold, fontSize: 11)),
+                ),
+              ),
+            );
+          }),
+        ],
+      ],
     );
   }
 

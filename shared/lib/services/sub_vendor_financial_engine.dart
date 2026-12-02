@@ -578,6 +578,50 @@ class SubVendorFinancialEngine {
     return entry;
   }
 
+  /// Filters non-duplicated, active direct ledger entries for a vendor
+  /// (excluding rows already mirrored from raw operational tables or [knownRawIds]).
+  static List<SubVendorAccountLedgerEntry> filterDirectLedgerEntries({
+    String? vendorIdFilter,
+    List<SubVendorAccountLedgerEntry> accountLedgerEntries = const [],
+    Set<String> knownRawIds = const {},
+    Set<String> outwardVendorKeys = const {},
+  }) {
+    final Set<String> seenDirectIds = {};
+    final List<SubVendorAccountLedgerEntry> directEntries = [];
+
+    for (final raw in accountLedgerEntries) {
+      final le = normalizeLedgerEntryPolarity(raw);
+      if (!le.isActive) continue;
+      if (vendorIdFilter != null && le.vendorId != vendorIdFilter) continue;
+      if (le.id.isNotEmpty && !seenDirectIds.add(le.id)) continue;
+
+      if (le.id.startsWith('mo_') ||
+          le.id.startsWith('vmt_') ||
+          le.id.startsWith('cp_') ||
+          le.id.startsWith('cpt_') ||
+          le.id.startsWith('a_coll_') ||
+          le.id.startsWith('vp_')) {
+        continue;
+      }
+
+      if (le.referenceId != null && knownRawIds.contains(le.referenceId)) {
+        continue;
+      }
+
+      final tType = le.transactionType.toUpperCase();
+      final outKey = '${le.vendorId}::${le.referenceNumber.trim().toUpperCase()}';
+      if (tType == 'MATERIAL_OUTWARD' &&
+          le.referenceNumber.trim().isNotEmpty &&
+          outwardVendorKeys.contains(outKey)) {
+        continue;
+      }
+
+      directEntries.add(le);
+    }
+
+    return directEntries;
+  }
+
   /// Extracts non-duplicated Outwards & Direct Ledger figures for a vendor
   /// (consistent across Dashboard, Summaries, Settlement, and Mobile).
   static SubVendorCentralLedgerExtras extractCentralExtras({
@@ -620,36 +664,15 @@ class SubVendorFinancialEngine {
       }
     }
 
-    final Set<String> allKnownRefs = {...knownRawIds, ...outwardIds};
-    final Set<String> seenDirectIds = {};
+    final directEntries = filterDirectLedgerEntries(
+      vendorIdFilter: vendorIdFilter,
+      accountLedgerEntries: accountLedgerEntries,
+      knownRawIds: {...knownRawIds, ...outwardIds},
+      outwardVendorKeys: outwardVendorKeys,
+    );
 
-    for (final raw in accountLedgerEntries) {
-      final le = normalizeLedgerEntryPolarity(raw);
-      if (!le.isActive) continue;
-      if (vendorIdFilter != null && le.vendorId != vendorIdFilter) continue;
-      if (le.id.isNotEmpty && !seenDirectIds.add(le.id)) continue;
-
-      if (le.id.startsWith('mo_') ||
-          le.id.startsWith('vmt_') ||
-          le.id.startsWith('cp_') ||
-          le.id.startsWith('cpt_') ||
-          le.id.startsWith('a_coll_') ||
-          le.id.startsWith('vp_')) {
-        continue;
-      }
-
-      if (le.referenceId != null && allKnownRefs.contains(le.referenceId)) {
-        continue;
-      }
-
+    for (final le in directEntries) {
       final tType = le.transactionType.toUpperCase();
-      final outKey = '${le.vendorId}::${le.referenceNumber.trim().toUpperCase()}';
-      if (tType == 'MATERIAL_OUTWARD' &&
-          le.referenceNumber.trim().isNotEmpty &&
-          outwardVendorKeys.contains(outKey)) {
-        continue;
-      }
-
       if (tType == 'MATERIAL_PAYMENT') {
         directPaymentsP += toPaise(le.creditAmount);
       } else if (tType == 'ADVANCE_GIVEN') {

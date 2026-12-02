@@ -89,7 +89,7 @@ class SubVendorService {
     try {
       var query = client
           .from('vendor_site_assignments')
-          .select('*, customer:consumer_records(*)')
+          .select('*, consumer_records!customer_id(*)')
           .eq('vendor_id', vendorId);
 
       if (status != null && status != 'All') {
@@ -101,12 +101,15 @@ class SubVendorService {
 
       return data.map((json) {
         final map = Map<String, dynamic>.from(json as Map);
-        if (map['customer'] != null && map['customer'] is Map) {
-          final cust = map['customer'] as Map;
-          map['customer_name'] = cust['name'] ?? cust['customer_name'];
-          map['consumer_number'] = cust['consumer_no'] ?? cust['consumer_number'];
-          map['customer_address'] = cust['address'];
-          map['mobile_number'] = cust['mobile'] ?? cust['mobile_number'];
+        if (map['consumer_records'] == null && map['customer'] is Map) {
+          map['consumer_records'] = map['customer'];
+        }
+        final cust = map['consumer_records'] as Map?;
+        if (cust != null) {
+          map['customer_name'] ??= cust['name'] ?? cust['customer_name'];
+          map['consumer_no'] ??= cust['consumer_no'] ?? cust['consumer_number'];
+          map['customer_address'] ??= cust['address'];
+          map['customer_mobile'] ??= cust['mobile'] ?? cust['mobile_number'];
         }
         return VendorSiteAssignment.fromJson(map);
       }).toList();
@@ -208,6 +211,28 @@ class SubVendorService {
     }
   }
 
+  /// Fetch active passbook ledger entries (Advances, Direct Material Payments, Refunds)
+  static Future<List<SubVendorAccountLedgerEntry>> fetchVendorLedgerEntries(String vendorId) async {
+    final client = _client;
+    if (client == null) return [];
+    try {
+      final response = await client
+          .from('sub_vendor_account_ledger')
+          .select('*')
+          .eq('vendor_id', vendorId)
+          .eq('status', 'Active')
+          .order('transaction_date', ascending: false)
+          .order('created_at', ascending: false);
+      final List<dynamic> data = response as List<dynamic>;
+      return data
+          .map((e) => SubVendorAccountLedgerEntry.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+    } catch (e) {
+      debugPrint('Notice: fetchVendorLedgerEntries check ($e)');
+      return [];
+    }
+  }
+
   // ============================================================================
   // 5. FINANCIAL CALCULATIONS & SUMMARIES
   // ============================================================================
@@ -276,18 +301,7 @@ class SubVendorService {
         debugPrint('Notice: fetchVendorSummary outwards check ($e)');
       }
 
-      try {
-        final ledgerRes = await client
-            .from('sub_vendor_account_ledger')
-            .select('*')
-            .eq('vendor_id', vendorId)
-            .eq('status', 'Active');
-        ledgerEntries = (ledgerRes as List<dynamic>)
-            .map((e) => SubVendorAccountLedgerEntry.fromJson(e as Map<String, dynamic>))
-            .toList();
-      } catch (e) {
-        debugPrint('Notice: fetchVendorSummary ledger check ($e)');
-      }
+      ledgerEntries = await fetchVendorLedgerEntries(vendorId);
     }
 
     return VendorFinancialSummary.compute(
