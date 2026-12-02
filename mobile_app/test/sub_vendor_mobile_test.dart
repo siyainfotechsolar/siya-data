@@ -543,10 +543,16 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      await tester.ensureVisible(find.text('Payouts'));
       await tester.tap(find.text('Payouts'));
       await tester.pumpAndSettle();
 
       expect(find.text('No payout or advance transactions recorded yet.'), findsNothing);
+      await tester.scrollUntilVisible(
+        find.textContaining('Working Capital Advance'),
+        200.0,
+        scrollable: find.byType(Scrollable).last,
+      );
       expect(find.textContaining('Working Capital Advance'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.textContaining('Direct Material Settlement Payment'),
@@ -649,6 +655,156 @@ void main() {
         scrollable: find.byType(Scrollable).last,
       );
       expect(find.text('Dispatch Grand Total'), findsOneWidget);
+    });
+
+    testWidgets('11. Site detail sheet shows outward-linked site materials just like direct site issues', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      const vid = 'vnd-dhanshree-site-out';
+      final testVendor = SubVendor(
+        id: vid,
+        vendorCode: 'SIYA-VND',
+        name: 'Dhanshree solar',
+        mobile: '8600952048',
+        email: '8600952048@vendor.siyasolar.com',
+        defaultRatePerKw: 1000.0,
+        status: 'Active',
+      );
+      final assignment = VendorSiteAssignment(
+        id: 'asg-vipula',
+        vendorId: vid,
+        customerId: 'cust-vipula',
+        assignedDate: DateTime(2026, 12, 1),
+        siteCapacityKw: 3.0,
+        ratePerKw: 1000.0,
+        vendorCharges: 3000.0,
+        customerName: 'vipula khairnar',
+        consumerNo: '0902731273',
+        status: 'Assigned',
+      );
+      final outwardLinked = SubVendorMaterialOutward(
+        id: 'out-vipula-1',
+        outwardNumber: 'OUT-20261127-0001',
+        vendorId: vid,
+        vendorName: 'Dhanshree solar',
+        assignmentId: 'asg-vipula',
+        customerId: 'cust-vipula',
+        customerName: 'vipula khairnar',
+        outwardDate: DateTime(2026, 11, 27),
+        totalItems: 1,
+        totalQuantity: 6.0,
+        subtotal: 90294.0,
+        totalGst: 4514.70,
+        totalValue: 94808.70,
+        status: 'Active',
+        items: [
+          SubVendorMaterialOutwardItem(
+            id: 'oi-vipula-1',
+            outwardId: 'out-vipula-1',
+            materialName: 'waree 585w panel',
+            unit: 'NOS',
+            quantity: 6,
+            unitRate: 15049.0,
+            baseAmount: 90294.0,
+            gstPercentage: 5.0,
+            gstAmount: 4514.70,
+            totalPrice: 94808.70,
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SubVendorMobileDashboardScreen(
+            preloadedVendor: testVendor,
+            preloadedAssignments: [assignment],
+            preloadedOutwards: [outwardLinked],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('vipula khairnar'));
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('waree 585w panel'),
+        200.0,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(find.text('waree 585w panel'), findsOneWidget);
+      expect(find.text('No material transactions recorded yet for this site.'), findsNothing);
+    });
+
+    testWidgets('12. Ledger tab shows Passbook Ledger entries and Customer Payments list', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      const vid = 'vnd-dhanshree-ledger';
+      final testVendor = SubVendor(
+        id: vid,
+        vendorCode: 'SIYA-VND',
+        name: 'Dhanshree solar',
+        mobile: '8600952048',
+        email: '8600952048@vendor.siyasolar.com',
+        defaultRatePerKw: 1000.0,
+        status: 'Active',
+      );
+      final assignment = VendorSiteAssignment(
+        id: 'asg-vipula-l',
+        vendorId: vid,
+        customerId: 'cust-vipula-l',
+        assignedDate: DateTime(2026, 12, 1),
+        siteCapacityKw: 3.0,
+        ratePerKw: 1000.0,
+        vendorCharges: 3000.0,
+        paymentType: 'Bank Loan Customer',
+        customerName: 'vipula khairnar',
+        consumerNo: '0902731273',
+        status: 'Assigned',
+      );
+      final customerPayment = VendorCustomerPayment(
+        id: 'cp-1',
+        assignmentId: 'asg-vipula-l',
+        vendorId: vid,
+        customerId: 'cust-vipula-l',
+        paymentType: 'BANK_LOAN',
+        paymentStage: 'LOAN_CREDIT',
+        amount: 120000.0,
+        paymentDate: DateTime(2026, 11, 29),
+        paymentMode: 'NEFT',
+        referenceNumber: 'UTR-LOAN-120',
+        customerName: 'vipula khairnar',
+        consumerNo: '0902731273',
+        status: 'Approved',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SubVendorMobileDashboardScreen(
+            preloadedVendor: testVendor,
+            preloadedAssignments: [assignment],
+            preloadedCustomerPayments: [customerPayment],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Ledger'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('ACCOUNT PASSBOOK LEDGER'), findsOneWidget);
+      expect(find.textContaining('Bank Loan Credited - vipula khairnar'), findsOneWidget);
+
+      await tester.tap(find.text('Customer Payments'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('CUSTOMER PAYMENTS & BANK LOAN RECEIPTS'), findsOneWidget);
+      expect(find.text('vipula khairnar'), findsOneWidget);
+      expect(find.textContaining('UTR-LOAN-120'), findsOneWidget);
     });
   });
 }

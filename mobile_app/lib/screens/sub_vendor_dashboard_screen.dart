@@ -18,6 +18,7 @@ class SubVendorMobileDashboardScreen extends StatefulWidget {
   final List<VendorMaterialTransaction>? preloadedMaterials;
   final List<SubVendorMaterialOutward>? preloadedOutwards;
   final List<VendorPayout>? preloadedPayouts;
+  final List<VendorCustomerPayment>? preloadedCustomerPayments;
   final List<SubVendorAccountLedgerEntry>? preloadedLedgerEntries;
 
   const SubVendorMobileDashboardScreen({
@@ -28,6 +29,7 @@ class SubVendorMobileDashboardScreen extends StatefulWidget {
     this.preloadedMaterials,
     this.preloadedOutwards,
     this.preloadedPayouts,
+    this.preloadedCustomerPayments,
     this.preloadedLedgerEntries,
   });
 
@@ -43,18 +45,20 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
   List<VendorMaterialTransaction> _materials = [];
   List<SubVendorMaterialOutward> _outwards = [];
   List<VendorPayout> _payouts = [];
+  List<VendorCustomerPayment> _customerPayments = [];
   List<SubVendorAccountLedgerEntry> _ledgerEntries = [];
 
   bool _isLoading = true;
   String _searchQuery = '';
   String _statusFilter = 'All';
+  String _ledgerMode = 'all'; // 'all' = Passbook Ledger, 'payments' = Customer Payments
 
   late TabController _tabController;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 4, vsync: this);
+    _tabController = TabController(length: 5, vsync: this);
     _vendor = widget.preloadedVendor;
     if (widget.preloadedVendor != null &&
         (widget.preloadedSummary != null ||
@@ -62,12 +66,14 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
             widget.preloadedMaterials != null ||
             widget.preloadedOutwards != null ||
             widget.preloadedPayouts != null ||
+            widget.preloadedCustomerPayments != null ||
             widget.preloadedLedgerEntries != null)) {
       _summary = widget.preloadedSummary;
       _assignments = widget.preloadedAssignments ?? [];
       _materials = widget.preloadedMaterials ?? [];
       _outwards = widget.preloadedOutwards ?? [];
       _payouts = widget.preloadedPayouts ?? [];
+      _customerPayments = widget.preloadedCustomerPayments ?? [];
       _ledgerEntries = widget.preloadedLedgerEntries ?? [];
       _isLoading = false;
     } else {
@@ -100,6 +106,10 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
       final materials = await SubVendorService.fetchVendorMaterials(v.id);
       final outwards = await SubVendorService.fetchVendorMaterialOutwards(v.id);
       final payouts = await SubVendorService.fetchVendorPayouts(v.id);
+      final customerPayments = await SubVendorService.fetchCustomerPayments(
+        v.id,
+        assignments: assignments,
+      );
       final ledgerEntries = await SubVendorService.fetchVendorLedgerEntries(v.id);
       final summary = await SubVendorService.fetchVendorSummary(v.id);
 
@@ -109,6 +119,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
           _materials = materials;
           _outwards = outwards;
           _payouts = payouts;
+          _customerPayments = customerPayments;
           _ledgerEntries = ledgerEntries;
           _summary = summary;
           _isLoading = false;
@@ -202,7 +213,8 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
         ],
         bottom: TabBar(
           controller: _tabController,
-          isScrollable: false,
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
           labelColor: Colors.white,
           unselectedLabelColor: Colors.white.withOpacity(0.65),
           indicatorColor: const Color(0xFF10B981),
@@ -211,6 +223,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
           tabs: const [
             Tab(text: 'Sites', icon: Icon(Icons.location_on_outlined, size: 20)),
             Tab(text: 'Materials', icon: Icon(Icons.inventory_2_outlined, size: 20)),
+            Tab(text: 'Ledger', icon: Icon(Icons.menu_book_outlined, size: 20)),
             Tab(text: 'Payouts', icon: Icon(Icons.payments_outlined, size: 20)),
             Tab(text: 'Profile', icon: Icon(Icons.account_balance_outlined, size: 20)),
           ],
@@ -223,6 +236,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
               children: [
                 _buildSitesTab(cs),
                 _buildMaterialsTab(cs),
+                _buildLedgerTab(cs),
                 _buildPayoutsTab(cs),
                 _buildProfileTab(cs),
               ],
@@ -315,28 +329,17 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
             ...filtered.map((a) {
               final detail = _summary?.siteDetails.firstWhere(
                 (d) => d.assignment.id == a.id,
-                orElse: () => SiteFinancialDetail(
+                orElse: () => SiteFinancialDetail.compute(
                   assignment: a,
-                  materials: [],
-                  payouts: [],
-                  material5Taxable: 0,
-                  material5Gst: 0,
-                  material5Total: 0,
-                  material18Taxable: 0,
-                  material18Gst: 0,
-                  material18Total: 0,
-                  totalMaterialTaxable: 0,
-                  totalEligibleInputGst: 0,
-                  totalMaterialCost: 0,
-                  vendorCharges: a.vendorCharges,
-                  otherExpenses: a.otherExpenses,
-                  totalVendorPayable: a.vendorCharges + a.otherExpenses,
-                  totalSiteAmount: a.customerTotalAmount,
-                  amountReceivedBySiya: a.customerPaidAmount,
-                  totalPaidToVendor: 0,
-                  outstandingVendorPayable: a.vendorCharges + a.otherExpenses,
+                  materials: _getSiteMaterials(a, null),
+                  payouts: _payouts.where((p) => p.assignmentId == a.id).toList(),
                 ),
-              );
+              ) ??
+                  SiteFinancialDetail.compute(
+                    assignment: a,
+                    materials: _getSiteMaterials(a, null),
+                    payouts: _payouts.where((p) => p.assignmentId == a.id).toList(),
+                  );
               return _buildSiteCard(a, detail, cs);
             }),
         ],
@@ -526,10 +529,13 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  _infoTile('Capacity', '${a.siteCapacityKw} kW'),
-                  _infoTile('Vendor Charges', _currency.format(a.vendorCharges)),
-                  _infoTile('Material Cost', _currency.format(detail?.totalMaterialCost ?? 0)),
-                  _infoTile('Settlement', _currency.format(detail?.totalVendorPayable ?? a.vendorCharges)),
+                  Expanded(child: _infoTile('Capacity', '${a.siteCapacityKw} kW')),
+                  const SizedBox(width: 4),
+                  Expanded(child: _infoTile('Vendor Charges', _currency.format(a.vendorCharges))),
+                  const SizedBox(width: 4),
+                  Expanded(child: _infoTile('Material Cost', _currency.format(detail?.totalMaterialCost ?? 0))),
+                  const SizedBox(width: 4),
+                  Expanded(child: _infoTile('Settlement', _currency.format(detail?.totalVendorPayable ?? a.vendorCharges))),
                 ],
               ),
               const SizedBox(height: 8),
@@ -543,10 +549,14 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
                 ),
                 child: Column(
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 4,
                       children: [
                         Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
                             Icon(
                               a.isBankLoan ? Icons.account_balance : Icons.payments_outlined,
@@ -575,10 +585,14 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            'Loan Status: ${a.loanStatus}',
-                            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFF047857)),
+                          Expanded(
+                            child: Text(
+                              'Loan Status: ${a.loanStatus}',
+                              style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFF047857)),
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
+                          const SizedBox(width: 8),
                           Text(
                             'Pending: ${_currency.format(a.loanPendingCredit)}',
                             style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFFB45309)),
@@ -618,10 +632,31 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(fontSize: 9, color: Color(0xFF64748B))),
-        Text(value, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
+        Text(label, style: const TextStyle(fontSize: 9, color: Color(0xFF64748B)), maxLines: 1, overflow: TextOverflow.ellipsis),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(value, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
+        ),
       ],
     );
+  }
+
+  List<VendorMaterialTransaction> _getSiteMaterials(
+    VendorSiteAssignment a,
+    SiteFinancialDetail? detail,
+  ) {
+    if (detail != null && detail.materials.isNotEmpty) {
+      return [...detail.materials]
+        ..sort((x, y) => y.transactionDate.compareTo(x.transactionDate));
+    }
+    return [
+      ..._materials.where((m) => m.assignmentId == a.id),
+      ...SubVendorFinancialEngine.outwardItemsAsSiteTransactions(
+        _outwards,
+        assignmentIdFilter: a.id,
+      ),
+    ]..sort((x, y) => y.transactionDate.compareTo(x.transactionDate));
   }
 
   void _showSiteDetailsSheet(VendorSiteAssignment a, SiteFinancialDetail? detail) {
@@ -637,7 +672,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) {
-        final siteMats = _materials.where((m) => m.assignmentId == a.id).toList();
+        final siteMats = _getSiteMaterials(a, detail);
 
         return DraggableScrollableSheet(
           expand: false,
@@ -726,12 +761,21 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text('CUSTOMER PAYMENT & LOAN STATUS',
-                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: a.isBankLoan ? const Color(0xFF047857) : const Color(0xFF0D2B6F))),
+                          Expanded(
+                            child: Text(
+                              'CUSTOMER PAYMENT & LOAN STATUS',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: a.isBankLoan ? const Color(0xFF047857) : const Color(0xFF0D2B6F),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(color: Colors.grey.shade200, borderRadius: BorderRadius.circular(4)),
-                            child: const Text('Admin Managed (View Only)', style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Colors.black54)),
+                            child: const Text('View Only', style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Colors.black54)),
                           ),
                         ],
                       ),
@@ -751,6 +795,26 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
                       const Divider(height: 10),
                       _breakdownRow('Total Customer Collection', _currency.format(a.effectiveReceivedAmount), isBold: true, color: const Color(0xFF047857)),
                       _breakdownRow('Outstanding Due from Customer', _currency.format(a.effectiveCustomerOutstanding), isBold: true, color: const Color(0xFFDC2626)),
+                      Builder(
+                        builder: (_) {
+                          final sitePayments = _customerPayments
+                              .where((p) => p.assignmentId == a.id || (a.customerId.isNotEmpty && p.customerId == a.customerId))
+                              .toList();
+                          if (sitePayments.isEmpty) return const SizedBox.shrink();
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Divider(height: 14),
+                              const Text(
+                                'CUSTOMER PAYMENT INSTALLMENTS',
+                                style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+                              ),
+                              const SizedBox(height: 6),
+                              ...sitePayments.map((cp) => _buildCustomerPaymentMiniRow(cp)),
+                            ],
+                          );
+                        },
+                      ),
                     ],
                   ),
                 ),
@@ -764,54 +828,112 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
                 else
                   ...siteMats.map((m) {
                     final isReturn = m.isReturn;
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 6),
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: isReturn ? const Color(0xFFFEF2F2) : Colors.white,
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: isReturn ? const Color(0xFFFCA5A5) : const Color(0xFFE2E8F0)),
+                    final isOutwardItem = m.id.startsWith('mo_item_');
+                    final matchingOutward = isOutwardItem
+                        ? _outwards.cast<SubVendorMaterialOutward?>().firstWhere(
+                              (o) => o != null && m.id.startsWith('mo_item_${o.id}'),
+                              orElse: () => null,
+                            )
+                        : null;
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(6),
+                      onTap: () => _showMaterialDetailsSheet(
+                        UnifiedSubVendorMaterialEntry(
+                          id: m.id,
+                          vendorId: m.vendorId,
+                          vendorName: _vendor?.name ?? 'Sub-Vendor',
+                          assignmentId: m.assignmentId,
+                          customerId: m.customerId,
+                          customerName: displayName,
+                          transactionDate: m.transactionDate,
+                          sourceType: isReturn
+                              ? 'SITE_RETURN'
+                              : (isOutwardItem ? 'MATERIAL_OUTWARD' : 'SITE_ISSUE'),
+                          itemName: m.itemName,
+                          itemCategory: m.itemCategory,
+                          quantity: m.quantity,
+                          unit: m.unit,
+                          unitRate: m.unitRate,
+                          gstRate: m.gstRate,
+                          taxableAmount: m.taxableAmount,
+                          gstAmount: m.gstAmount,
+                          totalAmount: m.totalAmount,
+                          referenceNo: m.challanNumber ?? m.invoiceNumber,
+                          remarks: m.remarks,
+                          originalSiteMaterial: isOutwardItem ? null : m,
+                          originalOutward: matchingOutward,
+                        ),
                       ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                      child: Container(
+                        margin: const EdgeInsets.only(bottom: 6),
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: isReturn
+                              ? const Color(0xFFFEF2F2)
+                              : (isOutwardItem ? const Color(0xFFFFFBEB) : Colors.white),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: isReturn
+                                ? const Color(0xFFFCA5A5)
+                                : (isOutwardItem ? const Color(0xFFFDE68A) : const Color(0xFFE2E8F0)),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                        decoration: BoxDecoration(
+                                          color: isReturn
+                                              ? Colors.red
+                                              : (isOutwardItem ? Colors.amber.shade800 : Colors.blue.shade700),
+                                          borderRadius: BorderRadius.circular(4),
+                                        ),
+                                        child: Text(
+                                          isReturn ? 'RETURN' : (isOutwardItem ? 'OUTWARD' : 'ISSUE'),
+                                          style: const TextStyle(color: Colors.white, fontSize: 8, fontWeight: FontWeight.bold),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Expanded(
+                                        child: Text(
+                                          m.itemName,
+                                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  Text(
+                                    'Qty: ${m.quantity} ${m.unit} @ ₹${m.unitRate.toStringAsFixed(0)} | GST: ${m.gstRate.toStringAsFixed(0)}%${m.challanNumber != null && m.challanNumber!.isNotEmpty ? " | Ref: ${m.challanNumber}" : ""}',
+                                    style: const TextStyle(fontSize: 10, color: Color(0xFF64748B)),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                Row(
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                      decoration: BoxDecoration(
-                                        color: isReturn ? Colors.red : Colors.blue.shade700,
-                                        borderRadius: BorderRadius.circular(4),
-                                      ),
-                                      child: Text(
-                                        isReturn ? 'RETURN' : 'ISSUE',
-                                        style: const TextStyle(color: Colors.white, fontSize: 8, fontWeight: FontWeight.bold),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Text(m.itemName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                                  ],
-                                ),
                                 Text(
-                                  'Qty: ${m.quantity} ${m.unit} @ ₹${m.unitRate.toStringAsFixed(0)} | GST: ${m.gstRate}%',
-                                  style: const TextStyle(fontSize: 10, color: Color(0xFF64748B)),
+                                  '${isReturn ? "- " : "+ "}${_currency.format(m.totalAmount)}',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 12,
+                                    color: isReturn ? Colors.red : const Color(0xFF0F172A),
+                                  ),
                                 ),
+                                const SizedBox(width: 2),
+                                const Icon(Icons.chevron_right, size: 15, color: Color(0xFF94A3B8)),
                               ],
                             ),
-                          ),
-                          Text(
-                            '${isReturn ? "- " : "+ "}${_currency.format(m.totalAmount)}',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
-                              color: isReturn ? Colors.red : const Color(0xFF0F172A),
-                            ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     );
                   }),
@@ -1234,8 +1356,361 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
     );
   }
 
+  Widget _buildCustomerPaymentMiniRow(VendorCustomerPayment cp) {
+    final isLoan = cp.isLoan;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${isLoan ? "Bank Loan" : "Cash"} • ${cp.paymentMode}',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.bold,
+                    color: isLoan ? const Color(0xFF047857) : const Color(0xFF0D2B6F),
+                  ),
+                ),
+                Text(
+                  '${_dateFormat.format(cp.paymentDate)}${cp.referenceNumber != null && cp.referenceNumber!.isNotEmpty ? " | UTR: ${cp.referenceNumber}" : ""}',
+                  style: const TextStyle(fontSize: 9.5, color: Color(0xFF64748B)),
+                ),
+              ],
+            ),
+          ),
+          Text(
+            _currency.format(cp.amount),
+            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFF047857)),
+          ),
+        ],
+      ),
+    );
+  }
+
   // ============================================================================
-  // TAB 3: PAYOUTS & DISBURSEMENTS
+  // TAB 3: PASSBOOK LEDGER & CUSTOMER PAYMENTS
+  // ============================================================================
+
+  Widget _buildLedgerTab(ColorScheme cs) {
+    final v = _vendor;
+    if (v == null) return const SizedBox.shrink();
+
+    final ledger = SubVendorLedgerBuilder.buildLedger(
+      vendorId: v.id,
+      vendorName: v.name,
+      vendorCode: v.vendorCode,
+      assignments: _assignments,
+      materials: _materials,
+      payouts: _payouts,
+      customerPayments: _customerPayments,
+      materialOutwards: _outwards,
+      accountLedgerEntries: _ledgerEntries,
+    );
+
+    final siteById = {for (final a in _assignments) a.id: a};
+    final activeSites = _assignments.where((a) => a.status.toLowerCase() != 'cancelled').toList();
+
+    return RefreshIndicator(
+      onRefresh: _loadDashboardData,
+      child: ListView(
+        padding: const EdgeInsets.all(12),
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              ChoiceChip(
+                label: const Text('Passbook Ledger', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                selected: _ledgerMode == 'all',
+                onSelected: (_) => setState(() => _ledgerMode = 'all'),
+                selectedColor: const Color(0xFF0D2B6F),
+                labelStyle: TextStyle(color: _ledgerMode == 'all' ? Colors.white : const Color(0xFF0F172A)),
+              ),
+              ChoiceChip(
+                label: const Text('Customer Payments', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                selected: _ledgerMode == 'payments',
+                onSelected: (_) => setState(() => _ledgerMode = 'payments'),
+                selectedColor: const Color(0xFF047857),
+                labelStyle: TextStyle(color: _ledgerMode == 'payments' ? Colors.white : const Color(0xFF0F172A)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (_ledgerMode == 'payments')
+            ..._buildCustomerPaymentsView(activeSites, siteById)
+          else
+            ..._buildPassbookLedgerView(ledger),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _buildPassbookLedgerView(SubVendorLedgerSummary ledger) {
+    final entriesNewestFirst = ledger.entries.reversed.toList();
+    return [
+      Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: const Color(0xFF0D2B6F),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('ACCOUNT PASSBOOK LEDGER', style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            _whiteRow('+ Total Credits (Cr / जमा)', _currency.format(ledger.totalCredit), isGreen: true),
+            _whiteRow('- Total Debits (Dr / नावे)', _currency.format(ledger.totalDebit), isRed: true),
+            const Divider(color: Colors.white24, height: 14),
+            _whiteRow(
+              ledger.isPayable ? 'Closing Balance (Cr Payable)' : 'Closing Balance (Dr Recoverable)',
+              '${_currency.format(ledger.closingBalance.abs())} ${ledger.closingBalanceIndicator}',
+              isBold: true,
+              fontSize: 13,
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 12),
+      Text('Passbook Transactions (${entriesNewestFirst.length})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
+      const SizedBox(height: 8),
+      if (entriesNewestFirst.isEmpty)
+        Container(
+          padding: const EdgeInsets.all(24),
+          alignment: Alignment.center,
+          child: const Text('No ledger transactions recorded yet.', style: TextStyle(color: Colors.grey)),
+        )
+      else
+        ...entriesNewestFirst.map((entry) {
+          final isCr = entry.isCredit;
+          final amt = isCr ? entry.credit : entry.debit;
+          final accent = isCr ? const Color(0xFF047857) : const Color(0xFFDC2626);
+          return Card(
+            elevation: 1,
+            margin: const EdgeInsets.only(bottom: 8),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+              side: BorderSide(color: isCr ? const Color(0xFFBBF7D0) : const Color(0xFFFECACA)),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(11),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: accent,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                isCr ? 'CR (+)' : 'DR (-)',
+                                style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
+                              ),
+                            ),
+                            Text(entry.voucherType, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                          ],
+                        ),
+                      ),
+                      Text(
+                        '${isCr ? "+" : "-"}${_currency.format(amt)}',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: accent),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(entry.particulars, style: const TextStyle(fontSize: 11.5, color: Color(0xFF1E293B))),
+                  const SizedBox(height: 4),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${_dateFormat.format(entry.date)}${entry.referenceNo != null && entry.referenceNo != "-" && entry.referenceNo!.isNotEmpty ? " • Ref: ${entry.referenceNo}" : ""}',
+                          style: const TextStyle(fontSize: 10, color: Color(0xFF64748B)),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      Text(
+                        'Bal: ${_currency.format(entry.runningBalance.abs())} ${entry.balanceIndicator}',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.bold,
+                          color: entry.runningBalance >= 0 ? const Color(0xFF047857) : const Color(0xFFDC2626),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        }),
+    ];
+  }
+
+  List<Widget> _buildCustomerPaymentsView(
+    List<VendorSiteAssignment> activeSites,
+    Map<String, VendorSiteAssignment> siteById,
+  ) {
+    final s = _summary;
+    final totalCash = _customerPayments.isNotEmpty
+        ? SubVendorFinancialEngine.sumPaise(_customerPayments.where((p) => p.isApproved && !p.isLoan), (p) => p.amount)
+        : (s?.totalCashReceived ?? 0.0);
+    final totalLoan = _customerPayments.isNotEmpty
+        ? SubVendorFinancialEngine.sumPaise(_customerPayments.where((p) => p.isApproved && p.isLoan), (p) => p.amount)
+        : (s?.totalLoanCredited ?? 0.0);
+    final totalRecv = s?.effectiveTotalCollection ?? SubVendorFinancialEngine.round2(totalCash + totalLoan);
+
+    // Combine itemized customer payments + any site-level collections lacking itemized records
+    final paidByAssign = <String, double>{};
+    for (final p in _customerPayments.where((e) => e.isApproved)) {
+      paidByAssign[p.assignmentId] = (paidByAssign[p.assignmentId] ?? 0.0) + p.amount;
+    }
+    final siteSummariesOnly = activeSites.where((a) {
+      final rec = paidByAssign[a.id] ?? 0.0;
+      return a.effectiveReceivedAmount - rec > 1.0;
+    }).toList();
+
+    return [
+      Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: const Color(0xFF065F46),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('CUSTOMER PAYMENTS & BANK LOAN RECEIPTS', style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            _whiteRow('Total Realized Collections', _currency.format(totalRecv), isBold: true, fontSize: 13),
+            _whiteRow('Cash Payments Received', _currency.format(totalCash)),
+            _whiteRow('Bank Loan Credited', _currency.format(totalLoan), isGreen: true),
+          ],
+        ),
+      ),
+      const SizedBox(height: 12),
+      Text(
+        'Customer Payment Transactions (${_customerPayments.length + siteSummariesOnly.length})',
+        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+      ),
+      const SizedBox(height: 8),
+      if (_customerPayments.isEmpty && siteSummariesOnly.isEmpty)
+        Container(
+          padding: const EdgeInsets.all(24),
+          alignment: Alignment.center,
+          child: const Text('No customer payments recorded yet for your assigned sites.', style: TextStyle(color: Colors.grey)),
+        )
+      else ...[
+        ..._customerPayments.map((cp) {
+          final site = siteById[cp.assignmentId];
+          final custName = cp.customerName ?? site?.customerName ?? 'Customer';
+          final caNo = cp.consumerNo ?? site?.consumerNo ?? '-';
+          final isLoan = cp.isLoan;
+          return Card(
+            elevation: 1,
+            margin: const EdgeInsets.only(bottom: 8),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            child: Padding(
+              padding: const EdgeInsets.all(11),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: isLoan ? const Color(0xFF047857) : const Color(0xFF0D2B6F),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                isLoan ? 'BANK LOAN' : 'CASH',
+                                style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(custName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13), overflow: TextOverflow.ellipsis),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Text('CA: $caNo • ${cp.paymentMode} • ${_dateFormat.format(cp.paymentDate)}', style: const TextStyle(fontSize: 11, color: Color(0xFF64748B))),
+                        if (cp.referenceNumber != null && cp.referenceNumber!.isNotEmpty)
+                          Text('UTR / Ref: ${cp.referenceNumber}', style: const TextStyle(fontSize: 10, color: Color(0xFF94A3B8))),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(_currency.format(cp.amount), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF047857))),
+                      Text(cp.status, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFF047857))),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        }),
+        ...siteSummariesOnly.map((a) {
+          final residual = a.effectiveReceivedAmount - (paidByAssign[a.id] ?? 0.0);
+          return Card(
+            elevation: 1,
+            margin: const EdgeInsets.only(bottom: 8),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            child: Padding(
+              padding: const EdgeInsets.all(11),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(a.customerName ?? 'Site Customer', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                        Text('CA: ${a.consumerNo ?? "-"} • ${a.paymentType}', style: const TextStyle(fontSize: 11, color: Color(0xFF64748B))),
+                      ],
+                    ),
+                  ),
+                  Text(_currency.format(residual), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF047857))),
+                ],
+              ),
+            ),
+          );
+        }),
+      ],
+    ];
+  }
+
+  // ============================================================================
+  // TAB 4: PAYOUTS & DISBURSEMENTS
   // ============================================================================
 
   Widget _buildPayoutsTab(ColorScheme cs) {

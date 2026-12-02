@@ -264,17 +264,10 @@ class SubVendorService {
     List<SubVendorAccountLedgerEntry> ledgerEntries = [];
 
     if (client != null) {
-      try {
-        final cpRes = await client
-            .from('vendor_customer_payments')
-            .select('*')
-            .eq('vendor_id', vendorId);
-        customerPayments = (cpRes as List<dynamic>)
-            .map((e) => VendorCustomerPayment.fromJson(e as Map<String, dynamic>))
-            .toList();
-      } catch (e) {
-        debugPrint('Notice: fetchVendorSummary customer payments check ($e)');
-      }
+      customerPayments = await fetchCustomerPayments(
+        vendorId,
+        assignments: assignments,
+      );
 
       try {
         final gstRes = await client
@@ -349,10 +342,12 @@ class SubVendorService {
   // 6. CUSTOMER PAYMENT & BANK LOAN DISBURSEMENT TRACKING (READ-ONLY)
   // ============================================================================
 
-  /// Fetch customer payments for assigned sites (Sub-Vendor View Only)
+  /// Fetch customer payments for assigned sites (Sub-Vendor View Only),
+  /// merging non-duplicate CRM `customer_payment_transactions` for assigned customers.
   static Future<List<VendorCustomerPayment>> fetchCustomerPayments(
     String vendorId, {
     String? assignmentId,
+    List<VendorSiteAssignment>? assignments,
   }) async {
     final client = _client;
     if (client == null) return [];
@@ -369,15 +364,98 @@ class SubVendorService {
       final response = await query.order('payment_date', ascending: false);
       final List<dynamic> data = response as List<dynamic>;
 
-      return data.map((json) {
+      final payments = data.map((json) {
         final map = Map<String, dynamic>.from(json as Map);
         if (map['customer'] != null && map['customer'] is Map) {
           final cust = map['customer'] as Map;
           map['customer_name'] = cust['name'] ?? cust['customer_name'];
-          map['consumer_number'] = cust['consumer_no'] ?? cust['consumer_number'];
+          map['consumer_no'] ??= cust['consumer_no'] ?? cust['consumer_number'];
         }
         return VendorCustomerPayment.fromJson(map);
       }).toList();
+
+      // Also merge non-duplicate valid CRM customer_payment_transactions for assigned sites
+      try {
+        final siteList = assignments ?? await fetchAssignments(vendorId: vendorId);
+        final targetSites = (assignmentId != null && assignmentId.isNotEmpty)
+            ? siteList.where((a) => a.id == assignmentId && a.status.toLowerCase() != 'cancelled').toList()
+            : siteList.where((a) => a.status.toLowerCase() != 'cancelled').toList();
+
+        final customerIds = targetSites
+            .map((a) => a.customerId)
+            .where((id) => id.isNotEmpty)
+            .toSet()
+            .toList();
+
+        if (customerIds.isNotEmpty) {
+          final assignByCustomer = <String, VendorSiteAssignment>{
+            for (final a in targetSites) a.customerId: a,
+          };
+          final cptRes = await client
+              .from('customer_payment_transactions')
+              .select('id, customer_id, amount, payment_date, payment_mode, payment_type, reference_number, remarks, status, deleted, verification_status, created_at')
+              .inFilter('customer_id', customerIds)
+              .order('payment_date', ascending: false);
+
+          for (final raw in (cptRes as List<dynamic>)) {
+            final row = Map<String, dynamic>.from(raw as Map);
+            final status = (row['status'] as String? ?? 'Valid').trim();
+            final deleted = row['deleted'] == true;
+            final verStatus = (row['verification_status'] as String? ?? 'Pending').trim();
+            if (status != 'Valid' || deleted || verStatus == 'Rejected' || verStatus == 'Void') {
+              continue;
+            }
+            final amt = (row['amount'] as num?)?.toDouble() ?? 0.0;
+            final custId = row['customer_id']?.toString() ?? '';
+            final a = assignByCustomer[custId];
+            if (amt <= 0 || a == null) continue;
+
+            final pDate = row['payment_date'] != null
+                ? DateTime.tryParse(row['payment_date'].toString()) ?? DateTime.now()
+                : DateTime.now();
+            final ref = (row['reference_number']?.toString() ?? '').trim();
+
+            final isDuplicate = payments.any((existing) {
+              if (existing.assignmentId != a.id) return false;
+              final eRef = (existing.referenceNumber ?? '').trim();
+              if (ref.isNotEmpty && eRef.isNotEmpty && eRef.toUpperCase() == ref.toUpperCase()) {
+                return true;
+              }
+              return (existing.amount - amt).abs() < 0.01 &&
+                  existing.paymentDate.difference(pDate).inDays.abs() <= 1;
+            });
+            if (isDuplicate) continue;
+
+            final rawPType = (row['payment_type']?.toString() ?? 'Payment').toLowerCase();
+            final isLoan = rawPType.contains('loan') || rawPType.contains('bank');
+            payments.add(
+              VendorCustomerPayment(
+                id: 'cpt_${row['id']}',
+                assignmentId: a.id,
+                vendorId: vendorId,
+                customerId: custId,
+                paymentType: isLoan ? 'BANK_LOAN' : 'CASH',
+                paymentStage: isLoan ? 'LOAN_CREDIT' : 'PARTIAL',
+                amount: amt,
+                paymentDate: pDate,
+                paymentMode: row['payment_mode']?.toString() ?? 'Bank Transfer',
+                referenceNumber: ref.isNotEmpty ? ref : null,
+                bankName: isLoan ? a.loanBankName : null,
+                loanApplicationId: isLoan ? a.loanApplicationId : null,
+                remarks: row['remarks']?.toString(),
+                status: 'Approved',
+                customerName: a.customerName,
+                consumerNo: a.consumerNo,
+              ),
+            );
+          }
+          payments.sort((x, y) => y.paymentDate.compareTo(x.paymentDate));
+        }
+      } catch (cptErr) {
+        debugPrint('Notice: CRM customer_payment_transactions merge skipped ($cptErr)');
+      }
+
+      return payments;
     } catch (e, stack) {
       debugPrint('Error in SubVendorService.fetchCustomerPayments: $e\n$stack');
       return [];
