@@ -1,0 +1,16 @@
+{
+  "platform": "android",
+  "package_name": "com.siyainfotech.mobile_app",
+  "latest_version_name": "1.0.48",
+  "latest_version_code": 49,
+  "minimum_supported_version_code": 49,
+  "update_enabled": true,
+  "update_type": "mandatory",
+  "update_title": "Mandatory SIYA ONE Update (v1.0.48)",
+  "update_message": "Please update SIYA ONE to v1.0.48 for Sub-Vendor GST Input vs Output, Per-kW Charges Statement, Dashboard Pending Balance, Quotation App-Wide Sync, and Force Update support.",
+  "release_notes": "• Mandatory Force Update enabled with verified SHA-256 & direct in-app APK install\n• Sub-Vendor Dashboard Pending Balance Banner + GST Input vs Output + Per-kW Charges Statement\n• Edit Site Quotation with bidirectional app-wide sync",
+  "apk_download_url": "https://github.com/siyainfotechsolar/siya-data/releases/download/v1.0.48/siya-solar-v1.0.48.apk",
+  "apk_sha256_checksum": "3341884f0e9a660599e48b554a95156942382907b0c151811598a50eede2a447",
+  "apk_file_size": 84709663,
+  "updated_at": "2026-12-03T19:35:00Z"
+}

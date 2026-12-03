@@ -466,5 +466,50 @@ void main() {
 
       expect(optSvc.state.shouldShowOptionalDialog, isFalse);
     });
+
+    test('7. SupabaseAppUpdateRepository falls back to version.json manifest when DB table missing', () async {
+      final cfgJson = {
+        'platform': 'android',
+        'package_name': 'com.siyainfotech.mobile_app',
+        'latest_version_name': '1.0.48',
+        'latest_version_code': 49,
+        'minimum_supported_version_code': 49,
+        'update_enabled': true,
+        'update_type': 'mandatory',
+        'update_title': 'Mandatory Update v1.0.48',
+        'update_message': 'Please update to latest SIYA ONE release.',
+        'release_notes': 'Force Update + Sub-Vendor Dashboard & Quotation Sync',
+        'apk_download_url': 'https://github.com/siyainfotechsolar/siya-data/releases/download/v1.0.48/siya-solar-v1.0.48.apk',
+        'apk_sha256_checksum': 'a' * 64,
+        'apk_file_size': 123456,
+      };
+
+      final prevOverrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+      try {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        server.listen((req) async {
+          req.response.statusCode = 200;
+          req.response.headers.contentType = ContentType.json;
+          req.response.write(jsonEncode(cfgJson));
+          await req.response.close();
+        });
+
+        final repo = SupabaseAppUpdateRepository(
+          manifestFallbackUrl: 'http://127.0.0.1:${server.port}/version.json',
+          supabaseFetcher: () async => throw Exception('PGRST205: table app_update_config not found'),
+        );
+
+        final cfg = await repo.fetchAndroidUpdateConfig();
+        expect(cfg, isNotNull);
+        expect(cfg!.latestVersionName, '1.0.48');
+        expect(cfg.latestVersionCode, 49);
+        expect(cfg.evaluateVersion(47), AppUpdateDecision.mandatoryUpdate);
+        expect(cfg.evaluateVersion(49), AppUpdateDecision.upToDate);
+      } finally {
+        HttpOverrides.global = prevOverrides;
+      }
+    });
   });
 }

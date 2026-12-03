@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -160,19 +161,73 @@ abstract class AppUpdateRemoteRepository {
 }
 
 class SupabaseAppUpdateRepository implements AppUpdateRemoteRepository {
-  const SupabaseAppUpdateRepository();
+  static const String defaultManifestFallbackUrl =
+      'https://siyainfotechsolar.github.io/siya-data/version.json';
+
+  final String manifestFallbackUrl;
+  final Future<Map<String, dynamic>?> Function()? supabaseFetcher;
+
+  const SupabaseAppUpdateRepository({
+    this.manifestFallbackUrl = defaultManifestFallbackUrl,
+    this.supabaseFetcher,
+  });
 
   @override
   Future<AppUpdateConfig?> fetchAndroidUpdateConfig() async {
-    final client = SupabaseService.client;
-    final res = await client
-        .from('app_update_config')
-        .select()
-        .eq('platform', 'android')
-        .maybeSingle()
-        .timeout(const Duration(seconds: 12));
-    if (res == null) return null;
-    return AppUpdateConfig.fromJson(Map<String, dynamic>.from(res));
+    Object? primaryError;
+    try {
+      final Map<String, dynamic>? res;
+      if (supabaseFetcher != null) {
+        res = await supabaseFetcher!();
+      } else {
+        final client = SupabaseService.client;
+        final raw = await client
+            .from('app_update_config')
+            .select()
+            .eq('platform', 'android')
+            .maybeSingle()
+            .timeout(const Duration(seconds: 12));
+        res = raw == null ? null : Map<String, dynamic>.from(raw);
+      }
+      if (res != null) {
+        return AppUpdateConfig.fromJson(res);
+      }
+    } catch (e) {
+      primaryError = e;
+    }
+
+    // Fallback to GitHub Pages manifest (`docs/version.json`) when Supabase
+    // `app_update_config` is not yet seeded or migration 056 is pending.
+    try {
+      final fallback = await fetchManifestFallback(manifestFallbackUrl);
+      if (fallback != null) return fallback;
+    } catch (e) {
+      if (primaryError != null) rethrow;
+      rethrow;
+    }
+
+    if (primaryError != null) throw primaryError;
+    return null;
+  }
+
+  static Future<AppUpdateConfig?> fetchManifestFallback(String url) async {
+    final uri = Uri.parse(url);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+    try {
+      final req = await client.getUrl(uri);
+      req.headers.set(HttpHeaders.cacheControlHeader, 'no-cache');
+      final res = await req.close().timeout(const Duration(seconds: 12));
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        return null;
+      }
+      final body = await res.transform(utf8.decoder).join();
+      final decoded = jsonDecode(body);
+      if (decoded is! Map) return null;
+      final cfg = AppUpdateConfig.fromJson(Map<String, dynamic>.from(decoded));
+      return cfg.updateEnabled ? cfg : null;
+    } finally {
+      client.close(force: true);
+    }
   }
 }
 
