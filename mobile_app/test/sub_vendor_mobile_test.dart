@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:siya_shared/siya_shared.dart';
+import 'package:mobile_app/screens/admin_sub_vendor_entry_screen.dart';
 import 'package:mobile_app/screens/sub_vendor_dashboard_screen.dart';
 import 'package:mobile_app/services/supabase_service.dart';
 
@@ -1531,6 +1532,76 @@ void main() {
       await tester.tap(perKwTitle);
       await tester.pumpAndSettle();
       expect(find.text('Vijay Deshmukh (5544332211)'), findsOneWidget);
+    });
+
+    testWidgets('21. AdminSubVendorEntryScreen supports Material Outward & Direct Site Issue entry on Android', (tester) async {
+      tester.view.physicalSize = const Size(390, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      final v = SubVendor(
+        id: 'vnd-admin-21',
+        vendorCode: 'SIYA-VND-21',
+        name: 'Omkar Solar',
+        mobile: '9876543210',
+        email: 'omkar21@vendor.siyasolar.com',
+        status: 'Active',
+      );
+      final s = VendorSiteAssignment(
+        id: 'asg-admin-21',
+        vendorId: v.id,
+        customerId: 'cust-admin-21',
+        customerName: 'Anil Kulkarni',
+        consumerNo: '6677889900',
+        siteCapacityKw: 4.0,
+        ratePerKw: 1000.0,
+        vendorCharges: 4000.0,
+        paymentType: 'Cash Customer',
+        quotationTotalAmount: 220000.0,
+        assignedDate: DateTime(2026, 11, 22),
+      );
+      const m = MaterialMasterItem(
+        id: 'mat-m-21',
+        itemName: 'Waaree 550W Panel',
+        unit: 'NOS',
+        category: 'SOLAR_PANEL',
+        defaultRate: 12000.0,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AdminSubVendorEntryScreen(
+            preloadedVendors: [v],
+            preloadedAssignments: [s],
+            preloadedMasterItems: const [m],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Admin — Sub-Vendor Material Entry'), findsOneWidget);
+      expect(find.textContaining('Omkar Solar (SIYA-VND-21)'), findsWidgets);
+      final outwardSaveBtn = find.text('Save Material Outward');
+      await tester.scrollUntilVisible(
+        outwardSaveBtn,
+        200,
+        scrollable: find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down).first,
+      );
+      await tester.pumpAndSettle();
+      expect(outwardSaveBtn, findsOneWidget);
+
+      // Switch to Site Issue/Return tab and verify fields
+      await tester.tap(find.text('Site Issue/Return'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Anil Kulkarni (6677889900)'), findsOneWidget);
+      final directSaveBtn = find.text('Save Site Material Entry');
+      await tester.scrollUntilVisible(
+        directSaveBtn,
+        200,
+        scrollable: find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down).first,
+      );
+      await tester.pumpAndSettle();
+      expect(directSaveBtn, findsOneWidget);
     });
   });
 }

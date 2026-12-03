@@ -721,4 +721,216 @@ class SubVendorService {
     if (storagePath.startsWith('http')) return storagePath;
     return await client.storage.from('sub-vendor-documents').createSignedUrl(storagePath, 3600);
   }
+
+  // ============================================================================
+  // 8. ADMIN MOBILE ENTRY HELPERS (SUB-VENDORS, MATERIAL OUTWARD & SITE ISSUES)
+  // ============================================================================
+
+  /// Fetch all Sub-Vendors for Admin selection on Android.
+  static Future<List<SubVendor>> fetchAllVendors() async {
+    final client = _client;
+    if (client == null) return [];
+    try {
+      final res = await client
+          .from('sub_vendors')
+          .select('*')
+          .order('name', ascending: true);
+      return (res as List<dynamic>)
+          .map((e) => SubVendor.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+    } catch (e) {
+      debugPrint('Error in SubVendorService.fetchAllVendors: $e');
+      rethrow;
+    }
+  }
+
+  /// Fetch active Material Master items from `solar_cost_material_master`.
+  static Future<List<MaterialMasterItem>> fetchMaterialMasterCatalog() async {
+    final client = _client;
+    if (client == null) return [];
+    try {
+      final res = await client
+          .from('solar_cost_material_master')
+          .select('*')
+          .eq('is_active', true)
+          .order('display_order', ascending: true);
+      return (res as List<dynamic>)
+          .map((e) => MaterialMasterItem.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+    } catch (e) {
+      debugPrint('Notice: fetchMaterialMasterCatalog ($e)');
+      return [];
+    }
+  }
+
+  /// Record a multi-item Sub-Vendor Material Outward dispatch from Admin Mobile App
+  /// using the exact atomic Postgres RPC `record_sub_vendor_material_outward`.
+  static Future<SubVendorMaterialOutward> recordAdminMaterialOutward({
+    required String vendorId,
+    required String vendorName,
+    required DateTime outwardDate,
+    String? remarks,
+    required List<SubVendorMaterialOutwardItem> items,
+    String? assignmentId,
+    String? customerId,
+    String? customerName,
+    String? consumerNo,
+    String taxSupplyType = 'INTRA_STATE',
+    String gstMode = 'EXCLUSIVE',
+    bool gstInvoiceIssued = false,
+  }) async {
+    final client = _client;
+    if (client == null) {
+      throw StateError('Supabase is not initialized.');
+    }
+    if (items.isEmpty) {
+      throw ArgumentError('Material Outward entry must contain at least one item.');
+    }
+
+    final normSupply = taxSupplyType.trim().toUpperCase() == 'INTER_STATE' ? 'INTER_STATE' : 'INTRA_STATE';
+    final normMode = gstMode.trim().toUpperCase() == 'INCLUSIVE' ? 'INCLUSIVE' : 'EXCLUSIVE';
+
+    final normalizedItems = items.map((item) {
+      final calc = SubVendorFinancialEngine.calculateOutwardRow(
+        quantity: item.quantity,
+        ratePerUnit: item.unitRate,
+        gstPercentage: item.gstPercentage,
+        gstMode: item.gstMode.isNotEmpty ? item.gstMode : normMode,
+        taxSupplyType: normSupply,
+        taxCategory: item.taxPercentageOrCategory,
+      );
+      return SubVendorMaterialOutwardItem(
+        id: item.id,
+        outwardId: item.outwardId,
+        materialId: item.materialId,
+        materialName: item.materialName.trim(),
+        unit: item.unit.trim().isEmpty ? 'NOS' : item.unit.trim(),
+        quantity: calc.quantity,
+        unitRate: calc.ratePerUnit,
+        gstMode: calc.gstMode,
+        taxSupplyType: calc.taxSupplyType,
+        taxCategory: calc.taxCategory,
+        baseAmount: calc.baseAmount,
+        gstPercentage: calc.gstPercentage,
+        gstAmount: calc.gstAmount,
+        cgstPercentage: calc.cgstPercentage,
+        cgstAmount: calc.cgstAmount,
+        sgstPercentage: calc.sgstPercentage,
+        sgstAmount: calc.sgstAmount,
+        igstPercentage: calc.igstPercentage,
+        igstAmount: calc.igstAmount,
+        totalPrice: calc.finalAmount,
+      );
+    }).toList();
+
+    final totals = SubVendorFinancialEngine.calculateOutwardTotals(normalizedItems);
+    final userId = SupabaseService.currentUser?.id;
+
+    final itemsPayload = normalizedItems.map((i) => {
+          'material_id': i.materialId,
+          'material_name': i.materialName,
+          'unit': i.unit,
+          'quantity': i.quantity,
+          'unit_rate': i.unitRate,
+          'gst_mode': i.gstMode,
+          'tax_supply_type': i.taxSupplyType,
+          'tax_category': i.taxCategory,
+          'base_amount': i.baseAmount,
+          'gst_percentage': i.gstPercentage,
+          'gst_amount': i.gstAmount,
+          'cgst_percentage': i.cgstPercentage,
+          'cgst_amount': i.cgstAmount,
+          'sgst_percentage': i.sgstPercentage,
+          'sgst_amount': i.sgstAmount,
+          'igst_percentage': i.igstPercentage,
+          'igst_amount': i.igstAmount,
+          'total_price': i.totalPrice,
+        }).toList();
+
+    final rpcParams = <String, dynamic>{
+      'p_vendor_id': vendorId,
+      'p_outward_date': outwardDate.toIso8601String().split('T').first,
+      'p_remarks': remarks?.trim().isEmpty == true ? null : remarks?.trim(),
+      'p_items': itemsPayload,
+      'p_created_by': userId,
+      'p_tax_supply_type': normSupply,
+      'p_gst_mode': normMode,
+      'p_gst_invoice_issued': gstInvoiceIssued,
+    };
+    if (assignmentId != null && assignmentId.isNotEmpty) {
+      rpcParams['p_assignment_id'] = assignmentId;
+    }
+
+    dynamic rpcRes;
+    try {
+      rpcRes = await client.rpc('record_sub_vendor_material_outward', params: rpcParams);
+    } catch (e) {
+      final msg = e.toString();
+      if (msg.contains('PGRST202') || msg.contains('Could not find the function') || msg.contains('does not exist')) {
+        rpcParams.remove('p_tax_supply_type');
+        rpcParams.remove('p_gst_mode');
+        rpcParams.remove('p_gst_invoice_issued');
+        try {
+          rpcRes = await client.rpc('record_sub_vendor_material_outward', params: rpcParams);
+        } catch (_) {
+          rpcParams.remove('p_assignment_id');
+          rpcRes = await client.rpc('record_sub_vendor_material_outward', params: rpcParams);
+        }
+      } else {
+        rethrow;
+      }
+    }
+
+    final outwardId = rpcRes?['id']?.toString() ?? 'out_${DateTime.now().millisecondsSinceEpoch}';
+    final outwardNumber = rpcRes?['outward_number']?.toString() ?? 'OUT-${DateTime.now().millisecondsSinceEpoch}';
+    return SubVendorMaterialOutward(
+      id: outwardId,
+      outwardNumber: outwardNumber,
+      vendorId: vendorId,
+      vendorName: vendorName,
+      outwardDate: SubVendorFinancialEngine.normalizeDate(outwardDate),
+      taxSupplyType: normSupply,
+      gstMode: normMode,
+      totalItems: normalizedItems.length,
+      totalQuantity: totals.totalQuantity,
+      subtotal: totals.subtotal,
+      totalCgst: totals.totalCgst,
+      totalSgst: totals.totalSgst,
+      totalIgst: totals.totalIgst,
+      totalGst: totals.totalGst,
+      totalValue: totals.grandTotal,
+      gstInvoiceIssued: gstInvoiceIssued,
+      remarks: remarks,
+      status: 'Active',
+      items: normalizedItems.map((i) => i.copyWith(outwardId: outwardId)).toList(),
+      createdAt: DateTime.now(),
+      assignmentId: assignmentId,
+      customerId: rpcRes?['customer_id']?.toString() ?? customerId,
+      customerName: rpcRes?['customer_name']?.toString() ?? customerName,
+      consumerNo: rpcRes?['consumer_no']?.toString() ?? consumerNo,
+    );
+  }
+
+  /// Record a direct site material issue or return into `vendor_material_transactions`.
+  static Future<VendorMaterialTransaction> recordAdminSiteMaterialTransaction(
+    VendorMaterialTransaction tx,
+  ) async {
+    final client = _client;
+    if (client == null) {
+      throw StateError('Supabase is not initialized.');
+    }
+    final payload = tx.toJson()..remove('id');
+    payload['created_by'] = SupabaseService.currentUser?.id;
+    final res = await client
+        .from('vendor_material_transactions')
+        .insert(payload)
+        .select()
+        .single();
+    return VendorMaterialTransaction.fromJson(Map<String, dynamic>.from(res));
+  }
+}
+
+extension _OutwardItemCat on SubVendorMaterialOutwardItem {
+  String get taxPercentageOrCategory =>
+      gstPercentage <= 0 && taxCategory.toUpperCase() == 'TAXABLE' ? taxCategory : taxCategory;
 }

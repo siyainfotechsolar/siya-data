@@ -23,6 +23,7 @@ import '../widgets/sync_status_indicator.dart';
 import '../services/connectivity_service.dart';
 import '../services/app_intelligence_service.dart';
 import 'action_center_screen.dart';
+import 'admin_sub_vendor_entry_screen.dart';
 import 'sub_vendor_dashboard_screen.dart';
 import 'tasks_list_screen.dart';
 import 'payment_reports_screen.dart';
@@ -887,6 +888,21 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
                       iconColor: const Color(0xFF7C3AED),
                       title: 'Payment Reports & Analytics',
                       onTap: () => SafeNav.push(context, MaterialPageRoute(builder: (_) => const PaymentReportsScreen()), cooldownKey: 'mod_pay_reports'),
+                    ),
+                  ],
+                  if ((_userProfile?['role'] as String? ?? '').toLowerCase() == 'admin' ||
+                      (_userProfile?['role'] as String? ?? '').toLowerCase() == 'super_admin' ||
+                      (_userProfile?['role'] as String? ?? '').toLowerCase() == 'owner') ...[
+                    Divider(height: 1, indent: 58, endIndent: 16, color: cs.outlineVariant.withValues(alpha: 0.5)),
+                    _buildModuleTile(
+                      icon: Icons.local_shipping_outlined,
+                      iconColor: const Color(0xFF0D2B6F),
+                      title: 'Sub-Vendor Material Entry',
+                      onTap: () => SafeNav.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const AdminSubVendorEntryScreen()),
+                        cooldownKey: 'mod_admin_sub_vendor',
+                      ),
                     ),
                   ],
                 ],
