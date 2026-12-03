@@ -397,7 +397,7 @@
     <h1 class="app-title">Siya Solar Staff</h1>
     <p class="app-subtitle">Official Android Application for Staff & Field Operations</p>
     <div class="badges">
-      <span class="badge badge-version" id="versionBadge">Version 1.0.41</span>
+      <span class="badge badge-version" id="versionBadge">Version 1.0.42</span>
       <span class="badge badge-status">● Production Release</span>
     </div>
   </div>
@@ -405,15 +405,15 @@
   <!-- Download & Details Card -->
   <div class="release-card">
     <!-- Primary APK Download -->
-    <a href="https://github.com/siyainfotechsolar/siya-data/releases/download/v1.0.41/siya-solar-v1.0.41.apk"
-      download="siya-solar-v1.0.41.apk" class="btn-download-primary" id="primaryDownloadBtn">
+    <a href="https://github.com/siyainfotechsolar/siya-data/releases/download/v1.0.42/siya-solar-v1.0.42.apk"
+      download="siya-solar-v1.0.42.apk" class="btn-download-primary" id="primaryDownloadBtn">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
         stroke-linecap="round" stroke-linejoin="round">
         <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
         <polyline points="7 10 12 15 17 10" />
         <line x1="12" y1="15" x2="12" y2="3" />
       </svg>
-      <span id="btnText">DOWNLOAD APK (v1.0.41)</span>
+      <span id="btnText">DOWNLOAD APK (v1.0.42)</span>
     </a>
 
     <!-- Secondary GitHub Release Link -->
@@ -443,7 +443,7 @@
         </div>
       </div>
       <div class="qr-box" id="qrCodeContainer" aria-label="QR Code for APK Download"></div>
-      <p class="qr-caption" id="qrCaption">Scan with your Android phone camera to download <strong>v1.0.41 APK</strong> directly.</p>
+      <p class="qr-caption" id="qrCaption">Scan with your Android phone camera to download <strong>v1.0.42 APK</strong> directly.</p>
       <div class="qr-actions">
         <button type="button" class="qr-action-btn" id="copyQrUrlBtn" onclick="copyCurrentQrLink()">📋 Copy
           Link</button>
@@ -455,7 +455,7 @@
     <div class="meta-grid">
       <div class="meta-box">
         <div class="meta-label">Version</div>
-        <div class="meta-value" id="metaVersion">1.0.41 (Build 42)</div>
+        <div class="meta-value" id="metaVersion">1.0.42 (Build 43)</div>
       </div>
       <div class="meta-box">
         <div class="meta-label">Release Date</div>
@@ -474,17 +474,13 @@
     <!-- What's New -->
     <div class="changelog-section">
       <div class="changelog-title">
-        <span>✨</span> Highlights in v1.0.41
+        <span>✨</span> Highlights in v1.0.42
       </div>
       <ul class="changelog-list" id="changelogList">
-        <li><strong>💰 Sub-Vendor Payouts &amp; Advances History</strong> — Now displays Advances Given, Payouts, and
-          Direct Material Payments directly under Payout Disbursements History.</li>
-        <li><strong>📦 Tap-to-Open Material Details</strong> — Tap any material or Outward Dispatch card on the
-          Materials tab to open full line-item, GST, and site breakdown details.</li>
-        <li><strong>🏦 Accurate Bank Loan vs Cash Sites</strong> — Fixed Sub-Vendor Sites sync so Bank Loan and
-          Part-Loan customer sites display accurately instead of defaulting to Cash.</li>
-        <li><strong>📜 MSEDCL ₹100 Stamp Paper Self Undertaking &amp; Master PDF</strong> — Official U-Form, Form X, and
-          consumer Aadhar embedding in Work Completion Reports.</li>
+        <li><strong>🏢 Complete Transparent Sub-Vendor Portal</strong> — 8-tab Android &amp; Web Portal with separated Material Receivable vs Advance/Deposit balances, Net Outstanding, and EN/मराठी language toggle.</li>
+        <li><strong>🧾 Full GST Breakdown &amp; Configurable Slabs</strong> — Supports Intra-State (CGST + SGST), Inter-State (IGST), Inclusive/Exclusive GST, Exempt &amp; Nil-Rated entries with transaction snapshots.</li>
+        <li><strong>📄 Monthly Statements (PDF &amp; Excel)</strong> — Generate, share, and download itemized monthly account statements plus Notification Center, Disputes/Queries, and Audit History visibility.</li>
+        <li><strong>🔒 Synchronized Read-Only My Sites</strong> — Direct Supabase Realtime sync matching Admin Web Panel totals to exact paise, with read-only assigned site list.</li>
       </ul>
     </div>
 
@@ -506,13 +502,13 @@
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
   <script>
     const REPO = 'siyainfotechsolar/siya-data';
-    const DIRECT_APK = 'https://github.com/siyainfotechsolar/siya-data/releases/download/v1.0.41/siya-solar-v1.0.41.apk';
+    const DIRECT_APK = 'https://github.com/siyainfotechsolar/siya-data/releases/download/v1.0.42/siya-solar-v1.0.42.apk';
     const PAGE_URL = 'https://siyainfotechsolar.github.io/siya-data/';
 
     const primaryBtn = document.getElementById('primaryDownloadBtn');
     if (primaryBtn) {
       primaryBtn.href = DIRECT_APK;
-      primaryBtn.setAttribute('download', 'siya-solar-v1.0.41.apk');
+      primaryBtn.setAttribute('download', 'siya-solar-v1.0.42.apk');
     }
 
     let qrMode = 'apk';
@@ -530,7 +526,7 @@
       if (caption) {
         caption.innerHTML = qrMode === 'page'
           ? 'Scan to open the <strong>Siya Solar App Download Page</strong> on your phone.'
-          : 'Scan with your Android phone camera to download <strong>v1.0.41 APK</strong> directly.';
+          : 'Scan with your Android phone camera to download <strong>v1.0.42 APK</strong> directly.';
       }
 
       if (typeof qrcode === 'function') {
@@ -597,7 +593,7 @@
           URL.revokeObjectURL(url);
           const a = document.createElement('a');
           a.href = canvas.toDataURL('image/png');
-          a.download = 'siya-solar-v1.0.41-qr.png';
+          a.download = 'siya-solar-v1.0.42-qr.png';
           a.click();
         };
         img.src = url;
