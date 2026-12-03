@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/app_update_service.dart';
 import '../widgets/optional_update_dialog.dart';
+import '../utils/tap_guard.dart';
 import 'app_information_screen.dart';
 import 'sync_center_screen.dart';
 
@@ -48,9 +49,10 @@ class MobileSettingsScreen extends StatelessWidget {
                   ),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () {
-                    Navigator.push(
+                    SafeNav.push(
                       context,
                       MaterialPageRoute(builder: (_) => const AppInformationScreen()),
+                      cooldownKey: 'settings_app_info',
                     );
                   },
                 ),
@@ -74,9 +76,10 @@ class MobileSettingsScreen extends StatelessWidget {
                   ),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () {
-                    Navigator.push(
+                    SafeNav.push(
                       context,
                       MaterialPageRoute(builder: (_) => const SyncCenterScreen()),
+                      cooldownKey: 'settings_sync',
                     );
                   },
                 ),
@@ -132,9 +135,10 @@ class MobileSettingsScreen extends StatelessWidget {
                   ),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () {
-                    Navigator.push(
+                    SafeNav.push(
                       context,
                       MaterialPageRoute(builder: (_) => const AppInformationScreen()),
+                      cooldownKey: 'settings_app_info',
                     );
                   },
                 ),
@@ -169,9 +173,10 @@ class MobileSettingsScreen extends StatelessWidget {
                   ),
                   trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14),
                   onTap: () {
-                    Navigator.push(
+                    SafeNav.push(
                       context,
                       MaterialPageRoute(builder: (_) => const AppInformationScreen()),
+                      cooldownKey: 'settings_app_info',
                     );
                   },
                 ),

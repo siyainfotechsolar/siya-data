@@ -10,6 +10,8 @@ import '../models/shared_document.dart';
 import '../services/office_task_service.dart';
 import '../services/supabase_service.dart';
 import '../widgets/customer_search_dialog.dart';
+import '../utils/back_navigation_helper.dart';
+import '../utils/tap_guard.dart';
 import 'task_details_screen.dart';
 import 'home_screen.dart';
 
@@ -148,29 +150,33 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
   }
 
   Future<void> _pickCustomer() async {
-    final result = await showDialog<ConsumerRecord>(
-      context: context,
-      builder: (_) => const CustomerSearchDialog(),
-    );
+    await TapGuard.runGuarded('create_task_pick_cust', () async {
+      final result = await showDialog<ConsumerRecord>(
+        context: context,
+        builder: (_) => const CustomerSearchDialog(),
+      );
 
-    if (result != null && mounted) {
-      setState(() {
-        _selectedCustomer = result;
-        _updateDefaultTitle();
-      });
-    }
+      if (result != null && mounted) {
+        setState(() {
+          _selectedCustomer = result;
+          _updateDefaultTitle();
+        });
+      }
+    });
   }
 
   Future<void> _pickDueDate() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _dueDate,
-      firstDate: DateTime.now().subtract(const Duration(days: 1)),
-      lastDate: DateTime.now().add(const Duration(days: 365)),
-    );
-    if (picked != null) {
-      setState(() => _dueDate = picked);
-    }
+    await TapGuard.runGuarded('create_task_pick_date', () async {
+      final picked = await showDatePicker(
+        context: context,
+        initialDate: _dueDate,
+        firstDate: DateTime.now().subtract(const Duration(days: 1)),
+        lastDate: DateTime.now().add(const Duration(days: 365)),
+      );
+      if (picked != null && mounted) {
+        setState(() => _dueDate = picked);
+      }
+    });
   }
 
   Future<void> _pickImage(ImageSource source) async {
@@ -316,11 +322,24 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
     }
   }
 
-  void _safePop() {
+  Future<void> _safePop() async {
+    if (_isSaving) {
+      final leave = await BackNavigationHelper.showProcessingDialog(context);
+      if (!leave || !mounted) return;
+    } else if (_selectedCustomer != null || _descController.text.trim().isNotEmpty) {
+      final discard = await BackNavigationHelper.showDiscardDialog(
+        context,
+        title: 'Discard Task?',
+        message: 'Unsaved task details will be lost.',
+      );
+      if (!discard || !mounted) return;
+    }
+    if (!mounted) return;
     if (Navigator.of(context).canPop()) {
       Navigator.of(context).pop();
     } else {
-      Navigator.of(context).pushReplacement(
+      SafeNav.pushReplacement(
+        context,
         MaterialPageRoute(builder: (_) => const MobileHomeScreen()),
       );
     }
@@ -328,7 +347,13 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        _safePop();
+      },
+      child: Scaffold(
       appBar: AppBar(
         title: const Text(
           'Create Task',
@@ -419,6 +444,7 @@ class _CreateTaskScreenState extends State<CreateTaskScreen> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

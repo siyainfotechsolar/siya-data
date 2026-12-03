@@ -4,6 +4,7 @@ import '../models/customer_task.dart';
 import '../services/task_service.dart';
 import '../services/offline_task_sync_service.dart';
 import '../services/record_service.dart';
+import '../utils/tap_guard.dart';
 import 'task_detail_screen.dart';
 
 class TasksListScreen extends StatefulWidget {
@@ -239,22 +240,24 @@ class _TasksListScreenState extends State<TasksListScreen> {
                                     ),
                                     child: InkWell(
                                       borderRadius: BorderRadius.circular(12),
-                                      onTap: () async {
-                                        final customer =
-                                            await MobileRecordService.getRecordById(
-                                                t.customerId);
-                                        if (!context.mounted) return;
-                                        if (customer != null) {
-                                          Navigator.push(
-                                            context,
-                                            MaterialPageRoute(
-                                              builder: (_) => TaskDetailScreen(
-                                                task: t,
-                                                customer: customer,
+                                      onTap: () => TapGuard.runGuarded('doc_task_${t.id}', () async {
+                                          final customer =
+                                              await MobileRecordService.getRecordById(
+                                                  t.customerId);
+                                          if (!context.mounted) return;
+                                          if (customer != null) {
+                                            await SafeNav.push(
+                                              context,
+                                              MaterialPageRoute(
+                                                builder: (_) => TaskDetailScreen(
+                                                  task: t,
+                                                  customer: customer,
+                                                ),
                                               ),
-                                            ),
-                                          ).then((_) => _loadTasks());
-                                        } else {
+                                              cooldownKey: 'doc_task_nav_${t.id}',
+                                            );
+                                            if (mounted) _loadTasks();
+                                          } else {
                                           showDialog<void>(
                                             context: context,
                                             builder: (dlgCtx) => AlertDialog(
@@ -284,7 +287,7 @@ class _TasksListScreenState extends State<TasksListScreen> {
                                             ),
                                           );
                                         }
-                                      },
+                                      }),
                               child: Padding(
                                 padding: const EdgeInsets.all(12.0),
                                 child: Column(

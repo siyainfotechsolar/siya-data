@@ -4,6 +4,7 @@ import '../services/app_database.dart';
 import '../services/connectivity_service.dart';
 import '../services/sync_engine.dart';
 import '../widgets/conflict_resolution_dialog.dart';
+import '../utils/tap_guard.dart';
 
 class SyncCenterScreen extends StatefulWidget {
   const SyncCenterScreen({super.key});
@@ -14,6 +15,8 @@ class SyncCenterScreen extends StatefulWidget {
 
 class _SyncCenterScreenState extends State<SyncCenterScreen> {
   bool _isLoading = true;
+  bool _isSyncing = false;
+  String? _errorMessage;
   String? _lastSyncTime;
   int _pendingChanges = 0;
   int _pendingPayments = 0;
@@ -30,29 +33,42 @@ class _SyncCenterScreenState extends State<SyncCenterScreen> {
   }
 
   Future<void> _loadSyncData() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
 
-    final lastSync = await AppDatabase.getMetadata('last_successful_sync');
-    final pendingChanges = await AppDatabase.getPendingOperationsCount();
-    final pendingPayments = await AppDatabase.getPendingPaymentsCount();
-    final pendingTasks = await AppDatabase.getPendingTasksCount();
-    final failedOps = await AppDatabase.getFailedOperationsCount();
-    final conflictsCount = await AppDatabase.getActiveConflictsCount();
-    final ops = await AppDatabase.getPendingOperations(limit: 50);
-    final conflicts = await AppDatabase.getActiveConflicts();
+    try {
+      final lastSync = await AppDatabase.getMetadata('last_successful_sync');
+      final pendingChanges = await AppDatabase.getPendingOperationsCount();
+      final pendingPayments = await AppDatabase.getPendingPaymentsCount();
+      final pendingTasks = await AppDatabase.getPendingTasksCount();
+      final failedOps = await AppDatabase.getFailedOperationsCount();
+      final conflictsCount = await AppDatabase.getActiveConflictsCount();
+      final ops = await AppDatabase.getPendingOperations(limit: 50);
+      final conflicts = await AppDatabase.getActiveConflicts();
 
-    if (mounted) {
-      setState(() {
-        _lastSyncTime = lastSync;
-        _pendingChanges = pendingChanges;
-        _pendingPayments = pendingPayments;
-        _pendingTasks = pendingTasks;
-        _failedOps = failedOps;
-        _conflictsCount = conflictsCount;
-        _operations = ops;
-        _conflicts = conflicts;
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _lastSyncTime = lastSync;
+          _pendingChanges = pendingChanges;
+          _pendingPayments = pendingPayments;
+          _pendingTasks = pendingTasks;
+          _failedOps = failedOps;
+          _conflictsCount = conflictsCount;
+          _operations = ops;
+          _conflicts = conflicts;
+          _isLoading = false;
+          _errorMessage = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = e.toString().replaceAll('Exception: ', '');
+        });
+      }
     }
   }
 
@@ -64,36 +80,60 @@ class _SyncCenterScreenState extends State<SyncCenterScreen> {
   }
 
   Future<void> _triggerSyncNow() async {
-    final res = await SyncEngine.syncNow();
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            res.success
-                ? 'Sync completed! Pushed: ${res.pushedCount}, Pulled: ${res.pulledCount}'
-                : 'Sync failed: ${res.errorMessage}',
+    if (_isSyncing || SyncEngine.isSyncing) return;
+    setState(() => _isSyncing = true);
+    try {
+      final res = await SyncEngine.syncNow();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              res.success
+                  ? 'Sync completed! Pushed: ${res.pushedCount}, Pulled: ${res.pulledCount}'
+                  : 'Sync failed: ${res.errorMessage}',
+            ),
+            backgroundColor: res.success ? const Color(0xFF059669) : Colors.red,
           ),
-          backgroundColor: res.success ? const Color(0xFF059669) : Colors.red,
-        ),
-      );
-      _loadSyncData();
+        );
+        await _loadSyncData();
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Sync error: $e'), backgroundColor: Colors.red),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSyncing = false);
     }
   }
 
   Future<void> _triggerRetryFailed() async {
-    final res = await SyncEngine.retryFailed();
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            res.success
-                ? 'Retry completed successfully!'
-                : 'Retry failed: ${res.errorMessage}',
+    if (_isSyncing || SyncEngine.isSyncing) return;
+    setState(() => _isSyncing = true);
+    try {
+      final res = await SyncEngine.retryFailed();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              res.success
+                  ? 'Retry completed successfully!'
+                  : 'Retry failed: ${res.errorMessage}',
+            ),
+            backgroundColor: res.success ? const Color(0xFF059669) : Colors.red,
           ),
-          backgroundColor: res.success ? const Color(0xFF059669) : Colors.red,
-        ),
-      );
-      _loadSyncData();
+        );
+        await _loadSyncData();
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Retry error: $e'), backgroundColor: Colors.red),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSyncing = false);
     }
   }
 
@@ -122,7 +162,13 @@ class _SyncCenterScreenState extends State<SyncCenterScreen> {
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
+          : _errorMessage != null
+              ? MobileErrorRetryView(
+                  title: 'Could not load sync queue',
+                  message: _errorMessage!,
+                  onRetry: _loadSyncData,
+                )
+              : RefreshIndicator(
               onRefresh: _loadSyncData,
               child: ListView(
                 padding: const EdgeInsets.all(16),
@@ -261,9 +307,15 @@ class _SyncCenterScreenState extends State<SyncCenterScreen> {
                     children: [
                       Expanded(
                         child: FilledButton.icon(
-                          onPressed: SyncEngine.isSyncing ? null : _triggerSyncNow,
-                          icon: const Icon(Icons.sync_rounded),
-                          label: const Text('Sync Now'),
+                          onPressed: (_isSyncing || SyncEngine.isSyncing) ? null : _triggerSyncNow,
+                          icon: (_isSyncing || SyncEngine.isSyncing)
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                )
+                              : const Icon(Icons.sync_rounded),
+                          label: Text((_isSyncing || SyncEngine.isSyncing) ? 'Syncing...' : 'Sync Now'),
                           style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 12)),
                         ),
                       ),
@@ -271,7 +323,7 @@ class _SyncCenterScreenState extends State<SyncCenterScreen> {
                         const SizedBox(width: 10),
                         Expanded(
                           child: OutlinedButton.icon(
-                            onPressed: SyncEngine.isSyncing ? null : _triggerRetryFailed,
+                            onPressed: (_isSyncing || SyncEngine.isSyncing) ? null : _triggerRetryFailed,
                             icon: const Icon(Icons.replay_rounded),
                             label: const Text('Retry Failed'),
                             style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 12)),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../services/supabase_service.dart';
 import '../services/record_service.dart';
+import '../utils/tap_guard.dart';
 import 'login_screen.dart';
 import '../services/activity_log_service.dart';
 
@@ -13,6 +14,8 @@ class StaffProfileScreen extends StatefulWidget {
 
 class _StaffProfileScreenState extends State<StaffProfileScreen> {
   bool _isLoading = true;
+  bool _isSigningOut = false;
+  String? _errorMessage;
   Map<String, dynamic>? _profile;
   Map<String, int> _workStats = {
     'today': 0,
@@ -31,14 +34,27 @@ class _StaffProfileScreenState extends State<StaffProfileScreen> {
   }
 
   Future<void> _loadProfile() async {
-    setState(() => _isLoading = true);
-    final data = await MobileRecordService.getCurrentStaffProfile();
-    await _loadStaffWorkStats(data);
-    if (mounted) {
-      setState(() {
-        _profile = data;
-        _isLoading = false;
-      });
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+    try {
+      final data = await MobileRecordService.getCurrentStaffProfile();
+      await _loadStaffWorkStats(data);
+      if (mounted) {
+        setState(() {
+          _profile = data;
+          _isLoading = false;
+          _errorMessage = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = e.toString().replaceAll('Exception: ', '');
+        });
+      }
     }
   }
 
@@ -99,12 +115,43 @@ class _StaffProfileScreenState extends State<StaffProfileScreen> {
   }
 
   Future<void> _handleSignOut() async {
-    await SupabaseService.signOut();
-    if (mounted) {
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const MobileLoginScreen()),
-        (route) => false,
-      );
+    if (_isSigningOut) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Sign Out'),
+        content: const Text('Are you sure you want to sign out?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade600),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Sign Out'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _isSigningOut = true);
+    try {
+      await SupabaseService.signOut();
+      if (mounted) {
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => const MobileLoginScreen()),
+          (route) => false,
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isSigningOut = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Sign out failed: $e'), backgroundColor: Colors.red),
+        );
+      }
     }
   }
 
@@ -122,12 +169,28 @@ class _StaffProfileScreenState extends State<StaffProfileScreen> {
         title: const Text('My Profile', style: TextStyle(fontWeight: FontWeight.w700)),
         elevation: 0,
         scrolledUnderElevation: 1,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh_rounded),
+            tooltip: 'Refresh Profile',
+            onPressed: _isLoading ? null : _loadProfile,
+          ),
+        ],
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
-          : SafeArea(
-              child: SingleChildScrollView(
-              padding: const EdgeInsets.all(16.0),
+          : _errorMessage != null
+              ? MobileErrorRetryView(
+                  title: 'Could not load profile',
+                  message: _errorMessage!,
+                  onRetry: _loadProfile,
+                )
+              : SafeArea(
+                  child: RefreshIndicator(
+                    onRefresh: _loadProfile,
+                    child: SingleChildScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.all(16.0),
               child: Column(
                 children: [
 
@@ -150,7 +213,7 @@ class _StaffProfileScreenState extends State<StaffProfileScreen> {
                             child: IconButton(
                               icon: Icon(Icons.logout_rounded, color: theme.colorScheme.error, size: 20),
                               tooltip: 'Sign Out',
-                              onPressed: _handleSignOut,
+                              onPressed: _isSigningOut ? null : _handleSignOut,
                             ),
                           ),
                           Center(
@@ -293,19 +356,29 @@ class _StaffProfileScreenState extends State<StaffProfileScreen> {
 
                   // Sign Out Button
                   OutlinedButton.icon(
-                    onPressed: _handleSignOut,
+                    onPressed: _isSigningOut ? null : _handleSignOut,
                     style: OutlinedButton.styleFrom(
                       foregroundColor: theme.colorScheme.error,
                       side: BorderSide(color: theme.colorScheme.error),
                       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
-                    icon: const Icon(Icons.logout),
-                    label: const Text('Sign Out', style: TextStyle(fontWeight: FontWeight.w600)),
+                    icon: _isSigningOut
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.logout),
+                    label: Text(
+                      _isSigningOut ? 'Signing Out...' : 'Sign Out',
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
                   ),
                 ],
               ),
             ),
+                  ),
             ),
     );
   }

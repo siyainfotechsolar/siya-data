@@ -6,6 +6,7 @@ import '../models/consumer_record.dart';
 import '../services/record_service.dart';
 import '../services/app_database.dart';
 import '../widgets/sync_status_indicator.dart';
+import '../utils/tap_guard.dart';
 import 'record_detail_screen.dart';
 
 class SearchRecordsScreen extends StatefulWidget {
@@ -27,6 +28,7 @@ class _SearchRecordsScreenState extends State<SearchRecordsScreen> {
   Timer? _debounceTimer;
 
   bool _isLoading = false;
+  String? _errorMessage;
   List<ConsumerRecord> _results = [];
   bool _hasSearched = false;
   String _selectedSmartFilter = 'All';
@@ -82,6 +84,7 @@ class _SearchRecordsScreenState extends State<SearchRecordsScreen> {
   Future<void> _performSearch(String query) async {
     setState(() {
       _isLoading = true;
+      _errorMessage = null;
       _hasSearched = true;
     });
 
@@ -96,11 +99,15 @@ class _SearchRecordsScreenState extends State<SearchRecordsScreen> {
         setState(() {
           _results = res.items;
           _isLoading = false;
+          _errorMessage = null;
         });
       }
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
-        setState(() => _isLoading = false);
+        setState(() {
+          _isLoading = false;
+          _errorMessage = e.toString().replaceAll('Exception: ', '');
+        });
       }
     }
   }
@@ -109,6 +116,7 @@ class _SearchRecordsScreenState extends State<SearchRecordsScreen> {
     setState(() {
       _selectedSmartFilter = filter;
       _isLoading = true;
+      _errorMessage = null;
       _hasSearched = true;
     });
 
@@ -155,10 +163,16 @@ class _SearchRecordsScreenState extends State<SearchRecordsScreen> {
         setState(() {
           _results = matched;
           _isLoading = false;
+          _errorMessage = null;
         });
       }
-    } catch (_) {
-      if (mounted) setState(() => _isLoading = false);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = e.toString().replaceAll('Exception: ', '');
+        });
+      }
     }
   }
 
@@ -285,7 +299,19 @@ class _SearchRecordsScreenState extends State<SearchRecordsScreen> {
           Expanded(
             child: _isLoading
                 ? const Center(child: CircularProgressIndicator())
-                : !_hasSearched
+                : _errorMessage != null
+                    ? MobileErrorRetryView(
+                        title: 'Search failed',
+                        message: _errorMessage!,
+                        onRetry: () {
+                          if (_selectedSmartFilter != 'All') {
+                            _applySmartFilter(_selectedSmartFilter);
+                          } else {
+                            _performSearch(_searchController.text.trim());
+                          }
+                        },
+                      )
+                    : !_hasSearched
                     ? Center(
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
@@ -355,13 +381,19 @@ class _SearchRecordsScreenState extends State<SearchRecordsScreen> {
                                 child: InkWell(
                                   borderRadius: BorderRadius.circular(12),
                                   onTap: () async {
-                                    final updated = await Navigator.of(context).push<bool>(
+                                    final updated = await SafeNav.push<bool>(
+                                      context,
                                       MaterialPageRoute(
                                         builder: (_) => RecordDetailScreen(initialRecord: record),
                                       ),
+                                      cooldownKey: 'search_rec_${record.id ?? record.consumerNo}',
                                     );
-                                    if (updated == true) {
-                                      _performSearch(_searchController.text.trim());
+                                    if (updated == true && mounted) {
+                                      if (_selectedSmartFilter != 'All') {
+                                        _applySmartFilter(_selectedSmartFilter);
+                                      } else {
+                                        _performSearch(_searchController.text.trim());
+                                      }
                                     }
                                   },
                                   child: Padding(

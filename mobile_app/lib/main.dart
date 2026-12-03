@@ -9,6 +9,7 @@ import 'screens/create_task_screen.dart';
 import 'screens/force_update_screen.dart';
 import 'widgets/optional_update_dialog.dart';
 import 'services/app_update_service.dart';
+import 'utils/tap_guard.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'services/record_service.dart';
 import 'services/supabase_service.dart';
@@ -191,6 +192,7 @@ class _SiyaMobileAppState extends State<SiyaMobileApp>
   Widget build(BuildContext context) {
     return MaterialApp(
       navigatorKey: navigatorKey,
+      navigatorObservers: [KeyboardDismissNavigatorObserver()],
       title: 'Siya Solar',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
@@ -203,6 +205,7 @@ class _SiyaMobileAppState extends State<SiyaMobileApp>
         cardTheme: const CardThemeData(elevation: 0),
         appBarTheme: const AppBarTheme(centerTitle: false),
         navigationBarTheme: const NavigationBarThemeData(labelBehavior: NavigationDestinationLabelBehavior.alwaysShow),
+        materialTapTargetSize: MaterialTapTargetSize.padded,
         inputDecorationTheme: InputDecorationTheme(
           border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
           enabledBorder: OutlineInputBorder(
@@ -237,6 +240,7 @@ class _SiyaMobileAppState extends State<SiyaMobileApp>
         cardTheme: const CardThemeData(elevation: 0),
         appBarTheme: const AppBarTheme(centerTitle: false),
         navigationBarTheme: const NavigationBarThemeData(labelBehavior: NavigationDestinationLabelBehavior.alwaysShow),
+        materialTapTargetSize: MaterialTapTargetSize.padded,
         inputDecorationTheme: InputDecorationTheme(
           border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
           enabledBorder: OutlineInputBorder(

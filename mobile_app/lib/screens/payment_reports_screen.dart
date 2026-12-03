@@ -6,6 +6,7 @@ import 'package:open_filex/open_filex.dart';
 import '../models/customer_payment.dart';
 import '../models/consumer_record.dart';
 import '../services/app_database.dart';
+import '../utils/tap_guard.dart';
 import 'record_detail_screen.dart';
 
 class PaymentReportsScreen extends StatefulWidget {
@@ -287,12 +288,15 @@ class _PaymentReportsScreenState extends State<PaymentReportsScreen> {
                 const Icon(Icons.chevron_right, size: 18),
               ],
             ),
-            onTap: () => Navigator.push(
+            onTap: () => SafeNav.push(
               context,
               MaterialPageRoute(
                 builder: (_) => RecordDetailScreen(initialRecord: c),
               ),
-            ).then((_) => _loadReportData()),
+              cooldownKey: 'pay_rep_cust_${c.id ?? c.consumerNo}',
+            ).then((_) {
+              if (mounted) _loadReportData();
+            }),
           ),
         );
       }).toList(),

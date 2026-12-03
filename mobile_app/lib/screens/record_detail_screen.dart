@@ -26,6 +26,7 @@ import '../services/agreement_storage_service.dart';
 import '../services/consumer_vendor_agreement_pdf_service.dart';
 import '../widgets/consumer_vendor_agreement_dialog.dart';
 import '../utils/back_navigation_helper.dart';
+import '../utils/tap_guard.dart';
 import 'task_details_screen.dart';
 
 class RecordDetailScreen extends StatefulWidget {
@@ -108,17 +109,26 @@ class _RecordDetailScreenState extends State<RecordDetailScreen> {
 
   Future<void> _refreshPaymentData() async {
     if (_record.id == null) return;
-    final updated = await AppDatabase.getConsumerRecordById(_record.id!);
-    final payments = await AppDatabase.getCustomerPayments(_record.id!);
-    if (mounted) {
-      setState(() {
-        if (updated != null) {
-          _record = updated;
-          _hasChanged = true;
-        }
-        _customerPayments = payments;
-        _isLoadingCustomerPayments = false;
-      });
+    try {
+      final updated = await AppDatabase.getConsumerRecordById(_record.id!);
+      final payments = await AppDatabase.getCustomerPayments(_record.id!);
+      if (mounted) {
+        setState(() {
+          if (updated != null) {
+            _record = updated;
+            _hasChanged = true;
+          }
+          _customerPayments = payments;
+          _isLoadingCustomerPayments = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isLoadingCustomerPayments = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not refresh payments: $e')),
+        );
+      }
     }
   }
 
@@ -3179,13 +3189,14 @@ class _RecordDetailScreenState extends State<RecordDetailScreen> {
                   return InkWell(
                     borderRadius: BorderRadius.circular(8),
                     onTap: () async {
-                      await Navigator.push(
+                      await SafeNav.push(
                         context,
                         MaterialPageRoute(
                           builder: (_) => TaskDetailsScreen(task: task),
                         ),
+                        cooldownKey: 'rec_task_det_${task.id}',
                       );
-                      _loadCustomerTasks();
+                      if (mounted) _loadCustomerTasks();
                     },
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 6.0, horizontal: 4.0),

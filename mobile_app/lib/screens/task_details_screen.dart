@@ -6,6 +6,7 @@ import '../models/consumer_record.dart';
 import '../services/office_task_service.dart';
 import '../services/record_service.dart';
 import '../services/supabase_service.dart';
+import '../utils/tap_guard.dart';
 import 'record_detail_screen.dart';
 
 class TaskDetailsScreen extends StatefulWidget {
@@ -420,11 +421,12 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
     try {
       final customer = await MobileRecordService.getRecordById(_task.customerId!);
       if (customer != null && mounted) {
-        Navigator.push(
+        SafeNav.push(
           context,
           MaterialPageRoute(
             builder: (_) => RecordDetailScreen(record: customer),
           ),
+          cooldownKey: 'td_open_cust_${customer.id ?? customer.consumerNo}',
         );
         return;
       }
@@ -438,11 +440,12 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
         address: _task.village,
         status: 'Active',
       );
-      Navigator.push(
+      SafeNav.push(
         context,
         MaterialPageRoute(
           builder: (_) => RecordDetailScreen(record: fallback),
         ),
+        cooldownKey: 'td_open_cust_fb_${_task.id}',
       );
     }
   }

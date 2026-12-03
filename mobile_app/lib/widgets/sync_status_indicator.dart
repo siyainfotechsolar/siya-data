@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../services/connectivity_service.dart';
 import '../screens/sync_center_screen.dart';
+import '../utils/tap_guard.dart';
 
 /// Global interactive chip/badge indicating current connectivity and sync status
 class SyncStatusIndicator extends StatelessWidget {
@@ -49,9 +50,10 @@ class SyncStatusIndicator extends StatelessWidget {
         return InkWell(
           borderRadius: BorderRadius.circular(16),
           onTap: () {
-            Navigator.push(
+            SafeNav.push(
               context,
               MaterialPageRoute(builder: (_) => const SyncCenterScreen()),
+              cooldownKey: 'sync_chip_open',
             );
           },
           child: Container(

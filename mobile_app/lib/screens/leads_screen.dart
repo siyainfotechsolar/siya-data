@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/lead_record.dart';
 import '../services/lead_service.dart';
+import '../utils/tap_guard.dart';
 import 'lead_detail_screen.dart';
 import 'lead_form_screen.dart';
 
@@ -100,11 +101,12 @@ class _MobileLeadsScreenState extends State<MobileLeadsScreen> {
         icon: const Icon(Icons.add),
         label: const Text('New Lead'),
         onPressed: () async {
-          final created = await Navigator.push(
+          final created = await SafeNav.push(
             context,
             MaterialPageRoute(builder: (_) => const MobileLeadFormScreen()),
+            cooldownKey: 'lead_new',
           );
-          if (created == true) _loadData();
+          if (created == true && mounted) _loadData();
         },
       ),
       body: Column(
@@ -247,11 +249,12 @@ class _MobileLeadsScreenState extends State<MobileLeadsScreen> {
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: () async {
-          final changed = await Navigator.push(
+          final changed = await SafeNav.push(
             context,
             MaterialPageRoute(builder: (_) => MobileLeadDetailScreen(lead: lead)),
+            cooldownKey: 'lead_det_${lead.id}',
           );
-          if (changed == true) _loadData();
+          if (changed == true && mounted) _loadData();
         },
         child: Padding(
           padding: const EdgeInsets.all(14),
@@ -332,11 +335,12 @@ class _MobileLeadsScreenState extends State<MobileLeadsScreen> {
                   const SizedBox(width: 8),
                   FilledButton.tonal(
                     onPressed: () async {
-                      final changed = await Navigator.push(
+                      final changed = await SafeNav.push(
                         context,
                         MaterialPageRoute(builder: (_) => MobileLeadDetailScreen(lead: lead)),
+                        cooldownKey: 'lead_btn_${lead.id}',
                       );
-                      if (changed == true) _loadData();
+                      if (changed == true && mounted) _loadData();
                     },
                     child: const Text('Details'),
                   ),

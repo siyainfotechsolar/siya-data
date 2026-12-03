@@ -12,6 +12,7 @@ import '../widgets/hold_reason_dialog.dart';
 import '../widgets/followup_dialog.dart';
 import '../widgets/followup_done_dialog.dart';
 import '../widgets/create_office_task_bottom_sheet.dart';
+import '../utils/tap_guard.dart';
 import 'record_detail_screen.dart';
 import 'my_tasks_screen.dart';
 
@@ -26,6 +27,7 @@ class ActionCenterScreen extends StatefulWidget {
 
 class _ActionCenterScreenState extends State<ActionCenterScreen> {
   bool _isLoading = false;
+  String? _errorMessage;
   List<ConsumerRecord> _records = [];
   List<CustomerMiscAction> _miscActions = [];
   List<CustomerIssue> _issues = [];
@@ -61,12 +63,16 @@ class _ActionCenterScreenState extends State<ActionCenterScreen> {
   }
 
   void _initRealtime() {
-    MobileRealtimeService.initialize();
-    _realtimeSub = MobileRealtimeService.recordEvents.listen((_) {
-      if (mounted) {
-        _loadActionCenterData();
-      }
-    });
+    try {
+      MobileRealtimeService.initialize();
+      _realtimeSub = MobileRealtimeService.recordEvents.listen((_) {
+        if (mounted) {
+          _loadActionCenterData();
+        }
+      });
+    } catch (_) {
+      // Uninitialized Supabase in offline/test bootstrap
+    }
   }
 
   @override
@@ -76,7 +82,10 @@ class _ActionCenterScreenState extends State<ActionCenterScreen> {
   }
 
   Future<void> _loadActionCenterData() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
 
     try {
       final summary = await MobileRecordService.fetchActionCenterSummary(
@@ -93,6 +102,7 @@ class _ActionCenterScreenState extends State<ActionCenterScreen> {
             _summary = summary;
             _miscActions = miscList;
             _isLoading = false;
+            _errorMessage = null;
           });
         }
       } else if (_selectedStageFilter == 'General Issue') {
@@ -105,6 +115,7 @@ class _ActionCenterScreenState extends State<ActionCenterScreen> {
             _summary = summary;
             _issues = issueList;
             _isLoading = false;
+            _errorMessage = null;
           });
         }
       } else if (_selectedStageFilter == 'Payment Pending') {
@@ -116,6 +127,7 @@ class _ActionCenterScreenState extends State<ActionCenterScreen> {
             _summary = summary;
             _records = records;
             _isLoading = false;
+            _errorMessage = null;
           });
         }
       } else {
@@ -128,15 +140,16 @@ class _ActionCenterScreenState extends State<ActionCenterScreen> {
             _summary = summary;
             _records = records;
             _isLoading = false;
+            _errorMessage = null;
           });
         }
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _isLoading = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to load Action Center: $e'), backgroundColor: Colors.red),
-        );
+        setState(() {
+          _isLoading = false;
+          _errorMessage = e.toString().replaceAll('Exception: ', '');
+        });
       }
     }
   }
@@ -922,9 +935,10 @@ class _ActionCenterScreenState extends State<ActionCenterScreen> {
                                 icon: const Icon(Icons.assignment_ind_rounded, color: Color(0xFF4F46E5), size: 22),
                                 tooltip: 'My Tasks (माझी कामे)',
                                 onPressed: () {
-                                  Navigator.push(
+                                  SafeNav.push(
                                     context,
                                     MaterialPageRoute(builder: (_) => const MyTasksScreen()),
+                                    cooldownKey: 'ac_my_tasks',
                                   );
                                 },
                               ),
@@ -932,12 +946,11 @@ class _ActionCenterScreenState extends State<ActionCenterScreen> {
                                 style: FilledButton.styleFrom(
                                   backgroundColor: const Color(0xFF2563EB),
                                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                  minimumSize: Size.zero,
-                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  minimumSize: const Size(0, 36),
                                 ),
                                 icon: const Icon(Icons.add_task_rounded, size: 14),
                                 label: const Text('+ Task', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                                onPressed: () async {
+                                onPressed: () => TapGuard.runGuarded('ac_create_task', () async {
                                   final task = await CreateOfficeTaskBottomSheet.show(context);
                                   if (task != null && mounted) {
                                     ScaffoldMessenger.of(context).showSnackBar(
@@ -948,7 +961,7 @@ class _ActionCenterScreenState extends State<ActionCenterScreen> {
                                     );
                                     _loadActionCenterData();
                                   }
-                                },
+                                }),
                               ),
                             ],
                           ),
@@ -1091,6 +1104,15 @@ class _ActionCenterScreenState extends State<ActionCenterScreen> {
                 const Padding(
                   padding: EdgeInsets.all(40.0),
                   child: Center(child: CircularProgressIndicator()),
+                )
+              else if (_errorMessage != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  child: MobileErrorRetryView(
+                    title: 'Could not load queue',
+                    message: _errorMessage!,
+                    onRetry: _loadActionCenterData,
+                  ),
                 )
               else if (_selectedStageFilter == 'MISC')
                 _miscActions.isEmpty
@@ -1811,13 +1833,14 @@ class _ActionCenterScreenState extends State<ActionCenterScreen> {
                 // Open Customer Details button
                 OutlinedButton.icon(
                   onPressed: () async {
-                    await Navigator.push(
+                    await SafeNav.push(
                       context,
                       MaterialPageRoute(
                         builder: (_) => RecordDetailScreen(record: record),
                       ),
+                      cooldownKey: 'ac_det_${record.id ?? record.consumerNo}',
                     );
-                    _loadActionCenterData();
+                    if (mounted) _loadActionCenterData();
                   },
                   icon: const Icon(Icons.open_in_new, size: 14),
                   label: const Text('Details', style: TextStyle(fontSize: 12)),

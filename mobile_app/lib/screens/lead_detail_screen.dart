@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../models/lead_record.dart';
 import '../services/lead_service.dart';
 import '../utils/back_navigation_helper.dart';
+import '../utils/tap_guard.dart';
 import 'lead_form_screen.dart';
 
 class MobileLeadDetailScreen extends StatefulWidget {
@@ -425,13 +426,14 @@ class _MobileLeadDetailScreenState extends State<MobileLeadDetailScreen> {
             icon: const Icon(Icons.edit),
             tooltip: 'Edit Lead',
             onPressed: () async {
-              final updated = await Navigator.push(
+              final updated = await SafeNav.push(
                 context,
                 MaterialPageRoute(builder: (_) => MobileLeadFormScreen(lead: _lead)),
+                cooldownKey: 'lead_edit_${_lead.id}',
               );
-              if (updated == true) {
+              if (updated == true && mounted) {
                 final list = await MobileLeadService.fetchLeads(searchQuery: _lead.mobileNo);
-                if (list.isNotEmpty) setState(() => _lead = list.first);
+                if (list.isNotEmpty && mounted) setState(() => _lead = list.first);
               }
             },
           ),

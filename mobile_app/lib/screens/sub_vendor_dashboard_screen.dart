@@ -12,6 +12,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/sub_vendor_service.dart';
 import '../services/supabase_service.dart';
+import '../utils/back_navigation_helper.dart';
+import '../utils/tap_guard.dart';
 import 'login_screen.dart';
 
 final _currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 2);
@@ -76,6 +78,8 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
   RealtimeChannel? _realtimeChannel;
 
   bool _isLoading = true;
+  bool _isExporting = false;
+  DateTime? _lastBackPressTime;
   String? _errorMessage;
   String _searchQuery = '';
   String _materialStatusFilter = 'All';
@@ -331,7 +335,26 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
       SubVendorFinancialEngine.round2(_balances.totalMaterialPaymentsReceived + _balances.totalAdvanceRefundReceived);
   int get _unreadCount => _notifications.where((n) => !n.isRead).length;
 
-  Future<void> _handleLogout() async {
+  Future<void> _handleLogout({bool confirm = true}) async {
+    if (confirm) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Text('Logout'),
+          content: const Text('Are you sure you want to sign out of Sub Vendor Portal?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: _red),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Logout'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
     await _realtimeChannel?.unsubscribe();
     await SupabaseService.signOut();
     if (mounted) {
@@ -356,7 +379,22 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
   @override
   Widget build(BuildContext context) {
     final s = _s;
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        SafeNav.dismissKeyboard(context);
+        if (_tabController.index != 0) {
+          _tabController.animateTo(0);
+          return;
+        }
+        BackNavigationHelper.handleDoubleBackPress(
+          context: context,
+          lastBackPressTime: _lastBackPressTime,
+          onTimeUpdated: (t) => _lastBackPressTime = t,
+        );
+      },
+      child: Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
         backgroundColor: _navy,
@@ -456,6 +494,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
                     ],
                   ),
                 ),
+      ),
     );
   }
 
@@ -1454,9 +1493,26 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
             Expanded(
               child: ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(backgroundColor: _navy, foregroundColor: Colors.white),
-                icon: const Icon(Icons.picture_as_pdf, size: 16),
-                label: Text(s.downloadPdf),
-                onPressed: _downloadCurrentMonthlyPdf,
+                icon: _isExporting
+                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : const Icon(Icons.picture_as_pdf, size: 16),
+                label: Text(_isExporting ? 'Generating...' : s.downloadPdf),
+                onPressed: _isExporting
+                    ? null
+                    : () async {
+                        setState(() => _isExporting = true);
+                        try {
+                          await _downloadCurrentMonthlyPdf();
+                        } catch (e) {
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('PDF failed: $e'), backgroundColor: _red),
+                            );
+                          }
+                        } finally {
+                          if (mounted) setState(() => _isExporting = false);
+                        }
+                      },
               ),
             ),
             const SizedBox(width: 8),
@@ -1464,7 +1520,22 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
               child: OutlinedButton.icon(
                 icon: const Icon(Icons.table_view, size: 16, color: _green),
                 label: Text(s.downloadExcel, style: const TextStyle(color: _green)),
-                onPressed: _downloadCurrentMonthlyExcel,
+                onPressed: _isExporting
+                    ? null
+                    : () async {
+                        setState(() => _isExporting = true);
+                        try {
+                          await _downloadCurrentMonthlyExcel();
+                        } catch (e) {
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('Excel export failed: $e'), backgroundColor: _red),
+                            );
+                          }
+                        } finally {
+                          if (mounted) setState(() => _isExporting = false);
+                        }
+                      },
               ),
             ),
           ],
@@ -1616,17 +1687,16 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Expanded(
-                      child: Text(
-                        s.queries,
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: _navy),
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                    Text(
+                      s.queries,
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: _navy),
                     ),
-                    const SizedBox(width: 8),
                     ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(backgroundColor: _green, foregroundColor: Colors.white),
                       icon: const Icon(Icons.add_comment, size: 16),
@@ -1687,60 +1757,107 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
     final refCtrl = TextEditingController();
     final subjCtrl = TextEditingController();
     final descCtrl = TextEditingController();
+    bool isSubmitting = false;
+    String? formError;
+
     await showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlgState) => AlertDialog(
-          title: Text(_s.raiseQuery),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DropdownButtonFormField<String>(
-                  value: cat,
-                  decoration: const InputDecoration(labelText: 'Category', border: OutlineInputBorder()),
-                  items: const [
-                    DropdownMenuItem(value: 'SITE', child: Text('Site Assignment')),
-                    DropdownMenuItem(value: 'MATERIAL', child: Text('Material Outward')),
-                    DropdownMenuItem(value: 'GST', child: Text('GST Calculation')),
-                    DropdownMenuItem(value: 'PAYMENT', child: Text('Payment Entry')),
-                    DropdownMenuItem(value: 'LEDGER', child: Text('Ledger Balance')),
-                    DropdownMenuItem(value: 'OTHER', child: Text('Other / Contact Admin')),
+        builder: (ctx, setDlgState) => PopScope(
+          canPop: !isSubmitting,
+          child: AlertDialog(
+            title: Text(_s.raiseQuery),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  DropdownButtonFormField<String>(
+                    value: cat,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Category', border: OutlineInputBorder()),
+                    items: const [
+                      DropdownMenuItem(value: 'SITE', child: Text('Site Assignment')),
+                      DropdownMenuItem(value: 'MATERIAL', child: Text('Material Outward')),
+                      DropdownMenuItem(value: 'GST', child: Text('GST Calculation')),
+                      DropdownMenuItem(value: 'PAYMENT', child: Text('Payment Entry')),
+                      DropdownMenuItem(value: 'LEDGER', child: Text('Ledger Balance')),
+                      DropdownMenuItem(value: 'OTHER', child: Text('Other / Contact Admin')),
+                    ],
+                    onChanged: isSubmitting ? null : (v) => setDlgState(() => cat = v ?? 'MATERIAL'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: refCtrl,
+                    enabled: !isSubmitting,
+                    decoration: const InputDecoration(labelText: 'Reference No (Optional)', border: OutlineInputBorder()),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: subjCtrl,
+                    enabled: !isSubmitting,
+                    decoration: const InputDecoration(labelText: 'Subject *', border: OutlineInputBorder()),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: descCtrl,
+                    enabled: !isSubmitting,
+                    maxLines: 3,
+                    decoration: const InputDecoration(labelText: 'Description *', border: OutlineInputBorder()),
+                  ),
+                  if (formError != null) ...[
+                    const SizedBox(height: 8),
+                    Text(formError!, style: const TextStyle(color: _red, fontSize: 12)),
                   ],
-                  onChanged: (v) => setDlgState(() => cat = v ?? 'MATERIAL'),
-                ),
-                const SizedBox(height: 8),
-                TextField(controller: refCtrl, decoration: const InputDecoration(labelText: 'Reference No (Optional)', border: OutlineInputBorder())),
-                const SizedBox(height: 8),
-                TextField(controller: subjCtrl, decoration: const InputDecoration(labelText: 'Subject *', border: OutlineInputBorder())),
-                const SizedBox(height: 8),
-                TextField(controller: descCtrl, maxLines: 3, decoration: const InputDecoration(labelText: 'Description *', border: OutlineInputBorder())),
-              ],
+                ],
+              ),
             ),
+            actions: [
+              TextButton(
+                onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton(
+                onPressed: isSubmitting
+                    ? null
+                    : () async {
+                        if (subjCtrl.text.trim().isEmpty || descCtrl.text.trim().isEmpty) {
+                          setDlgState(() => formError = 'Subject and description are required.');
+                          return;
+                        }
+                        setDlgState(() {
+                          isSubmitting = true;
+                          formError = null;
+                        });
+                        try {
+                          await SubVendorService.submitQuery(
+                            category: cat,
+                            subject: subjCtrl.text.trim(),
+                            description: descCtrl.text.trim(),
+                            referenceNumber: refCtrl.text.trim().isNotEmpty ? refCtrl.text.trim() : null,
+                          );
+                          await _loadDashboardData(silent: true);
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Query submitted to Admin!'), backgroundColor: _green),
+                            );
+                          }
+                        } catch (e) {
+                          if (ctx.mounted) {
+                            setDlgState(() {
+                              isSubmitting = false;
+                              formError = 'Failed: $e';
+                            });
+                          }
+                        }
+                      },
+                child: isSubmitting
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Text('Submit'),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-            ElevatedButton(
-              onPressed: () async {
-                if (subjCtrl.text.trim().isEmpty || descCtrl.text.trim().isEmpty) return;
-                Navigator.pop(ctx);
-                try {
-                  await SubVendorService.submitQuery(
-                    category: cat,
-                    subject: subjCtrl.text.trim(),
-                    description: descCtrl.text.trim(),
-                    referenceNumber: refCtrl.text.trim().isNotEmpty ? refCtrl.text.trim() : null,
-                  );
-                  await _loadDashboardData(silent: true);
-                } catch (e) {
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed: $e'), backgroundColor: _red));
-                  }
-                }
-              },
-              child: const Text('Submit'),
-            ),
-          ],
         ),
       ),
     );
@@ -1749,47 +1866,82 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
   Future<void> _showChangePasswordDialog() async {
     final p1 = TextEditingController();
     final p2 = TextEditingController();
+    bool isSubmitting = false;
+    String? formError;
+
     await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(_s.changePassword),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: p1, obscureText: true, decoration: const InputDecoration(labelText: 'New Password (min 6 chars)', border: OutlineInputBorder())),
-            const SizedBox(height: 8),
-            TextField(controller: p2, obscureText: true, decoration: const InputDecoration(labelText: 'Confirm Password', border: OutlineInputBorder())),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          ElevatedButton(
-            onPressed: () async {
-              if (p1.text.length < 6 || p1.text != p2.text) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Passwords must match and be at least 6 characters.'), backgroundColor: _red),
-                );
-                return;
-              }
-              Navigator.pop(ctx);
-              try {
-                await SupabaseService.client.auth.updateUser(UserAttributes(password: p1.text));
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Password changed successfully!'), backgroundColor: _green),
-                  );
-                }
-              } catch (e) {
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Error: $e'), backgroundColor: _red),
-                  );
-                }
-              }
-            },
-            child: const Text('Update Password'),
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => PopScope(
+          canPop: !isSubmitting,
+          child: AlertDialog(
+            title: Text(_s.changePassword),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: p1,
+                    enabled: !isSubmitting,
+                    obscureText: true,
+                    decoration: const InputDecoration(labelText: 'New Password (min 6 chars)', border: OutlineInputBorder()),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: p2,
+                    enabled: !isSubmitting,
+                    obscureText: true,
+                    decoration: const InputDecoration(labelText: 'Confirm Password', border: OutlineInputBorder()),
+                  ),
+                  if (formError != null) ...[
+                    const SizedBox(height: 8),
+                    Text(formError!, style: const TextStyle(color: _red, fontSize: 12)),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton(
+                onPressed: isSubmitting
+                    ? null
+                    : () async {
+                        if (p1.text.length < 6 || p1.text != p2.text) {
+                          setDlgState(() => formError = 'Passwords must match and be at least 6 characters.');
+                          return;
+                        }
+                        setDlgState(() {
+                          isSubmitting = true;
+                          formError = null;
+                        });
+                        try {
+                          await SupabaseService.client.auth.updateUser(UserAttributes(password: p1.text));
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Password changed successfully!'), backgroundColor: _green),
+                            );
+                          }
+                        } catch (e) {
+                          if (ctx.mounted) {
+                            setDlgState(() {
+                              isSubmitting = false;
+                              formError = 'Error: $e';
+                            });
+                          }
+                        }
+                      },
+                child: isSubmitting
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Text('Update Password'),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

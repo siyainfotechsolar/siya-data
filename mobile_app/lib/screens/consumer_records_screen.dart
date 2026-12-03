@@ -7,6 +7,7 @@ import '../services/supabase_service.dart';
 import 'login_screen.dart';
 import 'record_detail_screen.dart';
 import '../widgets/add_customer_dialog.dart';
+import '../utils/tap_guard.dart';
 
 class ConsumerRecordsScreen extends StatefulWidget {
   final String? initialSiteType;
@@ -46,41 +47,45 @@ class _ConsumerRecordsScreenState extends State<ConsumerRecordsScreen> {
   }
 
   void _initRealtime() {
-    MobileRealtimeService.initialize();
-    _realtimeSub = MobileRealtimeService.recordEvents.listen((event) {
-      if (!mounted) return;
+    try {
+      MobileRealtimeService.initialize();
+      _realtimeSub = MobileRealtimeService.recordEvents.listen((event) {
+        if (!mounted) return;
 
-      if (event.type == MobileRealtimeChangeType.update && event.record != null) {
-        final updatedRecord = event.record!;
-        final index = _records.indexWhere((r) => r.id == updatedRecord.id);
+        if (event.type == MobileRealtimeChangeType.update && event.record != null) {
+          final updatedRecord = event.record!;
+          final index = _records.indexWhere((r) => r.id == updatedRecord.id);
 
-        if (index != -1) {
-          if (updatedRecord.deleted || updatedRecord.isMerged) {
-            setState(() {
-              _records.removeAt(index);
-              _totalCount = (_totalCount > 0) ? _totalCount - 1 : 0;
-            });
-          } else {
-            setState(() {
-              _records[index] = updatedRecord;
-            });
+          if (index != -1) {
+            if (updatedRecord.deleted || updatedRecord.isMerged) {
+              setState(() {
+                _records.removeAt(index);
+                _totalCount = (_totalCount > 0) ? _totalCount - 1 : 0;
+              });
+            } else {
+              setState(() {
+                _records[index] = updatedRecord;
+              });
+            }
+          } else if (!updatedRecord.deleted && !updatedRecord.isMerged && _currentPage == 1) {
+            _loadRecords();
           }
-        } else if (!updatedRecord.deleted && !updatedRecord.isMerged && _currentPage == 1) {
-          _loadRecords();
+        } else if (event.type == MobileRealtimeChangeType.insert && !event.record!.deleted && !event.record!.isMerged) {
+          if (_currentPage == 1) {
+            _loadRecords();
+          } else {
+            setState(() => _totalCount += 1);
+          }
+        } else if (event.type == MobileRealtimeChangeType.delete) {
+          setState(() {
+            _records.removeWhere((r) => r.id == event.recordId);
+            _totalCount = (_totalCount > 0) ? _totalCount - 1 : 0;
+          });
         }
-      } else if (event.type == MobileRealtimeChangeType.insert && !event.record!.deleted && !event.record!.isMerged) {
-        if (_currentPage == 1) {
-          _loadRecords();
-        } else {
-          setState(() => _totalCount += 1);
-        }
-      } else if (event.type == MobileRealtimeChangeType.delete) {
-        setState(() {
-          _records.removeWhere((r) => r.id == event.recordId);
-          _totalCount = (_totalCount > 0) ? _totalCount - 1 : 0;
-        });
-      }
-    });
+      });
+    } catch (_) {
+      // Uninitialized Supabase in offline/test bootstrap
+    }
   }
 
   @override
@@ -173,10 +178,12 @@ class _ConsumerRecordsScreenState extends State<ConsumerRecordsScreen> {
   }
 
   Future<void> _openRecordDetail(ConsumerRecord record) async {
-    final updated = await Navigator.of(context).push<bool>(
+    final updated = await SafeNav.push<bool>(
+      context,
       MaterialPageRoute(
         builder: (_) => RecordDetailScreen(initialRecord: record),
       ),
+      cooldownKey: 'cust_det_${record.id ?? record.consumerNo}',
     );
     if (updated == true && mounted) {
       _loadRecords();
@@ -195,12 +202,12 @@ class _ConsumerRecordsScreenState extends State<ConsumerRecordsScreen> {
           : null,
       floatingActionButton: FloatingActionButton.extended(
         heroTag: 'fab_add_customer',
-        onPressed: () async {
+        onPressed: () => TapGuard.runGuarded('fab_add_customer', () async {
           final created = await AddCustomerDialog.show(context);
           if (created != null && mounted) {
             _loadRecords();
           }
-        },
+        }),
         icon: const Icon(Icons.person_add_rounded),
         label: const Text('Add Consumer'),
       ),

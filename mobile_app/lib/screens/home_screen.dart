@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/supabase_service.dart';
 import '../utils/back_navigation_helper.dart';
+import '../utils/tap_guard.dart';
 import 'login_screen.dart';
 
 import 'consumer_records_screen.dart';
@@ -41,6 +42,7 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
   Map<String, dynamic>? _summaryCounts;
   OperationalInsights? _operationalInsights;
   bool _isLoadingSummary = false;
+  String? _summaryError;
   StreamSubscription<MobileRecordChangeEvent>? _metricsSub;
   Map<String, dynamic>? _userProfile;
 
@@ -65,10 +67,14 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
   }
 
   void _initMetricsRealtime() {
-    MobileRealtimeService.initialize();
-    _metricsSub = MobileRealtimeService.recordEvents.listen((_) {
-      if (mounted) _loadSummary();
-    });
+    try {
+      MobileRealtimeService.initialize();
+      _metricsSub = MobileRealtimeService.recordEvents.listen((_) {
+        if (mounted) _loadSummary();
+      });
+    } catch (_) {
+      // Uninitialized Supabase in offline/test bootstrap
+    }
   }
 
   @override
@@ -78,16 +84,31 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
   }
 
   Future<void> _loadSummary() async {
-    setState(() => _isLoadingSummary = true);
-    final summaryFuture = MobileRecordService.fetchDashboardSummary(siteType: _selectedSiteType);
-    final insightsFuture = AppIntelligenceService.computeInsights();
-    final results = await Future.wait([summaryFuture, insightsFuture]);
     if (mounted) {
       setState(() {
-        _summaryCounts = results[0] as Map<String, dynamic>?;
-        _operationalInsights = results[1] as OperationalInsights?;
-        _isLoadingSummary = false;
+        _isLoadingSummary = true;
+        _summaryError = null;
       });
+    }
+    try {
+      final summaryFuture = MobileRecordService.fetchDashboardSummary(siteType: _selectedSiteType);
+      final insightsFuture = AppIntelligenceService.computeInsights();
+      final results = await Future.wait([summaryFuture, insightsFuture]);
+      if (mounted) {
+        setState(() {
+          _summaryCounts = results[0] as Map<String, dynamic>?;
+          _operationalInsights = results[1] as OperationalInsights?;
+          _isLoadingSummary = false;
+          _summaryError = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isLoadingSummary = false;
+          _summaryError = e.toString().replaceAll('Exception: ', '');
+        });
+      }
     }
   }
 
@@ -198,6 +219,11 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
+        if (_currentIndex != 0) {
+          SafeNav.dismissKeyboard(context);
+          setState(() => _currentIndex = 0);
+          return;
+        }
         BackNavigationHelper.handleDoubleBackPress(
           context: context,
           lastBackPressTime: _lastBackPressTime,
@@ -227,10 +253,10 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
               onSelected: (value) {
                 switch (value) {
                   case 'sync':
-                    Navigator.push(context, MaterialPageRoute(builder: (_) => const SyncCenterScreen()));
+                    SafeNav.push(context, MaterialPageRoute(builder: (_) => const SyncCenterScreen()), cooldownKey: 'menu_sync');
                     break;
                   case 'settings':
-                    Navigator.push(context, MaterialPageRoute(builder: (_) => const MobileSettingsScreen()));
+                    SafeNav.push(context, MaterialPageRoute(builder: (_) => const MobileSettingsScreen()), cooldownKey: 'menu_settings');
                     break;
                   case 'signout':
                     _showLogoutDialog();
@@ -506,24 +532,51 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
                       color: Colors.white,
                     ),
                   )
+                else if (_summaryError != null)
+                  InkWell(
+                    onTap: _loadSummary,
+                    borderRadius: BorderRadius.circular(10),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Row(
+                        children: [
+                          Icon(Icons.cloud_off_rounded, size: 16, color: Colors.white),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Could not refresh dashboard summary. Tap to Retry.',
+                              style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w500),
+                            ),
+                          ),
+                          Icon(Icons.refresh_rounded, size: 16, color: Colors.white),
+                        ],
+                      ),
+                    ),
+                  )
                 else if (_summaryCounts != null)
                   Row(
                     children: [
                       _buildHeroMetric(
                         'Total Customers',
                         '${_summaryCounts!['total'] ?? 0}',
-                        onTap: () => Navigator.push(
+                        onTap: () => SafeNav.push(
                           context,
                           MaterialPageRoute(builder: (_) => ConsumerRecordsScreen(initialSiteType: _selectedSiteType)),
+                          cooldownKey: 'hero_total',
                         ),
                       ),
                       const SizedBox(width: 8),
                       _buildHeroMetric(
                         'Completed Sites',
                         '${_summaryCounts!['completed_sites'] ?? 0}',
-                        onTap: () => Navigator.push(
+                        onTap: () => SafeNav.push(
                           context,
                           MaterialPageRoute(builder: (_) => ConsumerRecordsScreen(initialSiteType: _selectedSiteType, initialStatusFilter: 'Completed')),
+                          cooldownKey: 'hero_completed',
                         ),
                       ),
                     ],
@@ -561,84 +614,86 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
                 child: Row(
                   children: [
                     Expanded(
-                      child: InkWell(
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => MyTasksScreen(initialSiteType: _selectedSiteType, initialTabIndex: 0),
-                          ),
-                        ),
+                      child: Material(
+                        color: const Color(0xFF6366F1).withValues(alpha: 0.08),
                         borderRadius: BorderRadius.circular(10),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF6366F1).withValues(alpha: 0.08),
-                            borderRadius: BorderRadius.circular(10),
+                        child: InkWell(
+                          onTap: () => SafeNav.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => MyTasksScreen(initialSiteType: _selectedSiteType, initialTabIndex: 0),
+                            ),
+                            cooldownKey: 'pending_tasks',
                           ),
-                          child: Row(
-                            children: [
-                              const Icon(Icons.assignment_ind_rounded, color: Color(0xFF6366F1), size: 22),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      '${_summaryCounts?['pending_tasks'] ?? 0}',
-                                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF6366F1)),
-                                    ),
-                                    const Text(
-                                      'Pending Tasks',
-                                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ],
+                          borderRadius: BorderRadius.circular(10),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.assignment_ind_rounded, color: Color(0xFF6366F1), size: 22),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '${_summaryCounts?['pending_tasks'] ?? 0}',
+                                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF6366F1)),
+                                      ),
+                                      const Text(
+                                        'Pending Tasks',
+                                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: InkWell(
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => MyTasksScreen(initialSiteType: _selectedSiteType, initialTabIndex: 1),
-                          ),
-                        ),
+                      child: Material(
+                        color: const Color(0xFF059669).withValues(alpha: 0.08),
                         borderRadius: BorderRadius.circular(10),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF059669).withValues(alpha: 0.08),
-                            borderRadius: BorderRadius.circular(10),
+                        child: InkWell(
+                          onTap: () => SafeNav.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => MyTasksScreen(initialSiteType: _selectedSiteType, initialTabIndex: 1),
+                            ),
+                            cooldownKey: 'completed_tasks',
                           ),
-                          child: Row(
-                            children: [
-                              const Icon(Icons.check_circle_outline_rounded, color: Color(0xFF059669), size: 22),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      '${_summaryCounts?['completed_tasks'] ?? 0}',
-                                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF059669)),
-                                    ),
-                                    const Text(
-                                      'Completed Tasks',
-                                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ],
+                          borderRadius: BorderRadius.circular(10),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.check_circle_outline_rounded, color: Color(0xFF059669), size: 22),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '${_summaryCounts?['completed_tasks'] ?? 0}',
+                                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF059669)),
+                                      ),
+                                      const Text(
+                                        'Completed Tasks',
+                                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -682,7 +737,7 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
                         children: [
                           Expanded(
                             child: InkWell(
-                              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PaymentDashboardScreen())),
+                              onTap: () => SafeNav.push(context, MaterialPageRoute(builder: (_) => const PaymentDashboardScreen()), cooldownKey: 'pay_total'),
                               borderRadius: BorderRadius.circular(8),
                               child: _buildPaymentStat(
                                 'Total Payment',
@@ -695,7 +750,7 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
                           Container(width: 1, height: 36, color: cs.outlineVariant.withValues(alpha: 0.5)),
                           Expanded(
                             child: InkWell(
-                              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PaymentDashboardScreen())),
+                              onTap: () => SafeNav.push(context, MaterialPageRoute(builder: (_) => const PaymentDashboardScreen()), cooldownKey: 'pay_paid'),
                               borderRadius: BorderRadius.circular(8),
                               child: _buildPaymentStat(
                                 'Paid',
@@ -708,46 +763,47 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
                         ],
                       ),
                       const Divider(height: 18),
-                      InkWell(
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => ConsumerRecordsScreen(
-                              initialSiteType: _selectedSiteType,
-                              initialStatusFilter: 'Pending',
-                            ),
-                          ),
-                        ),
+                      Material(
+                        color: const Color(0xFFD97706).withValues(alpha: 0.08),
                         borderRadius: BorderRadius.circular(8),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFD97706).withValues(alpha: 0.08),
-                            borderRadius: BorderRadius.circular(8),
+                        child: InkWell(
+                          onTap: () => SafeNav.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => ConsumerRecordsScreen(
+                                initialSiteType: _selectedSiteType,
+                                initialStatusFilter: 'Pending',
+                              ),
+                            ),
+                            cooldownKey: 'pay_pending_dues',
                           ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Row(
-                                children: [
-                                  const Icon(Icons.pending_actions_rounded, color: Color(0xFFD97706), size: 18),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    'Pending: ${_formatCurrency(_summaryCounts?['pending_payment'] ?? 0)}',
-                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFFD97706)),
-                                  ),
-                                ],
-                              ),
-                              Row(
-                                children: [
-                                  Text(
-                                    '${_summaryCounts?['pending_payment_count'] ?? 0} Dues',
-                                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFFD97706)),
-                                  ),
-                                  const Icon(Icons.chevron_right, size: 16, color: Color(0xFFD97706)),
-                                ],
-                              ),
-                            ],
+                          borderRadius: BorderRadius.circular(8),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Row(
+                                  children: [
+                                    const Icon(Icons.pending_actions_rounded, color: Color(0xFFD97706), size: 18),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      'Pending: ${_formatCurrency(_summaryCounts?['pending_payment'] ?? 0)}',
+                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFFD97706)),
+                                    ),
+                                  ],
+                                ),
+                                Row(
+                                  children: [
+                                    Text(
+                                      '${_summaryCounts?['pending_payment_count'] ?? 0} Dues',
+                                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFFD97706)),
+                                    ),
+                                    const Icon(Icons.chevron_right, size: 16, color: Color(0xFFD97706)),
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -790,7 +846,7 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
                       icon: Icons.leaderboard_rounded,
                       iconColor: const Color(0xFF3B82F6),
                       title: 'Leads & Prospects',
-                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MobileLeadsScreen())),
+                      onTap: () => SafeNav.push(context, MaterialPageRoute(builder: (_) => const MobileLeadsScreen()), cooldownKey: 'mod_leads'),
                     ),
                   if (_canAccessModule('leads'))
                     Divider(height: 1, indent: 58, endIndent: 16, color: cs.outlineVariant.withValues(alpha: 0.5)),
@@ -799,9 +855,10 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
                       icon: Icons.assignment_ind_rounded,
                       iconColor: const Color(0xFF6366F1),
                       title: 'My Tasks ($_selectedSiteType)',
-                      onTap: () => Navigator.push(
+                      onTap: () => SafeNav.push(
                         context,
                         MaterialPageRoute(builder: (_) => MyTasksScreen(initialSiteType: _selectedSiteType)),
+                        cooldownKey: 'mod_my_tasks',
                       ),
                     ),
                     Divider(height: 1, indent: 58, endIndent: 16, color: cs.outlineVariant.withValues(alpha: 0.5)),
@@ -809,9 +866,10 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
                       icon: Icons.description_outlined,
                       iconColor: const Color(0xFF0284C7),
                       title: 'Document Tasks',
-                      onTap: () => Navigator.push(
+                      onTap: () => SafeNav.push(
                         context,
                         MaterialPageRoute(builder: (_) => const TasksListScreen()),
+                        cooldownKey: 'mod_doc_tasks',
                       ),
                     ),
                   ],
@@ -821,14 +879,14 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
                       icon: Icons.currency_rupee_rounded,
                       iconColor: cs.primary,
                       title: 'Payments',
-                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PaymentDashboardScreen())),
+                      onTap: () => SafeNav.push(context, MaterialPageRoute(builder: (_) => const PaymentDashboardScreen()), cooldownKey: 'mod_payments'),
                     ),
                     Divider(height: 1, indent: 58, endIndent: 16, color: cs.outlineVariant.withValues(alpha: 0.5)),
                     _buildModuleTile(
                       icon: Icons.bar_chart_rounded,
                       iconColor: const Color(0xFF7C3AED),
                       title: 'Payment Reports & Analytics',
-                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PaymentReportsScreen())),
+                      onTap: () => SafeNav.push(context, MaterialPageRoute(builder: (_) => const PaymentReportsScreen()), cooldownKey: 'mod_pay_reports'),
                     ),
                   ],
                 ],
@@ -925,7 +983,11 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
   }
 
   void _openStage(String stage) {
-    Navigator.push(context, MaterialPageRoute(builder: (_) => ActionCenterScreen(initialStageFilter: stage)));
+    SafeNav.push(
+      context,
+      MaterialPageRoute(builder: (_) => ActionCenterScreen(initialStageFilter: stage)),
+      cooldownKey: 'stage_$stage',
+    );
   }
 
   Widget _buildHeroMetric(String label, String value, {VoidCallback? onTap}) {
@@ -1080,36 +1142,38 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
     final width = (MediaQuery.of(context).size.width - 40) / 2;
     return SizedBox(
       width: width,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 14),
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.06),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: color.withValues(alpha: 0.2)),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(8),
+      child: Material(
+        color: color.withValues(alpha: 0.06),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: color.withValues(alpha: 0.2)),
+        ),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 14),
+            child: Row(
+              children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(icon, size: 16, color: color),
                 ),
-                child: Icon(icon, size: 16, color: color),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  label,
-                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: color),
-                  overflow: TextOverflow.ellipsis,
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: color),
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

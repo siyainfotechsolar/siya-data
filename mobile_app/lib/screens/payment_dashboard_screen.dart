@@ -8,7 +8,9 @@ import '../services/payment_receipt_service.dart';
 import '../services/app_database.dart';
 import '../widgets/add_payment_dialog.dart';
 import '../widgets/sync_status_indicator.dart';
+import '../utils/tap_guard.dart';
 import 'payment_reports_screen.dart';
+import 'record_detail_screen.dart';
 
 class PaymentDashboardScreen extends StatefulWidget {
   const PaymentDashboardScreen({super.key});
@@ -29,6 +31,8 @@ class _PaymentDashboardScreenState extends State<PaymentDashboardScreen>
   List<ConsumerRecord> _filteredPendingCustomers = [];
 
   bool _isLoading = true;
+  String? _errorMessage;
+  String? _busyActionKey;
 
   @override
   void initState() {
@@ -45,7 +49,10 @@ class _PaymentDashboardScreenState extends State<PaymentDashboardScreen>
   }
 
   Future<void> _loadDashboardData() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
 
     try {
       final summary = await PaymentService.fetchDashboardSummary();
@@ -64,13 +71,40 @@ class _PaymentDashboardScreenState extends State<PaymentDashboardScreen>
           _allTransactions = txs;
           _allPendingCustomers = pendingCusts;
           _isLoading = false;
+          _errorMessage = null;
         });
         _applySearch(_searchCtrl.text);
       }
     } catch (e) {
       debugPrint('Error loading payment dashboard: $e');
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = e.toString().replaceAll('Exception: ', '');
+        });
+      }
     }
+  }
+
+  Future<void> _openCustomerById(String customerId) async {
+    await TapGuard.runGuarded('open_cust_$customerId', () async {
+      final customer = await AppDatabase.getConsumerRecordById(customerId);
+      if (!mounted) return;
+      if (customer == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Customer record not synced locally yet.')),
+        );
+        return;
+      }
+      final changed = await SafeNav.push<bool>(
+        context,
+        MaterialPageRoute(builder: (_) => RecordDetailScreen(initialRecord: customer)),
+        cooldownKey: 'cust_detail_$customerId',
+      );
+      if (changed == true && mounted) {
+        _loadDashboardData();
+      }
+    });
   }
 
   void _applySearch(String query) {
@@ -116,16 +150,17 @@ class _PaymentDashboardScreenState extends State<PaymentDashboardScreen>
             icon: const Icon(Icons.bar_chart_rounded),
             tooltip: 'Payment Reports',
             onPressed: () {
-              Navigator.push(
+              SafeNav.push(
                 context,
                 MaterialPageRoute(builder: (_) => const PaymentReportsScreen()),
+                cooldownKey: 'pay_reports_btn',
               );
             },
           ),
           IconButton(
             icon: const Icon(Icons.refresh_rounded),
             tooltip: 'Refresh',
-            onPressed: _loadDashboardData,
+            onPressed: _isLoading ? null : _loadDashboardData,
           ),
         ],
         bottom: TabBar(
@@ -148,7 +183,13 @@ class _PaymentDashboardScreenState extends State<PaymentDashboardScreen>
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
-          : Column(
+          : _errorMessage != null
+              ? MobileErrorRetryView(
+                  title: 'Could not load payments',
+                  message: _errorMessage!,
+                  onRetry: _loadDashboardData,
+                )
+              : Column(
               children: [
                 // Top Metrics & Search (Clean & Simple)
                 _buildTopSection(theme, isDark),
@@ -170,12 +211,14 @@ class _PaymentDashboardScreenState extends State<PaymentDashboardScreen>
         label: const Text('Record Payment', style: TextStyle(fontWeight: FontWeight.bold)),
         backgroundColor: const Color(0xFF059669),
         foregroundColor: Colors.white,
-        onPressed: () async {
-          final res = await AddPaymentDialog.show(context);
-          if (res == true) {
-            _loadDashboardData();
-          }
-        },
+        onPressed: _busyActionKey != null
+            ? null
+            : () => TapGuard.runGuarded('fab_record_payment', () async {
+                  final res = await AddPaymentDialog.show(context);
+                  if (res == true && mounted) {
+                    _loadDashboardData();
+                  }
+                }),
       ),
     );
   }
@@ -373,7 +416,10 @@ class _PaymentDashboardScreenState extends State<PaymentDashboardScreen>
                 color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
               ),
             ),
-            child: Padding(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => _openCustomerById(tx.customerId),
+              child: Padding(
               padding: const EdgeInsets.all(12),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
@@ -473,46 +519,87 @@ class _PaymentDashboardScreenState extends State<PaymentDashboardScreen>
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       IconButton(
-                        icon: const Icon(Icons.share_rounded, size: 20, color: Color(0xFF25D366)),
+                        icon: _busyActionKey == 'wa_${tx.id}'
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.share_rounded, size: 20, color: Color(0xFF25D366)),
                         tooltip: 'WhatsApp Receipt',
-                        onPressed: () async {
-                          final customer = await AppDatabase.getConsumerRecordById(tx.customerId);
-                          if (!mounted) return;
-                          if (customer != null) {
-                            await PaymentReceiptService.shareViaWhatsApp(
-                              tx: tx,
-                              customer: customer,
-                            );
-                          } else {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Customer details not found')),
-                            );
-                          }
-                        },
+                        onPressed: _busyActionKey != null
+                            ? null
+                            : () async {
+                                final messenger = ScaffoldMessenger.of(context);
+                                setState(() => _busyActionKey = 'wa_${tx.id}');
+                                try {
+                                  final customer = await AppDatabase.getConsumerRecordById(tx.customerId);
+                                  if (!mounted) return;
+                                  if (customer != null) {
+                                    await PaymentReceiptService.shareViaWhatsApp(
+                                      tx: tx,
+                                      customer: customer,
+                                    );
+                                  } else {
+                                    messenger.showSnackBar(
+                                      const SnackBar(content: Text('Customer details not found')),
+                                    );
+                                  }
+                                } catch (e) {
+                                  if (mounted) {
+                                    messenger.showSnackBar(
+                                      SnackBar(content: Text('Share failed: $e'), backgroundColor: Colors.red),
+                                    );
+                                  }
+                                } finally {
+                                  if (mounted) setState(() => _busyActionKey = null);
+                                }
+                              },
                       ),
                       IconButton(
-                        icon: const Icon(Icons.receipt_long_rounded, size: 20, color: Color(0xFF0284C7)),
+                        icon: _busyActionKey == 'pdf_${tx.id}'
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.receipt_long_rounded, size: 20, color: Color(0xFF0284C7)),
                         tooltip: 'PDF Receipt',
-                        onPressed: () async {
-                          final customer = await AppDatabase.getConsumerRecordById(tx.customerId);
-                          if (!mounted) return;
-                          if (customer != null) {
-                            final file = await PaymentReceiptService.generateReceiptPdf(
-                              tx: tx,
-                              customer: customer,
-                            );
-                            await PaymentReceiptService.openReceipt(file);
-                          } else {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Customer details not found')),
-                            );
-                          }
-                        },
+                        onPressed: _busyActionKey != null
+                            ? null
+                            : () async {
+                                final messenger = ScaffoldMessenger.of(context);
+                                setState(() => _busyActionKey = 'pdf_${tx.id}');
+                                try {
+                                  final customer = await AppDatabase.getConsumerRecordById(tx.customerId);
+                                  if (!mounted) return;
+                                  if (customer != null) {
+                                    final file = await PaymentReceiptService.generateReceiptPdf(
+                                      tx: tx,
+                                      customer: customer,
+                                    );
+                                    await PaymentReceiptService.openReceipt(file);
+                                  } else {
+                                    messenger.showSnackBar(
+                                      const SnackBar(content: Text('Customer details not found')),
+                                    );
+                                  }
+                                } catch (e) {
+                                  if (mounted) {
+                                    messenger.showSnackBar(
+                                      SnackBar(content: Text('Receipt failed: $e'), backgroundColor: Colors.red),
+                                    );
+                                  }
+                                } finally {
+                                  if (mounted) setState(() => _busyActionKey = null);
+                                }
+                              },
                       ),
                     ],
                   ),
                 ],
               ),
+            ),
             ),
           );
         },
@@ -563,7 +650,16 @@ class _PaymentDashboardScreenState extends State<PaymentDashboardScreen>
                 color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
               ),
             ),
-            child: Padding(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => SafeNav.push(
+                context,
+                MaterialPageRoute(builder: (_) => RecordDetailScreen(initialRecord: cust)),
+                cooldownKey: 'pending_cust_${cust.id ?? cust.consumerNo}',
+              ).then((changed) {
+                if (changed == true && mounted) _loadDashboardData();
+              }),
+              child: Padding(
               padding: const EdgeInsets.all(14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -619,17 +715,21 @@ class _PaymentDashboardScreenState extends State<PaymentDashboardScreen>
                           icon: const Icon(Icons.call, size: 14, color: Color(0xFF059669)),
                           label: const Text('Call', style: TextStyle(fontSize: 12)),
                           style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            minimumSize: const Size(0, 40),
                           ),
-                          onPressed: () async {
+                          onPressed: () => TapGuard.runGuarded('call_${cust.consumerNo}', () async {
+                            final messenger = ScaffoldMessenger.of(context);
                             final phone = cust.mobile!.replaceAll(RegExp(r'[^\d+]'), '');
                             final uri = Uri.parse('tel:$phone');
                             if (await canLaunchUrl(uri)) {
                               await launchUrl(uri);
+                            } else if (mounted) {
+                              messenger.showSnackBar(
+                                SnackBar(content: Text('Cannot launch dialer for $phone')),
+                              );
                             }
-                          },
+                          }),
                         ),
                         const SizedBox(width: 8),
                       ],
@@ -641,23 +741,25 @@ class _PaymentDashboardScreenState extends State<PaymentDashboardScreen>
                         ),
                         style: FilledButton.styleFrom(
                           backgroundColor: const Color(0xFF059669),
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                          minimumSize: const Size(0, 40),
                         ),
-                        onPressed: () async {
-                          final res = await AddPaymentDialog.show(
-                            context,
-                            preselectedCustomer: cust,
-                            initialAmount: cust.pendingAmount > 0 ? cust.pendingAmount : null,
-                          );
-                          if (res == true) _loadDashboardData();
-                        },
+                        onPressed: _busyActionKey != null
+                            ? null
+                            : () => TapGuard.runGuarded('collect_${cust.consumerNo}', () async {
+                                  final res = await AddPaymentDialog.show(
+                                    context,
+                                    preselectedCustomer: cust,
+                                    initialAmount: cust.pendingAmount > 0 ? cust.pendingAmount : null,
+                                  );
+                                  if (res == true && mounted) _loadDashboardData();
+                                }),
                       ),
                     ],
                   ),
                 ],
               ),
+            ),
             ),
           );
         },

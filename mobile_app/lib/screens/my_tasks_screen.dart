@@ -5,6 +5,7 @@ import '../services/office_task_service.dart';
 import '../services/supabase_service.dart';
 import '../services/app_database.dart';
 import '../widgets/create_office_task_bottom_sheet.dart';
+import '../utils/tap_guard.dart';
 import 'task_details_screen.dart';
 
 class MyTasksScreen extends StatefulWidget {
@@ -29,6 +30,7 @@ class _MyTasksScreenState extends State<MyTasksScreen>
   final TextEditingController _searchController = TextEditingController();
 
   bool _isLoading = true;
+  String? _errorMessage;
   List<OfficeTask> _allTasks = [];
   bool _filterOnlyMine = true;
   String? _currentStaffName;
@@ -82,7 +84,10 @@ class _MyTasksScreenState extends State<MyTasksScreen>
   }
 
   Future<void> _loadTasks() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
     try {
       if (_siteTypeFilter == 'Non-Subsidy') {
         _nonSubsidyIds = await AppDatabase.getNonSubsidyConsumerNos();
@@ -99,11 +104,15 @@ class _MyTasksScreenState extends State<MyTasksScreen>
         setState(() {
           _allTasks = list;
           _isLoading = false;
+          _errorMessage = null;
         });
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _isLoading = false);
+        setState(() {
+          _isLoading = false;
+          _errorMessage = e.toString().replaceAll('Exception: ', '');
+        });
       }
     }
   }
@@ -142,7 +151,7 @@ class _MyTasksScreenState extends State<MyTasksScreen>
 
   // Navigate to dedicated Task Details Screen
   Future<void> _openTaskDetails(OfficeTask task) async {
-    final updated = await Navigator.push<OfficeTask>(
+    final updated = await SafeNav.push<OfficeTask>(
       context,
       MaterialPageRoute(
         builder: (_) => TaskDetailsScreen(
@@ -150,6 +159,7 @@ class _MyTasksScreenState extends State<MyTasksScreen>
           currentStaffName: _currentStaffName,
         ),
       ),
+      cooldownKey: 'task_det_${task.id}',
     );
 
     if (updated != null && mounted) {
@@ -349,7 +359,13 @@ class _MyTasksScreenState extends State<MyTasksScreen>
 
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
-          : TabBarView(
+          : _errorMessage != null
+              ? MobileErrorRetryView(
+                  title: 'Could not load tasks',
+                  message: _errorMessage!,
+                  onRetry: _loadTasks,
+                )
+              : TabBarView(
               controller: _tabController,
               children: [
                 // 1. Pending Tab View
@@ -367,7 +383,7 @@ class _MyTasksScreenState extends State<MyTasksScreen>
           'New Task',
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
         ),
-        onPressed: () async {
+        onPressed: () => TapGuard.runGuarded('my_tasks_new', () async {
           final messenger = ScaffoldMessenger.of(context);
           final created = await CreateOfficeTaskBottomSheet.show(context);
           if (!mounted) return;
@@ -380,7 +396,7 @@ class _MyTasksScreenState extends State<MyTasksScreen>
             );
             _loadTasks();
           }
-        },
+        }),
       ),
     );
   }

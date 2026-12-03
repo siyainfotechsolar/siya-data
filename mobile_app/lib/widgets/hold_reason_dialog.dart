@@ -288,9 +288,13 @@ class _HoldReasonDialogState extends State<HoldReasonDialog> {
                           ],
                         ),
                         if (_expectedFollowupDate != null)
-                          GestureDetector(
+                          InkWell(
+                            borderRadius: BorderRadius.circular(16),
                             onTap: () => setState(() => _expectedFollowupDate = null),
-                            child: const Icon(Icons.clear, size: 14, color: Colors.grey),
+                            child: const Padding(
+                              padding: EdgeInsets.all(6),
+                              child: Icon(Icons.clear, size: 16, color: Colors.grey),
+                            ),
                           ),
                       ],
                     ),
