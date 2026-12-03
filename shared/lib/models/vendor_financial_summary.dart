@@ -60,6 +60,15 @@ class SiteFinancialDetail {
   /// Effective collection realized (Bank loan credited + customer cash)
   double get effectiveCollection => amountReceivedBySiya;
 
+  String get customerName => assignment.customerName ?? 'Customer Site';
+  String get consumerNo => assignment.consumerNo ?? 'N/A';
+  double get capacityKw => assignment.siteCapacityKw;
+  double get ratePerKw => assignment.ratePerKw;
+  double get eligibleInputGstCredit => totalEligibleInputGst;
+  double get outputGstLiability => SubVendorFinancialEngine.round2(assignment.gstBreakdown.totalGstIncluded);
+  double get goodsGst5 => SubVendorFinancialEngine.round2(assignment.gstBreakdown.gst5);
+  double get servicesGst18 => SubVendorFinancialEngine.round2(assignment.gstBreakdown.gst18);
+
   /// Net balance payable to Sub-Vendor under Net Balance model:
   /// (Collection - Material Cost - SIYA Charges - Expenses - Net GST Liability - Contractual GST Recovery - Paid to Vendor)
   double get netSubVendorBalance {
@@ -244,6 +253,29 @@ class VendorFinancialSummary {
   // Statutory Net GST Liability (70:30 Output GST on quotation - Eligible Input GST)
   final double totalNetGstLiability;
   final double totalApprovedGstRecovery;
+  final double totalOutputGst;
+  final double totalOutputGst5On70;
+  final double totalOutputGst18On30;
+  final double totalOutwardInputGst;
+
+  /// Combined Input GST given across Direct Site Materials (ITC) and Material Outwards.
+  double get totalCombinedInputGst =>
+      SubVendorFinancialEngine.round2(totalEligibleInputGst + totalOutwardInputGst);
+
+  /// Net GST amount payable after deducting Total Input GST from 70:30 Output GST.
+  double get estimatedNetGstPayable => (totalOutputGst - totalCombinedInputGst) > 0
+      ? SubVendorFinancialEngine.round2(totalOutputGst - totalCombinedInputGst)
+      : 0.0;
+
+  /// Excess Input GST credit available when Input GST exceeds 70:30 Output GST.
+  double get excessInputGstCredit => (totalCombinedInputGst - totalOutputGst) > 0
+      ? SubVendorFinancialEngine.round2(totalCombinedInputGst - totalOutputGst)
+      : 0.0;
+
+  /// Weighted average Per-kW Rate across assigned sites.
+  double get averageRatePerKw => totalCapacityKw > 0
+      ? SubVendorFinancialEngine.round2(totalVendorCharges / totalCapacityKw)
+      : 0.0;
 
   // SIYA Vendor Charges (Installed Capacity × ₹1,000/kW)
   final double totalVendorCharges;
@@ -340,6 +372,10 @@ class VendorFinancialSummary {
     required this.totalMaterialCost,
     this.totalNetGstLiability = 0.0,
     this.totalApprovedGstRecovery = 0.0,
+    this.totalOutputGst = 0.0,
+    this.totalOutputGst5On70 = 0.0,
+    this.totalOutputGst18On30 = 0.0,
+    this.totalOutwardInputGst = 0.0,
     required this.totalVendorCharges,
     required this.totalOtherExpenses,
     required this.totalSettlementAmount,
@@ -383,6 +419,7 @@ class VendorFinancialSummary {
         extraDirectAdvancesGiven > 0 ||
         extraDirectAdvanceRefunds > 0;
     double resolvedOutwardCost = extraMaterialOutwardCost;
+    double resolvedOutwardGst = 0.0;
     double resolvedDirectPay = extraDirectVendorPayments;
     double resolvedDirectAdv = extraDirectAdvancesGiven;
     double resolvedDirectRef = extraDirectAdvanceRefunds;
@@ -401,6 +438,7 @@ class VendorFinancialSummary {
         },
       );
       resolvedOutwardCost = central.totalOutwardCost;
+      resolvedOutwardGst = central.activeOutwardGst;
       resolvedDirectPay = central.directVendorPayments;
       resolvedDirectAdv = central.directAdvancesGiven;
       resolvedDirectRef = central.directAdvanceRefunds;
@@ -418,6 +456,7 @@ class VendorFinancialSummary {
     int m5TaxP = 0, m5GstP = 0, m18TaxP = 0, m18GstP = 0, mOtherTotP = 0;
     int mEligibleItcP = 0, mTotalMatP = 0, mTaxableTotP = 0;
     int chargesP = 0, expensesP = 0, netGstP = 0, gstRecovP = 0;
+    int outGstP = 0, outGst5P = 0, outGst18P = 0;
 
     final siteDetails = <SiteFinancialDetail>[];
 
@@ -475,6 +514,9 @@ class VendorFinancialSummary {
       chargesP += SubVendorFinancialEngine.toPaise(detail.vendorCharges);
       expensesP += SubVendorFinancialEngine.toPaise(detail.otherExpenses);
       netGstP += SubVendorFinancialEngine.toPaise(detail.netGstLiability);
+      outGstP += SubVendorFinancialEngine.toPaise(detail.outputGstLiability);
+      outGst5P += SubVendorFinancialEngine.toPaise(detail.goodsGst5);
+      outGst18P += SubVendorFinancialEngine.toPaise(detail.servicesGst18);
       gstRecovP += SubVendorFinancialEngine.toPaise(detail.approvedGstRecovery);
 
       siteDetails.add(detail);
@@ -533,6 +575,10 @@ class VendorFinancialSummary {
       totalMaterialCost: SubVendorFinancialEngine.fromPaise(mTotalMatP),
       totalNetGstLiability: SubVendorFinancialEngine.fromPaise(netGstP),
       totalApprovedGstRecovery: SubVendorFinancialEngine.fromPaise(gstRecovP),
+      totalOutputGst: SubVendorFinancialEngine.fromPaise(outGstP),
+      totalOutputGst5On70: SubVendorFinancialEngine.fromPaise(outGst5P),
+      totalOutputGst18On30: SubVendorFinancialEngine.fromPaise(outGst18P),
+      totalOutwardInputGst: SubVendorFinancialEngine.round2(resolvedOutwardGst),
       totalVendorCharges: SubVendorFinancialEngine.fromPaise(chargesP),
       totalOtherExpenses: SubVendorFinancialEngine.fromPaise(expensesP),
       totalSettlementAmount: SubVendorFinancialEngine.fromPaise(settlementP),

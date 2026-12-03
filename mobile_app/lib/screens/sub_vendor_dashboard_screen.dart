@@ -366,6 +366,18 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
         vendorId: _vendor?.id,
       );
 
+  VendorFinancialSummary get _financialSummary => VendorFinancialSummary.compute(
+        vendorId: _vendor?.id ?? '',
+        vendorCode: _vendor?.vendorCode ?? '',
+        vendorName: _vendor?.name ?? '',
+        assignments: _assignments,
+        allMaterials: _siteMaterials,
+        allPayouts: _payouts,
+        customerPayments: _customerPayments,
+        materialOutwards: _outwards,
+        accountLedgerEntries: _ledgerEntries,
+      );
+
   List<SubVendorMaterialOutward> get _activeOutwards => _outwards.where((o) => o.isActive).toList();
   double get _totalMaterialQty => SubVendorFinancialEngine.sumPaise(_activeOutwards, (o) => o.totalQuantity);
   double get _totalMaterialValue => SubVendorFinancialEngine.sumPaise(_activeOutwards, (o) => o.totalValue);
@@ -565,6 +577,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
   Widget _buildDashboardTab() {
     final s = _s;
     final b = _balances;
+    final f = _financialSummary;
     final payments = _ledgerEntries
         .where((e) => e.transactionType == 'MATERIAL_PAYMENT' || e.transactionType == 'ADVANCE_REFUND')
         .toList()
@@ -575,15 +588,17 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
     final loanSitesCount = _assignments.where((a) => a.isBankLoan).length;
 
     return ListView(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(12),
       children: [
+        _buildPendingBalanceHeroCard(s, b, f),
+        const SizedBox(height: 8),
         GridView.count(
           crossAxisCount: 2,
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: 8,
-          crossAxisSpacing: 8,
-          childAspectRatio: 1.75,
+          mainAxisSpacing: 6,
+          crossAxisSpacing: 6,
+          childAspectRatio: 2.1,
           children: [
             _kpiTile(
               s.totalAssignedSites,
@@ -637,44 +652,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
           b.advanceBalance > 0.01 ? _amber : _green,
           onTap: () => _tabController.animateTo(5),
         ),
-        const SizedBox(height: 10),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              ActionChip(
-                avatar: const Icon(Icons.account_balance_wallet_outlined, size: 15, color: _navy),
-                label: Text('${s.customerPayments} (${_customerPayments.length})', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
-                onPressed: () => _tabController.animateTo(4),
-              ),
-              const SizedBox(width: 6),
-              ActionChip(
-                avatar: const Icon(Icons.menu_book_outlined, size: 15, color: _navy),
-                label: Text(s.ledger, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
-                onPressed: () => _tabController.animateTo(5),
-              ),
-              const SizedBox(width: 6),
-              ActionChip(
-                avatar: const Icon(Icons.calendar_month_outlined, size: 15, color: _navy),
-                label: Text(s.monthlyStatement, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
-                onPressed: () => _tabController.animateTo(6),
-              ),
-              const SizedBox(width: 6),
-              ActionChip(
-                avatar: const Icon(Icons.notifications_active_outlined, size: 15, color: _navy),
-                label: Text('${s.notifications}${_unreadCount > 0 ? ' ($_unreadCount)' : ''}', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
-                onPressed: () => _tabController.animateTo(7),
-              ),
-              const SizedBox(width: 6),
-              ActionChip(
-                avatar: const Icon(Icons.person_outline, size: 15, color: _navy),
-                label: Text(s.myProfile, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
-                onPressed: () => _tabController.animateTo(8),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
         _sectionCard(
           title: 'Assigned Sites (Cash vs Loan)',
           onMore: () => _openSitesTabWithFilter('All'),
@@ -746,6 +724,47 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
             );
           }).toList(),
         ),
+        const SizedBox(height: 12),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              ActionChip(
+                avatar: const Icon(Icons.account_balance_wallet_outlined, size: 15, color: _navy),
+                label: Text('${s.customerPayments} (${_customerPayments.length})', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                onPressed: () => _tabController.animateTo(4),
+              ),
+              const SizedBox(width: 6),
+              ActionChip(
+                avatar: const Icon(Icons.menu_book_outlined, size: 15, color: _navy),
+                label: Text(s.ledger, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                onPressed: () => _tabController.animateTo(5),
+              ),
+              const SizedBox(width: 6),
+              ActionChip(
+                avatar: const Icon(Icons.calendar_month_outlined, size: 15, color: _navy),
+                label: Text(s.monthlyStatement, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                onPressed: () => _tabController.animateTo(6),
+              ),
+              const SizedBox(width: 6),
+              ActionChip(
+                avatar: const Icon(Icons.notifications_active_outlined, size: 15, color: _navy),
+                label: Text('${s.notifications}${_unreadCount > 0 ? ' ($_unreadCount)' : ''}', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                onPressed: () => _tabController.animateTo(7),
+              ),
+              const SizedBox(width: 6),
+              ActionChip(
+                avatar: const Icon(Icons.person_outline, size: 15, color: _navy),
+                label: Text(s.myProfile, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                onPressed: () => _tabController.animateTo(8),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        _buildGstInputOutputDashboardCard(s, f),
+        const SizedBox(height: 12),
+        _buildPerKwChargesDashboardCard(s, f),
         const SizedBox(height: 12),
         _sectionCard(
           title: s.materialOutward,
@@ -3027,6 +3046,10 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
             s.closingAdvanceBalance: _currency.format(stmt.closingAdvanceBalance),
           },
         ),
+        const SizedBox(height: 12),
+        _buildGstInputOutputDashboardCard(s, _financialSummary),
+        const SizedBox(height: 12),
+        _buildPerKwChargesDashboardCard(s, _financialSummary, showAllRows: true),
       ],
     );
   }
@@ -3371,46 +3394,427 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
               ),
             ),
             actions: [
-              TextButton(
-                onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
-                child: const Text('Cancel'),
-              ),
-              ElevatedButton(
-                onPressed: isSubmitting
-                    ? null
-                    : () async {
-                        if (p1.text.length < 6 || p1.text != p2.text) {
-                          setDlgState(() => formError = 'Passwords must match and be at least 6 characters.');
-                          return;
-                        }
+          TextButton(
+            onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: isSubmitting
+                ? null
+                : () async {
+                    if (p1.text.length < 6 || p1.text != p2.text) {
+                      setDlgState(() => formError = 'Passwords must match and be at least 6 characters.');
+                      return;
+                    }
+                    setDlgState(() {
+                      isSubmitting = true;
+                      formError = null;
+                    });
+                    try {
+                      await SupabaseService.client.auth.updateUser(UserAttributes(password: p1.text));
+                      if (ctx.mounted) Navigator.pop(ctx);
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Password changed successfully!'), backgroundColor: _green),
+                        );
+                      }
+                    } catch (e) {
+                      if (ctx.mounted) {
                         setDlgState(() {
-                          isSubmitting = true;
-                          formError = null;
+                          isSubmitting = false;
+                          formError = 'Error: $e';
                         });
-                        try {
-                          await SupabaseService.client.auth.updateUser(UserAttributes(password: p1.text));
-                          if (ctx.mounted) Navigator.pop(ctx);
-                          if (mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Password changed successfully!'), backgroundColor: _green),
-                            );
-                          }
-                        } catch (e) {
-                          if (ctx.mounted) {
-                            setDlgState(() {
-                              isSubmitting = false;
-                              formError = 'Error: $e';
-                            });
-                          }
-                        }
-                      },
-                child: isSubmitting
-                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Text('Update Password'),
+                      }
+                    }
+                  },
+            child: isSubmitting
+                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Text('Update Password'),
+          ),
+        ],
+      ),
+    ),
+    ),
+  );
+  }
+
+  Widget _buildPendingBalanceHeroCard(
+    SubVendorStrings s,
+    SubVendorSeparatedBalances b,
+    VendorFinancialSummary f,
+  ) {
+    final isPayable = f.netSettlementPayable >= 0;
+    final hasExcessCredit = f.excessInputGstCredit > 0.01;
+    final matDueLabel = b.materialReceivableBalance > 0.01
+        ? '${_currency.format(b.materialReceivableBalance)} Due'
+        : 'Settled';
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () => _showBalanceBreakdownSheet(f, b),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: isPayable
+                ? const [Color(0xFF065F46), Color(0xFF047857)]
+                : const [Color(0xFF991B1B), Color(0xFFDC2626)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  isPayable ? Icons.account_balance_wallet : Icons.warning_amber_rounded,
+                  color: Colors.white,
+                  size: 16,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    s.pendingBalanceSummary,
+                    style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.bold),
+                  ),
+                ),
+                const Text('Details ›', style: TextStyle(color: Colors.white70, fontSize: 10.5)),
+              ],
+            ),
+            const SizedBox(height: 3),
+            Text(
+              '${isPayable ? s.netPayableToVendor : s.recoverableFromVendor}: ${_currency.format(f.netSettlementPayable.abs())}',
+              style: const TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 5),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  _heroMiniChip('Material Due', matDueLabel),
+                  const SizedBox(width: 6),
+                  _heroMiniChip('Advance', _currency.format(b.advanceBalance.abs())),
+                  const SizedBox(width: 6),
+                  _heroMiniChip('Customer Due', _currency.format(f.totalCustomerOutstanding)),
+                  const SizedBox(width: 6),
+                  _heroMiniChip(
+                    hasExcessCredit ? 'Input Credit' : 'GST Payable',
+                    _currency.format(hasExcessCredit ? f.excessInputGstCredit : f.estimatedNetGstPayable),
+                  ),
+                  const SizedBox(width: 6),
+                  _heroMiniChip('Per-kW Charges', _currency.format(f.totalVendorCharges)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _heroMiniChip(String label, String value) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        '$label: $value',
+        style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
+      ),
+    );
+  }
+
+  Widget _buildGstInputOutputDashboardCard(SubVendorStrings s, VendorFinancialSummary f) {
+    final hasExcess = f.excessInputGstCredit > 0.01;
+    return Card(
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: const BorderSide(color: Color(0xFFCBD5E1)),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => _showGstInputOutputBreakdownSheet(f),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.calculate_outlined, size: 17, color: Color(0xFF7C3AED)),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      s.gstInputVsOutputTitle,
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: _navy),
+                    ),
+                  ),
+                  const Text('Breakdown ›', style: TextStyle(fontSize: 11, color: _navy, fontWeight: FontWeight.w600)),
+                ],
+              ),
+              const SizedBox(height: 8),
+              _detailKvRow(s.outputGstLiability, _currency.format(f.totalOutputGst), bold: true),
+              _detailKvRow(
+                '  (70% @ 5%: ${_currency.format(f.totalOutputGst5On70)} + 30% @ 18%: ${_currency.format(f.totalOutputGst18On30)})',
+                '',
+              ),
+              _detailKvRow(
+                s.gstInputGiven,
+                '- ${_currency.format(f.totalCombinedInputGst)}',
+                valueColor: _green,
+                bold: true,
+              ),
+              _detailKvRow(
+                '  (Site ITC: ${_currency.format(f.totalEligibleInputGst)} + Outward GST: ${_currency.format(f.totalOutwardInputGst)})',
+                '',
+              ),
+              const Divider(height: 12),
+              _detailKvRow(
+                hasExcess ? s.excessInputCredit : s.netGstToPay,
+                _currency.format(hasExcess ? f.excessInputGstCredit : f.estimatedNetGstPayable),
+                bold: true,
+                valueColor: hasExcess ? _green : const Color(0xFFB45309),
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildPerKwChargesDashboardCard(
+    SubVendorStrings s,
+    VendorFinancialSummary f, {
+    bool showAllRows = false,
+  }) {
+    final rows = showAllRows ? f.siteDetails : f.siteDetails.take(3).toList();
+    return Card(
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: const BorderSide(color: Color(0xFFCBD5E1)),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => _showPerKwChargesStatementSheet(f),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.bolt, size: 17, color: _navy),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      s.perKwChargesStatement,
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: _navy),
+                    ),
+                  ),
+                  const Text('Full Statement ›', style: TextStyle(fontSize: 11, color: _navy, fontWeight: FontWeight.w600)),
+                ],
+              ),
+              const SizedBox(height: 8),
+              _detailKvRow(
+                'Total Capacity (${f.totalCapacityKw.toStringAsFixed(2)} kW × ${_currency.format(f.averageRatePerKw)}/kW avg)',
+                _currency.format(f.totalVendorCharges),
+                bold: true,
+                valueColor: _navy,
+              ),
+              if (rows.isNotEmpty) const Divider(height: 12),
+              ...rows.map((d) => Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${d.customerName} (${d.capacityKw.toStringAsFixed(2)} kW × ${_currency.format(d.ratePerKw)})',
+                            style: const TextStyle(fontSize: 11.5, color: Color(0xFF334155)),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          _currency.format(d.vendorCharges),
+                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: _navy),
+                        ),
+                      ],
+                    ),
+                  )),
+              if (!showAllRows && f.siteDetails.length > 3)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    '+ ${f.siteDetails.length - 3} more sites — tap for complete Per-kW Statement',
+                    style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showBalanceBreakdownSheet(VendorFinancialSummary f, SubVendorSeparatedBalances b) {
+    final isPayable = f.netSettlementPayable >= 0;
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      builder: (_) => _detailSheetShell(
+        title: _s.pendingBalanceSummary,
+        subtitle: '${_vendor?.name ?? 'Sub-Vendor'} (${_vendor?.vendorCode ?? ''})',
+        accent: isPayable ? _green : _red,
+        body: [
+          _detailKvRow(
+            isPayable ? _s.netPayableToVendor : _s.recoverableFromVendor,
+            _currency.format(f.netSettlementPayable.abs()),
+            bold: true,
+            valueColor: isPayable ? _green : _red,
+          ),
+          const Divider(),
+          _detailKvRow('Customer Collections Realized (+)', _currency.format(f.effectiveTotalCollection), valueColor: _green),
+          if (f.totalDirectVendorPayments > 0)
+            _detailKvRow('Direct Material Payments Paid to SIYA (+)', _currency.format(f.totalDirectVendorPayments), valueColor: _green),
+          if (f.totalDirectAdvanceRefunds > 0)
+            _detailKvRow('Advance Refunds Received (+)', _currency.format(f.totalDirectAdvanceRefunds), valueColor: _green),
+          _detailKvRow('Less: Site Material Cost (-)', _currency.format(f.totalMaterialCost), valueColor: _red),
+          if (f.totalMaterialOutwardCost > 0)
+            _detailKvRow('Less: Unallocated Material Outward (-)', _currency.format(f.totalMaterialOutwardCost), valueColor: _red),
+          _detailKvRow('Less: SIYA Per-kW Charges (-)', _currency.format(f.totalVendorCharges), valueColor: _red),
+          _detailKvRow('Less: Net GST Liability (-)', _currency.format(f.totalNetGstLiability), valueColor: _red),
+          if (f.totalOtherExpenses > 0)
+            _detailKvRow('Less: Approved Expenses (-)', _currency.format(f.totalOtherExpenses), valueColor: _red),
+          _detailKvRow('Less: Payouts & Advances Paid (-)', _currency.format(f.combinedPaidAndAdvances), valueColor: _red),
+          const Divider(),
+          _detailKvRow('Passbook Material Receivable Due', _currency.format(b.materialReceivableBalance.abs()), bold: true),
+          _detailKvRow('Passbook Advance Balance', _currency.format(b.advanceBalance.abs()), bold: true),
+          _detailKvRow('Customer Site Pending (All Sites)', _currency.format(f.totalCustomerOutstanding), bold: true),
+        ],
+      ),
+    );
+  }
+
+  void _showGstInputOutputBreakdownSheet(VendorFinancialSummary f) {
+    final hasExcess = f.excessInputGstCredit > 0.01;
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      builder: (_) => _detailSheetShell(
+        title: _s.gstInputVsOutputTitle,
+        subtitle: 'Formula: 70% Goods @ 5% + 30% Services @ 18% − Input GST (ITC)',
+        accent: const Color(0xFF7C3AED),
+        body: [
+          _detailKvRow(_s.outputGstLiability, _currency.format(f.totalOutputGst), bold: true),
+          _detailKvRow('  70% Supply Goods GST @ 5%', _currency.format(f.totalOutputGst5On70)),
+          _detailKvRow('  30% Services / BOS GST @ 18%', _currency.format(f.totalOutputGst18On30)),
+          const Divider(),
+          _detailKvRow(_s.gstInputGiven, _currency.format(f.totalCombinedInputGst), bold: true, valueColor: _green),
+          _detailKvRow('  Site-Allocated Material ITC', _currency.format(f.totalEligibleInputGst)),
+          _detailKvRow('  Material Outward Input GST', _currency.format(f.totalOutwardInputGst)),
+          const Divider(),
+          _detailKvRow(
+            hasExcess ? _s.excessInputCredit : _s.netGstToPay,
+            _currency.format(hasExcess ? f.excessInputGstCredit : f.estimatedNetGstPayable),
+            bold: true,
+            valueColor: hasExcess ? _green : const Color(0xFFB45309),
+          ),
+          if (f.siteDetails.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            const Text('Site-Wise GST Input vs Output:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5, color: _navy)),
+            const SizedBox(height: 6),
+            ...f.siteDetails.map((d) => Container(
+                  margin: const EdgeInsets.only(bottom: 6),
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('${d.customerName} (${d.consumerNo})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: _navy)),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Output GST: ${_currency.format(d.outputGstLiability)}  |  Input ITC: ${_currency.format(d.eligibleInputGstCredit)}  |  Net GST: ${_currency.format(d.netGstLiability)}',
+                        style: const TextStyle(fontSize: 11.5, color: Color(0xFF334155)),
+                      ),
+                    ],
+                  ),
+                )),
+          ],
+        ],
+      ),
+    );
+  }
+
+  void _showPerKwChargesStatementSheet(VendorFinancialSummary f) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      builder: (_) => _detailSheetShell(
+        title: _s.perKwChargesStatement,
+        subtitle: '${f.totalAssignedSites} Sites • ${f.totalCapacityKw.toStringAsFixed(2)} kW • Avg ${_currency.format(f.averageRatePerKw)}/kW',
+        accent: _navy,
+        body: [
+          _detailKvRow(_s.totalPerKwCharges, _currency.format(f.totalVendorCharges), bold: true, valueColor: _navy),
+          _detailKvRow('Total Assigned Capacity', '${f.totalCapacityKw.toStringAsFixed(2)} kW'),
+          _detailKvRow('Total Site Quotation', _currency.format(f.totalSiteAmount)),
+          _detailKvRow('Customer Collected', _currency.format(f.totalCustomerCollection), valueColor: _green),
+          _detailKvRow('Customer Balance Due', _currency.format(f.totalCustomerOutstanding), valueColor: _amber),
+          const Divider(),
+          if (f.siteDetails.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Text('No assigned sites for Per-kW charges yet.'),
+            )
+          else
+            ...f.siteDetails.map((d) => Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${d.customerName} (${d.consumerNo})',
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5, color: _navy),
+                            ),
+                          ),
+                          Text(
+                            _currency.format(d.vendorCharges),
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: _navy),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        '${d.capacityKw.toStringAsFixed(2)} kW × ${_currency.format(d.ratePerKw)}/kW  •  Quote: ${_currency.format(d.totalSiteAmount)}  •  Due: ${_currency.format(d.customerOutstanding)}',
+                        style: const TextStyle(fontSize: 11.5, color: Color(0xFF475569)),
+                      ),
+                    ],
+                  ),
+                )),
+        ],
       ),
     );
   }

@@ -255,6 +255,18 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
         vendorId: _vendor?.id,
       );
 
+  VendorFinancialSummary get _financialSummary => VendorFinancialSummary.compute(
+        vendorId: _vendor?.id ?? '',
+        vendorCode: _vendor?.vendorCode ?? '',
+        vendorName: _vendor?.name ?? '',
+        assignments: _assignments,
+        allMaterials: _siteMaterials,
+        allPayouts: _payouts,
+        customerPayments: _customerPayments,
+        materialOutwards: _outwards,
+        accountLedgerEntries: _ledgerEntries,
+      );
+
   List<SubVendorMaterialOutward> get _activeOutwards =>
       _outwards.where((o) => o.isActive).toList();
 
@@ -437,6 +449,7 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
   Widget _buildDashboardTab() {
     final s = _s;
     final b = _balances;
+    final f = _financialSummary;
     final paymentEntries = _ledgerEntries
         .where((e) => e.transactionType == 'MATERIAL_PAYMENT' || e.transactionType == 'ADVANCE_REFUND')
         .toList()
@@ -451,6 +464,8 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          _buildPendingBalanceHeroBanner(s, b, f),
+          const SizedBox(height: 16),
           Wrap(
             spacing: 12,
             runSpacing: 12,
@@ -486,6 +501,15 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
                 b.advanceBalance > 0.01 ? _amber : _green,
                 onTap: () => _tabController.animateTo(5),
               ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: _buildWebGstInputOutputCard(s, f)),
+              const SizedBox(width: 14),
+              Expanded(child: _buildWebPerKwChargesCard(s, f)),
             ],
           ),
           const SizedBox(height: 18),
@@ -2257,6 +2281,10 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
               s.closingAdvanceBalance: _currency.format(stmt.closingAdvanceBalance),
             },
           ),
+          const SizedBox(height: 14),
+          _buildWebGstInputOutputCard(s, _financialSummary),
+          const SizedBox(height: 14),
+          _buildWebPerKwChargesCard(s, _financialSummary, showAllRows: true),
         ],
       ),
     );
@@ -2570,6 +2598,235 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildPendingBalanceHeroBanner(
+    SubVendorStrings s,
+    SubVendorSeparatedBalances b,
+    VendorFinancialSummary f,
+  ) {
+    final isPayable = f.netSettlementPayable >= 0;
+    final hasExcess = f.excessInputGstCredit > 0.01;
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () => _showWebBalanceBreakdownDialog(f, b),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: isPayable
+                ? const [Color(0xFF065F46), Color(0xFF047857)]
+                : const [Color(0xFF991B1B), Color(0xFFDC2626)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(isPayable ? Icons.account_balance_wallet : Icons.warning_amber_rounded, color: Colors.white),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '${s.pendingBalanceSummary} — ${isPayable ? s.netPayableToVendor : s.recoverableFromVendor}: ${_currency.format(f.netSettlementPayable.abs())}',
+                    style: const TextStyle(color: Colors.white, fontSize: 15.5, fontWeight: FontWeight.bold),
+                  ),
+                ),
+                const Text('Full Breakdown ›', style: TextStyle(color: Colors.white70, fontSize: 12)),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 10,
+              runSpacing: 6,
+              children: [
+                _webHeroBadge('Material Due', b.materialReceivableBalance > 0.01 ? _currency.format(b.materialReceivableBalance) : 'Settled'),
+                _webHeroBadge('Advance Balance', _currency.format(b.advanceBalance.abs())),
+                _webHeroBadge('Customer Due', _currency.format(f.totalCustomerOutstanding)),
+                _webHeroBadge(hasExcess ? 'Excess Input GST Credit' : 'Net GST Payable', _currency.format(hasExcess ? f.excessInputGstCredit : f.estimatedNetGstPayable)),
+                _webHeroBadge('Per-kW Charges (${f.totalCapacityKw.toStringAsFixed(2)} kW)', _currency.format(f.totalVendorCharges)),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _webHeroBadge(String label, String value) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.18),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text('$label: $value', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
+    );
+  }
+
+  Widget _buildWebGstInputOutputCard(SubVendorStrings s, VendorFinancialSummary f) {
+    final hasExcess = f.excessInputGstCredit > 0.01;
+    return Card(
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: const BorderSide(color: Color(0xFFCBD5E1)),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => _showWebGstInputOutputDialog(f),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(s.gstInputVsOutputTitle, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: _navy)),
+                  const Text('Site Details ›', style: TextStyle(fontSize: 11.5, color: _navy, fontWeight: FontWeight.w600)),
+                ],
+              ),
+              const SizedBox(height: 8),
+              _kv(s.outputGstLiability, _currency.format(f.totalOutputGst)),
+              _kv('  70% @ 5% + 30% @ 18%', '${_currency.format(f.totalOutputGst5On70)} + ${_currency.format(f.totalOutputGst18On30)}'),
+              _kv(s.gstInputGiven, '- ${_currency.format(f.totalCombinedInputGst)}', color: _green),
+              _kv('  Site ITC + Outward GST', '${_currency.format(f.totalEligibleInputGst)} + ${_currency.format(f.totalOutwardInputGst)}'),
+              const Divider(height: 12),
+              _kv(
+                hasExcess ? s.excessInputCredit : s.netGstToPay,
+                _currency.format(hasExcess ? f.excessInputGstCredit : f.estimatedNetGstPayable),
+                color: hasExcess ? _green : const Color(0xFFB45309),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWebPerKwChargesCard(SubVendorStrings s, VendorFinancialSummary f, {bool showAllRows = false}) {
+    final rows = showAllRows ? f.siteDetails : f.siteDetails.take(4).toList();
+    return Card(
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: const BorderSide(color: Color(0xFFCBD5E1)),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => _showWebPerKwChargesDialog(f),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(s.perKwChargesStatement, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: _navy)),
+                  const Text('Full Statement ›', style: TextStyle(fontSize: 11.5, color: _navy, fontWeight: FontWeight.w600)),
+                ],
+              ),
+              const SizedBox(height: 8),
+              _kv('Total (${f.totalCapacityKw.toStringAsFixed(2)} kW × ${_currency.format(f.averageRatePerKw)}/kW)', _currency.format(f.totalVendorCharges), color: _navy),
+              if (rows.isNotEmpty) const Divider(height: 12),
+              ...rows.map((d) => Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${d.customerName} (${d.capacityKw.toStringAsFixed(2)} kW × ${_currency.format(d.ratePerKw)})',
+                            style: const TextStyle(fontSize: 12, color: Color(0xFF334155)),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        Text(_currency.format(d.vendorCharges), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: _navy)),
+                      ],
+                    ),
+                  )),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showWebBalanceBreakdownDialog(VendorFinancialSummary f, SubVendorSeparatedBalances b) {
+    final isPayable = f.netSettlementPayable >= 0;
+    _showDetailDialogShell(
+      title: _s.pendingBalanceSummary,
+      subtitle: '${_vendor?.name ?? 'Sub-Vendor'} (${_vendor?.vendorCode ?? ''})',
+      rows: [
+        _kv(
+          isPayable ? _s.netPayableToVendor : _s.recoverableFromVendor,
+          _currency.format(f.netSettlementPayable.abs()),
+          color: isPayable ? _green : _red,
+        ),
+        _kv('Customer Collections (+)', _currency.format(f.effectiveTotalCollection), color: _green),
+        _kv('Direct Material Payments (+)', _currency.format(f.totalDirectVendorPayments), color: _green),
+        _kv('Advance Refunds (+)', _currency.format(f.totalDirectAdvanceRefunds), color: _green),
+        _kv('Less: Site Material Cost (-)', _currency.format(f.totalMaterialCost), color: _red),
+        _kv('Less: Unallocated Outwards (-)', _currency.format(f.totalMaterialOutwardCost), color: _red),
+        _kv('Less: SIYA Per-kW Charges (-)', _currency.format(f.totalVendorCharges), color: _red),
+        _kv('Less: Net GST Liability (-)', _currency.format(f.totalNetGstLiability), color: _red),
+        _kv('Less: Payouts & Advances (-)', _currency.format(f.combinedPaidAndAdvances), color: _red),
+        _kv('Passbook Material Due', _currency.format(b.materialReceivableBalance.abs())),
+        _kv('Customer Site Pending', _currency.format(f.totalCustomerOutstanding)),
+      ],
+    );
+  }
+
+  void _showWebGstInputOutputDialog(VendorFinancialSummary f) {
+    final hasExcess = f.excessInputGstCredit > 0.01;
+    _showDetailDialogShell(
+      title: _s.gstInputVsOutputTitle,
+      subtitle: '70% Goods @ 5% + 30% Services @ 18% minus Input GST (ITC)',
+      rows: [
+        _kv(_s.outputGstLiability, _currency.format(f.totalOutputGst)),
+        _kv('70% Supply Goods GST (5%)', _currency.format(f.totalOutputGst5On70)),
+        _kv('30% Services / BOS GST (18%)', _currency.format(f.totalOutputGst18On30)),
+        _kv(_s.gstInputGiven, _currency.format(f.totalCombinedInputGst), color: _green),
+        _kv('Site-Allocated Material ITC', _currency.format(f.totalEligibleInputGst)),
+        _kv('Material Outward Input GST', _currency.format(f.totalOutwardInputGst)),
+        _kv(
+          hasExcess ? _s.excessInputCredit : _s.netGstToPay,
+          _currency.format(hasExcess ? f.excessInputGstCredit : f.estimatedNetGstPayable),
+          color: hasExcess ? _green : const Color(0xFFB45309),
+        ),
+        ...f.siteDetails.map(
+          (d) => _kv(
+            d.customerName,
+            'Output ${_currency.format(d.outputGstLiability)} − ITC ${_currency.format(d.eligibleInputGstCredit)} = ${_currency.format(d.netGstLiability)}',
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _showWebPerKwChargesDialog(VendorFinancialSummary f) {
+    _showDetailDialogShell(
+      title: _s.perKwChargesStatement,
+      subtitle: '${f.totalAssignedSites} Sites • ${f.totalCapacityKw.toStringAsFixed(2)} kW',
+      rows: [
+        _kv(_s.totalPerKwCharges, _currency.format(f.totalVendorCharges), color: _navy),
+        _kv('Average Rate / kW', _currency.format(f.averageRatePerKw)),
+        _kv('Total Quotation', _currency.format(f.totalSiteAmount)),
+        _kv('Total Customer Due', _currency.format(f.totalCustomerOutstanding)),
+        ...f.siteDetails.map(
+          (d) => _kv(
+            '${d.customerName} (${d.consumerNo})',
+            '${d.capacityKw.toStringAsFixed(2)} kW × ${_currency.format(d.ratePerKw)} = ${_currency.format(d.vendorCharges)}',
+            color: _navy,
+          ),
+        ),
+      ],
     );
   }
 }

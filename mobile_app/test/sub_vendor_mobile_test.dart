@@ -1339,9 +1339,13 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Tap Customer Payments shortcut chip on Dashboard & verify Customer Payments tab content opens
+      // Scroll vertical ListView until Customer Payments shortcut chip is built & visible, then tap
+      final verticalScroll = find.byWidgetPredicate(
+        (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+      ).first;
       final cpChip = find.textContaining('Customer Payments (1)');
-      await tester.ensureVisible(cpChip);
+      await tester.scrollUntilVisible(cpChip, 200, scrollable: verticalScroll);
+      await tester.pumpAndSettle();
       await tester.tap(cpChip);
       await tester.pumpAndSettle();
       expect(find.textContaining('RCP-505'), findsOneWidget);
@@ -1354,6 +1358,179 @@ void main() {
 
       expect(find.textContaining('Quotation Ref: SIYA-Q-2026-505'), findsOneWidget);
       expect(find.textContaining('Taxable (70:30):'), findsOneWidget);
+    });
+
+    test('19. VendorFinancialSummary calculates GST Output vs Input, Net GST Payable, and Per-kW Charges cleanly', () {
+      const vid = 'vnd-fin-19';
+      final siteA = VendorSiteAssignment(
+        id: 'asg-fin-1',
+        vendorId: vid,
+        customerId: 'cust-fin-1',
+        customerName: 'Ramesh Shinde',
+        consumerNo: '100200300',
+        siteCapacityKw: 4.0,
+        ratePerKw: 1500.0,
+        vendorCharges: 6000.0,
+        paymentType: 'Cash Customer',
+        quotationTotalAmount: 210000.0,
+        totalCustomerSiteAmount: 210000.0,
+        assignedDate: DateTime(2026, 11, 10),
+      );
+      final matSite = VendorMaterialTransaction(
+        id: 'mat-fin-1',
+        vendorId: vid,
+        assignmentId: 'asg-fin-1',
+        customerId: 'cust-fin-1',
+        transactionType: 'ISSUE',
+        transactionDate: DateTime(2026, 11, 11),
+        itemName: '550W Solar Panels',
+        itemCategory: 'SOLAR_PANEL',
+        quantity: 8,
+        unitRate: 10000,
+        gstRate: 5.0,
+        taxableAmount: 80000,
+        gstAmount: 4000,
+        totalAmount: 84000,
+        isItcEligible: true,
+      );
+      final outwardUnalloc = SubVendorMaterialOutward(
+        id: 'out-fin-1',
+        outwardNumber: 'OUT-20261112-0009',
+        vendorId: vid,
+        vendorName: 'Omkar Solar',
+        outwardDate: DateTime(2026, 11, 12),
+        totalItems: 1,
+        totalQuantity: 2,
+        subtotal: 20000,
+        totalGst: 3600,
+        totalValue: 23600,
+        status: 'Active',
+      );
+
+      final summary = VendorFinancialSummary.compute(
+        vendorId: vid,
+        vendorCode: 'VND-19',
+        vendorName: 'Omkar Solar',
+        assignments: [siteA],
+        allMaterials: [matSite],
+        allPayouts: const [],
+        materialOutwards: [outwardUnalloc],
+      );
+
+      final expected7030 = SolarQuotationGstBreakdown.calculate(210000.0);
+      expect(summary.totalCapacityKw, 4.0);
+      expect(summary.totalVendorCharges, 6000.0);
+      expect(summary.averageRatePerKw, 1500.0);
+      expect(summary.totalOutputGst, SubVendorFinancialEngine.round2(expected7030.totalGstIncluded));
+      expect(summary.totalEligibleInputGst, 4000.0);
+      expect(summary.totalOutwardInputGst, 3600.0);
+      expect(summary.totalCombinedInputGst, 7600.0);
+      expect(
+        summary.estimatedNetGstPayable,
+        SubVendorFinancialEngine.round2(summary.totalOutputGst - 7600.0),
+      );
+      expect(summary.excessInputGstCredit, 0.0);
+    });
+
+    testWidgets('20. Mobile Dashboard shows Amount Pending banner, GST Input/Output card & Per-kW Charges Statement', (tester) async {
+      tester.view.physicalSize = const Size(390, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      const vid = 'vnd-dash-20';
+      final vendor = SubVendor(
+        id: vid,
+        vendorCode: 'SIYA-VND-20',
+        name: 'Omkar Solar',
+        mobile: '9876543210',
+        email: 'omkar20@vendor.siyasolar.com',
+        status: 'Active',
+      );
+      final site = VendorSiteAssignment(
+        id: 'asg-20',
+        vendorId: vid,
+        customerId: 'cust-20',
+        customerName: 'Vijay Deshmukh',
+        consumerNo: '5544332211',
+        siteCapacityKw: 5.0,
+        ratePerKw: 1200.0,
+        vendorCharges: 6000.0,
+        paymentType: 'Cash Customer',
+        quotationTotalAmount: 300000.0,
+        totalCustomerSiteAmount: 300000.0,
+        assignedDate: DateTime(2026, 11, 15),
+      );
+      final outward = SubVendorMaterialOutward(
+        id: 'out-20',
+        outwardNumber: 'OUT-20261116-0020',
+        vendorId: vid,
+        vendorName: 'Omkar Solar',
+        assignmentId: 'asg-20',
+        outwardDate: DateTime(2026, 11, 16),
+        totalItems: 1,
+        totalQuantity: 5,
+        subtotal: 100000,
+        totalGst: 5000,
+        totalValue: 105000,
+        status: 'Active',
+        items: const [
+          SubVendorMaterialOutwardItem(
+            id: 'oi-20',
+            outwardId: 'out-20',
+            materialName: 'Mono PERC Panel',
+            quantity: 5,
+            unitRate: 20000,
+            gstPercentage: 5.0,
+            gstMode: 'EXCLUSIVE',
+            taxSupplyType: 'INTRA_STATE',
+            taxCategory: 'TAXABLE',
+            baseAmount: 100000,
+            gstAmount: 5000,
+            cgstPercentage: 2.5,
+            cgstAmount: 2500,
+            sgstPercentage: 2.5,
+            sgstAmount: 2500,
+            totalPrice: 105000,
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SubVendorMobileDashboardScreen(
+            preloadedVendor: vendor,
+            preloadedAssignments: [site],
+            preloadedOutwards: [outward],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Verify top Pending Amount & Balance Summary hero banner renders immediately
+      expect(find.text('Amount Pending & Balance Summary'), findsOneWidget);
+      expect(find.textContaining('Per-kW Charges:'), findsOneWidget);
+
+      // Scroll vertical ListView to GST Input/Output & Per-kW Charges Statement cards
+      final verticalScroll = find.byWidgetPredicate(
+        (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+      ).first;
+      final gstTitle = find.text('GST Input vs Output & Payable');
+      await tester.scrollUntilVisible(gstTitle, 200, scrollable: verticalScroll);
+      await tester.pumpAndSettle();
+      expect(gstTitle, findsOneWidget);
+      expect(find.text('Output GST (70:30 Quotation)'), findsOneWidget);
+      expect(find.text('Input GST (ITC Given)'), findsOneWidget);
+
+      final perKwTitle = find.text('Per-kW Charges Statement');
+      await tester.scrollUntilVisible(perKwTitle, 200, scrollable: verticalScroll);
+      await tester.pumpAndSettle();
+      expect(perKwTitle, findsOneWidget);
+      expect(find.textContaining('5.00 kW'), findsWidgets);
+
+      // Tap Per-kW Charges Statement card & verify full breakdown modal opens
+      await tester.tap(perKwTitle);
+      await tester.pumpAndSettle();
+      expect(find.text('Vijay Deshmukh (5544332211)'), findsOneWidget);
     });
   });
 }

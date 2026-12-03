@@ -45,6 +45,18 @@ class SubVendorStrings {
   String get totalPaymentReceived => t('Total Payment Received', 'एकूण जमा पेमेंट');
   String get materialReceivableBalance => t('Material Receivable Balance', 'मटेरियल येणे बाकी');
   String get advanceDepositBalance => t('Advance / Deposit Balance', 'अ‍ॅडव्हान्स / डिपॉझिट शिल्लक');
+  String get pendingBalanceSummary => t('Amount Pending & Balance Summary', 'बाकी रक्कम व शिल्लक तपशील');
+  String get finalSettlementBalance => t('Final Net Balance', 'अखेरची निव्वळ शिल्लक');
+  String get netPayableToVendor => t('Payable to You', 'तुम्हाला देणे बाकी');
+  String get recoverableFromVendor => t('Pending / Recoverable from You', 'तुमच्याकडून येणे बाकी');
+  String get gstInputVsOutputTitle => t('GST Input vs Output & Payable', 'जीएसटी इनपुट, आउटपुट व देय रक्कम');
+  String get gstInputGiven => t('Input GST (ITC Given)', 'दिलेले जीएसटी इनपुट (ITC)');
+  String get outputGstLiability => t('Output GST (70:30 Quotation)', 'आउटपुट जीएसटी (७०:३० कोटेशन)');
+  String get netGstToPay => t('Net GST Payable (Output - Input)', 'भरावी लागणारी निव्वळ जीएसटी');
+  String get excessInputCredit => t('Excess Input GST Credit', 'शिल्लक इनपुट जीएसटी क्रेडिट');
+  String get perKwChargesStatement => t('Per-kW Charges Statement', 'प्रती kW शुल्क विवरणपत्र');
+  String get perKwRate => t('Rate / kW', 'दर / kW');
+  String get totalPerKwCharges => t('Total Per-kW Charges', 'एकूण प्रती kW शुल्क');
 
   // Ledger Sections
   String get materialAccount => t('A. Material Account', 'अ. मटेरियल खाते');
