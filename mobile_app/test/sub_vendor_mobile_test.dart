@@ -1128,5 +1128,107 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Account Category'), findsOneWidget);
     });
+
+    testWidgets('16. Site Issues combines Direct Site Issues and Site-linked Outwards (via assignment or remarks)', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      const vid = 'vnd-site-issues-all';
+      final testVendor = SubVendor(
+        id: vid,
+        vendorCode: 'SIYA-VND-SI',
+        name: 'Omkar Solar',
+        mobile: '9876543210',
+        email: 'omkar@vendor.siyasolar.com',
+        status: 'Active',
+      );
+      final site1 = VendorSiteAssignment(
+        id: 'asg-si-1',
+        vendorId: vid,
+        customerId: 'cust-si-1',
+        assignedDate: DateTime(2026, 11, 1),
+        customerName: 'Raju Chaudhari',
+        consumerNo: '99110022',
+        paymentType: 'Cash Customer',
+        status: 'Assigned',
+      );
+      final site2 = VendorSiteAssignment(
+        id: 'asg-si-2',
+        vendorId: vid,
+        customerId: 'cust-si-2',
+        assignedDate: DateTime(2026, 11, 5),
+        customerName: 'Kiran Sonawane',
+        consumerNo: '88220033',
+        paymentType: 'Bank Loan Customer',
+        status: 'Assigned',
+      );
+      final directIssue = VendorMaterialTransaction(
+        id: 'vmt-si-1',
+        assignmentId: 'asg-si-1',
+        vendorId: vid,
+        customerId: 'cust-si-1',
+        transactionType: 'ISSUE',
+        transactionDate: DateTime(2026, 11, 12),
+        itemName: 'Solis 3kW Inverter',
+        itemCategory: 'INVERTER',
+        quantity: 1,
+        unitRate: 30000,
+        taxableAmount: 30000,
+        gstAmount: 1500,
+        totalAmount: 31500,
+      );
+      final outwardLinked = SubVendorMaterialOutward(
+        id: 'out-si-1',
+        outwardNumber: 'OUT-20261114-0001',
+        vendorId: vid,
+        vendorName: 'Omkar Solar',
+        assignmentId: 'asg-si-1',
+        outwardDate: DateTime(2026, 11, 14),
+        totalItems: 1,
+        totalQuantity: 6,
+        totalValue: 60000,
+        status: 'Active',
+      );
+      final outwardViaRemarks = SubVendorMaterialOutward(
+        id: 'out-si-2',
+        outwardNumber: 'OUT-20261116-0002',
+        vendorId: vid,
+        vendorName: 'Omkar Solar',
+        outwardDate: DateTime(2026, 11, 16),
+        totalItems: 1,
+        totalQuantity: 4,
+        totalValue: 40000,
+        remarks: 'Issued for Site Consumer 88220033 Kiran Sonawane',
+        status: 'Active',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SubVendorMobileDashboardScreen(
+            preloadedVendor: testVendor,
+            preloadedAssignments: [site1, site2],
+            preloadedMaterials: [directIssue],
+            preloadedOutwards: [outwardLinked, outwardViaRemarks],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final matTab = find.descendant(of: find.byType(TabBar), matching: find.text('Material Outward'));
+      await tester.ensureVisible(matTab);
+      await tester.tap(matTab);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Site Issues (3)'), findsOneWidget);
+      await tester.tap(find.text('Site Issues (3)'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Solis 3kW Inverter'), findsOneWidget);
+      await tester.drag(find.byType(ListView).last, const Offset(0, -250));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('OUT-20261114-0001 • Raju Chaudhari'), findsOneWidget);
+      expect(find.textContaining('OUT-20261116-0002 • Kiran Sonawane'), findsOneWidget);
+    });
   });
 }

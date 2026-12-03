@@ -195,14 +195,15 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
         v.id,
         assignments: assignments,
       ).catchError((_) => <VendorCustomerPayment>[]);
-      final outwards = _enrichOutwardsWithSites(
-        (results[1] as List<SubVendorMaterialOutward>).where((o) => o.vendorId == v.id).toList(),
-        assignments,
-      );
       final ledgerEntries = SubVendorFinancialEngine.filterPureVendorPortalEntries(
         results[2] as List<SubVendorAccountLedgerEntry>,
         vendorId: v.id,
         includeCancelled: true,
+      );
+      final outwards = _enrichOutwardsWithSites(
+        (results[1] as List<SubVendorMaterialOutward>).where((o) => o.vendorId == v.id).toList(),
+        assignments,
+        ledgerEntries: ledgerEntries,
       );
       final notifications = results[3] as List<SubVendorNotification>;
       final queries = results[4] as List<SubVendorQuery>;
@@ -880,6 +881,13 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
       return true;
     }).toList();
 
+    final siteLinkedOutwards = filtered
+        .where((o) =>
+            (o.assignmentId != null && o.assignmentId!.isNotEmpty) ||
+            (o.customerName != null && o.customerName!.trim().isNotEmpty))
+        .toList();
+    final totalSiteIssuesCount = filteredSiteIssues.length + siteLinkedOutwards.length;
+
     final materialSummary = SubVendorMaterialOutwardService.generateMaterialWiseSummary(filtered);
     final monthlySummary = SubVendorFinancialEngine.buildOutwardPeriodSummary(filtered, grouping: 'MONTHLY');
     final validSites = <String>{'All', 'Unassigned', ..._assignments.map((a) => a.id)};
@@ -898,7 +906,7 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
               SegmentedButton<String>(
                 segments: [
                   const ButtonSegment(value: 'history', label: Text('Date-wise')),
-                  ButtonSegment(value: 'site_issues', label: Text('Site Issues (${filteredSiteIssues.length})')),
+                  ButtonSegment(value: 'site_issues', label: Text('Site Issues ($totalSiteIssuesCount)')),
                   const ButtonSegment(value: 'material_wise', label: Text('Material Summary')),
                   const ButtonSegment(value: 'monthly', label: Text('Monthly Summary')),
                 ],
@@ -1024,12 +1032,43 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
                       },
                     )
                   : _materialViewMode == 'site_issues'
-                      ? (filteredSiteIssues.isEmpty
-                          ? const Center(child: Text('No direct site material issue entries found.'))
-                          : ListView.builder(
+                      ? (totalSiteIssuesCount == 0
+                          ? const Center(child: Text('No site material issue entries found.'))
+                          : ListView(
                               padding: const EdgeInsets.all(16),
-                              itemCount: filteredSiteIssues.length,
-                              itemBuilder: (ctx, i) => _buildAdminSiteIssueCard(filteredSiteIssues[i]),
+                              children: [
+                                if (filteredSiteIssues.isNotEmpty) ...[
+                                  Text(
+                                    'Direct Site Material Issues (${filteredSiteIssues.length})',
+                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: _navy),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  ...filteredSiteIssues.map(_buildAdminSiteIssueCard),
+                                ],
+                                if (siteLinkedOutwards.isNotEmpty) ...[
+                                  if (filteredSiteIssues.isNotEmpty) const SizedBox(height: 14),
+                                  Text(
+                                    'Site Material Outwards (${siteLinkedOutwards.length})',
+                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: _navy),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  ...siteLinkedOutwards.map((o) => Card(
+                                        margin: const EdgeInsets.only(bottom: 8),
+                                        child: ListTile(
+                                          onTap: () => _showMaterialOutwardDetailDialog(o),
+                                          leading: CircleAvatar(
+                                            backgroundColor: _navy.withValues(alpha: 0.1),
+                                            child: const Icon(Icons.location_on_outlined, color: _navy, size: 18),
+                                          ),
+                                          title: Text('${o.outwardNumber} • ${_outwardSiteLabel(o)}',
+                                              style: const TextStyle(fontWeight: FontWeight.bold)),
+                                          subtitle: Text('${_dateFormat.format(o.outwardDate)} • ${o.totalItems} items • ${o.status}'),
+                                          trailing: Text(_currency.format(o.totalValue),
+                                              style: TextStyle(fontWeight: FontWeight.bold, color: o.isCancelled ? _red : _navy)),
+                                        ),
+                                      )),
+                                ],
+                              ],
                             ))
                       : (filtered.isEmpty && filteredSiteIssues.isEmpty)
                           ? const Center(child: Text('No material outward entries found.'))
@@ -1687,21 +1726,53 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
     return site.isBankLoan ? 'Bank Loan' : 'Cash';
   }
 
+  VendorSiteAssignment? _matchAssignmentInText(String text, List<VendorSiteAssignment> assignments) {
+    final lower = text.trim().toLowerCase();
+    if (lower.isEmpty || assignments.isEmpty) return null;
+    for (final a in assignments) {
+      final cNo = a.consumerNo?.trim().toLowerCase() ?? '';
+      if (cNo.length >= 4 && lower.contains(cNo)) return a;
+    }
+    for (final a in assignments) {
+      final name = a.customerName?.trim().toLowerCase() ?? '';
+      if (name.length >= 4 && lower.contains(name)) return a;
+    }
+    return null;
+  }
+
   List<SubVendorMaterialOutward> _enrichOutwardsWithSites(
     List<SubVendorMaterialOutward> raw,
-    List<VendorSiteAssignment> assignments,
-  ) {
-    if (assignments.isEmpty) return raw;
+    List<VendorSiteAssignment> assignments, {
+    List<SubVendorAccountLedgerEntry> ledgerEntries = const [],
+  }) {
+    if (assignments.isEmpty && ledgerEntries.isEmpty) return raw;
     final byId = {for (final a in assignments) a.id: a};
     final byCust = {for (final a in assignments) a.customerId: a};
+    final ledgerByOutId = <String, SubVendorAccountLedgerEntry>{};
+    final ledgerByRefNo = <String, SubVendorAccountLedgerEntry>{};
+    for (final le in ledgerEntries) {
+      if (le.referenceId != null && le.referenceId!.isNotEmpty) {
+        ledgerByOutId[le.referenceId!] = le;
+      }
+      if (le.referenceNumber.trim().isNotEmpty) {
+        ledgerByRefNo[le.referenceNumber.trim().toUpperCase()] = le;
+      }
+    }
     return raw.map((o) {
-      if ((o.customerName?.trim().isNotEmpty ?? false) && (o.consumerNo?.trim().isNotEmpty ?? false)) return o;
+      if ((o.assignmentId?.isNotEmpty ?? false) &&
+          (o.customerName?.trim().isNotEmpty ?? false) &&
+          (o.consumerNo?.trim().isNotEmpty ?? false)) {
+        return o;
+      }
+      final le = ledgerByOutId[o.id] ?? ledgerByRefNo[o.outwardNumber.trim().toUpperCase()];
+      final ledgerText = le != null ? '${le.particulars} ${le.remarks ?? ''}' : '';
       final match = (o.assignmentId != null ? byId[o.assignmentId!] : null) ??
-          (o.customerId != null ? byCust[o.customerId!] : null);
+          (o.customerId != null ? byCust[o.customerId!] : null) ??
+          _matchAssignmentInText('${o.customerName ?? ''} ${o.consumerNo ?? ''} ${o.remarks ?? ''} $ledgerText', assignments);
       if (match == null) return o;
       return o.copyWith(
-        assignmentId: o.assignmentId ?? match.id,
-        customerId: o.customerId ?? match.customerId,
+        assignmentId: (o.assignmentId?.isNotEmpty ?? false) ? o.assignmentId : match.id,
+        customerId: (o.customerId?.isNotEmpty ?? false) ? o.customerId : match.customerId,
         customerName: (o.customerName?.trim().isNotEmpty ?? false) ? o.customerName : match.customerName,
         consumerNo: (o.consumerNo?.trim().isNotEmpty ?? false) ? o.consumerNo : match.consumerNo,
       );

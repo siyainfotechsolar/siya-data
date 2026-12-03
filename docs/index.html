@@ -393,7 +393,7 @@
     <h1 class="app-title">Siya Solar Staff</h1>
     <p class="app-subtitle">Official Android Application for Staff & Field Operations</p>
     <div class="badges">
-      <span class="badge badge-version" id="versionBadge">Version 1.0.44</span>
+      <span class="badge badge-version" id="versionBadge">Version 1.0.45</span>
       <span class="badge badge-status">● Production Release</span>
     </div>
   </div>
@@ -401,13 +401,13 @@
   <!-- Download & Details Card -->
   <div class="release-card">
     <!-- Primary APK Download -->
-    <a href="https://github.com/siyainfotechsolar/siya-data/releases/download/v1.0.44/siya-solar-v1.0.44.apk" download="siya-solar-v1.0.44.apk" class="btn-download-primary" id="primaryDownloadBtn">
+    <a href="https://github.com/siyainfotechsolar/siya-data/releases/download/v1.0.45/siya-solar-v1.0.45.apk" download="siya-solar-v1.0.45.apk" class="btn-download-primary" id="primaryDownloadBtn">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
         <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
         <polyline points="7 10 12 15 17 10"/>
         <line x1="12" y1="15" x2="12" y2="3"/>
       </svg>
-      <span id="btnText">DOWNLOAD APK (v1.0.44)</span>
+      <span id="btnText">DOWNLOAD APK (v1.0.45)</span>
     </a>
 
     <!-- Secondary GitHub Release Link -->
@@ -434,7 +434,7 @@
         </div>
       </div>
       <div class="qr-box" id="qrCodeContainer" aria-label="QR Code for APK Download"></div>
-      <p class="qr-caption" id="qrCaption">Scan with your Android phone camera to download <strong>v1.0.44 APK</strong> directly.</p>
+      <p class="qr-caption" id="qrCaption">Scan with your Android phone camera to download <strong>v1.0.45 APK</strong> directly.</p>
       <div class="qr-actions">
         <button type="button" class="qr-action-btn" id="copyQrUrlBtn" onclick="copyCurrentQrLink()">📋 Copy Link</button>
         <button type="button" class="qr-action-btn" id="saveQrBtn" onclick="downloadQrPng()">⬇️ Save QR Image</button>
@@ -445,7 +445,7 @@
     <div class="meta-grid">
       <div class="meta-box">
         <div class="meta-label">Version</div>
-        <div class="meta-value" id="metaVersion">1.0.44 (Build 45)</div>
+        <div class="meta-value" id="metaVersion">1.0.45 (Build 46)</div>
       </div>
       <div class="meta-box">
         <div class="meta-label">Release Date</div>
@@ -464,7 +464,7 @@
     <!-- What's New -->
     <div class="changelog-section">
       <div class="changelog-title">
-        <span>✨</span> Highlights in v1.0.44
+        <span>✨</span> Highlights in v1.0.45
       </div>
       <ul class="changelog-list" id="changelogList">
         <li><strong>🏦 Sub-Vendor Cash vs Bank Loan Site Clarity</strong> — Dedicated Cash / Bank Loan badges, loan bank &amp; status breakdown, and Cash/Loan filters directly on My Sites &amp; Dashboard.</li>
@@ -489,13 +489,13 @@
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
   <script>
     const REPO = 'siyainfotechsolar/siya-data';
-    const DIRECT_APK = 'https://github.com/siyainfotechsolar/siya-data/releases/download/v1.0.44/siya-solar-v1.0.44.apk';
+    const DIRECT_APK = 'https://github.com/siyainfotechsolar/siya-data/releases/download/v1.0.45/siya-solar-v1.0.45.apk';
     const PAGE_URL = 'https://siyainfotechsolar.github.io/siya-data/';
 
     const primaryBtn = document.getElementById('primaryDownloadBtn');
     if (primaryBtn) {
       primaryBtn.href = DIRECT_APK;
-      primaryBtn.setAttribute('download', 'siya-solar-v1.0.44.apk');
+      primaryBtn.setAttribute('download', 'siya-solar-v1.0.45.apk');
     }
 
     let qrMode = 'apk';
@@ -513,7 +513,7 @@
       if (caption) {
         caption.innerHTML = qrMode === 'page'
           ? 'Scan to open the <strong>Siya Solar App Download Page</strong> on your phone.'
-          : 'Scan with your Android phone camera to download <strong>v1.0.44 APK</strong> directly.';
+          : 'Scan with your Android phone camera to download <strong>v1.0.45 APK</strong> directly.';
       }
 
       if (typeof qrcode === 'function') {
@@ -580,7 +580,7 @@
           URL.revokeObjectURL(url);
           const a = document.createElement('a');
           a.href = canvas.toDataURL('image/png');
-          a.download = 'siya-solar-v1.0.44-qr.png';
+          a.download = 'siya-solar-v1.0.45-qr.png';
           a.click();
         };
         img.src = url;

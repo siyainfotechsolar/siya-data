@@ -168,7 +168,7 @@ class MobileSettingsScreen extends StatelessWidget {
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                   ),
                   subtitle: const Text(
-                    'Version 1.0.44 (Build 45)',
+                    'Version 1.0.45 (Build 46)',
                     style: TextStyle(fontSize: 12),
                   ),
                   trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14),
@@ -195,7 +195,7 @@ class MobileSettingsScreen extends StatelessWidget {
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                   ),
                   subtitle: const Text(
-                    'Download latest APK (v1.0.44)',
+                    'Download latest APK (v1.0.45)',
                     style: TextStyle(fontSize: 12),
                   ),
                   trailing: const Icon(Icons.system_update_alt_rounded, size: 18),
@@ -211,7 +211,7 @@ class MobileSettingsScreen extends StatelessWidget {
                         SnackBar(
                           content: Text(s.checkFailedDueToNetwork
                               ? 'Could not reach update server. Check internet and try again.'
-                              : 'Siya Solar is up to date (Build ${s.installedInfo?.versionCode ?? 45}).'),
+                              : 'Siya Solar is up to date (Build ${s.installedInfo?.versionCode ?? 46}).'),
                         ),
                       );
                     }
