@@ -23,6 +23,8 @@ class VendorMaterialTransaction {
   final String? supplierName;
   final String? invoiceNumber;
   final bool isItcEligible;
+  final String? customerName;
+  final String? consumerNo;
   final DateTime? createdAt;
   final String? createdBy;
 
@@ -48,6 +50,8 @@ class VendorMaterialTransaction {
     this.supplierName,
     this.invoiceNumber,
     this.isItcEligible = true,
+    this.customerName,
+    this.consumerNo,
     this.createdAt,
     this.createdBy,
   });
@@ -114,6 +118,7 @@ class VendorMaterialTransaction {
   }
 
   factory VendorMaterialTransaction.fromJson(Map<String, dynamic> json) {
+    final cust = json['customer'] is Map ? Map<String, dynamic>.from(json['customer'] as Map) : null;
     return VendorMaterialTransaction(
       id: json['id'] as String? ?? '',
       assignmentId: json['assignment_id'] as String? ?? '',
@@ -138,6 +143,8 @@ class VendorMaterialTransaction {
       supplierName: json['supplier_name'] as String?,
       invoiceNumber: json['invoice_number'] as String?,
       isItcEligible: json['is_itc_eligible'] as bool? ?? true,
+      customerName: (json['customer_name'] ?? cust?['name'] ?? cust?['customer_name'])?.toString(),
+      consumerNo: (json['consumer_no'] ?? json['consumer_number'] ?? cust?['consumer_no'] ?? cust?['consumer_number'])?.toString(),
       createdAt: json['created_at'] != null ? DateTime.tryParse(json['created_at'] as String) : null,
       createdBy: json['created_by'] as String?,
     );

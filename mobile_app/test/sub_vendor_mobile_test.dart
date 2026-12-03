@@ -826,5 +826,307 @@ void main() {
       expect(find.text('C. Net Outstanding'), findsOneWidget);
       expect(find.textContaining('UTR-LOAN-120'), findsNothing);
     });
+
+    testWidgets('13. My Sites clearly distinguishes Cash vs Bank Loan sites with working filters', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      const vid = 'vnd-cash-loan-test';
+      final testVendor = SubVendor(
+        id: vid,
+        vendorCode: 'SIYA-VND-CL',
+        name: 'Omkar Solar',
+        mobile: '9876543210',
+        email: 'omkar@vendor.siyasolar.com',
+        status: 'Active',
+      );
+      final cashSite = VendorSiteAssignment(
+        id: 'asg-cash-1',
+        vendorId: vid,
+        customerId: 'c-cash-1',
+        assignedDate: DateTime(2026, 11, 10),
+        siteCapacityKw: 3.0,
+        customerName: 'Ramesh Cash Site',
+        consumerNo: 'CN-CASH-101',
+        paymentType: 'Cash Customer',
+        totalCustomerSiteAmount: 180000,
+        totalCashReceived: 120000,
+        status: 'Assigned',
+      );
+      final loanSite = VendorSiteAssignment(
+        id: 'asg-loan-2',
+        vendorId: vid,
+        customerId: 'c-loan-2',
+        assignedDate: DateTime(2026, 11, 15),
+        siteCapacityKw: 5.0,
+        customerName: 'Suresh Bank Loan Site',
+        consumerNo: 'CN-LOAN-202',
+        paymentType: 'Bank Loan Customer',
+        loanBankName: 'State Bank of India',
+        loanStatus: 'Sanctioned',
+        loanSanctionedAmount: 240000,
+        totalLoanCredited: 120000,
+        totalCustomerSiteAmount: 265000,
+        status: 'Assigned',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SubVendorMobileDashboardScreen(
+            preloadedVendor: testVendor,
+            preloadedAssignments: [cashSite, loanSite],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Dashboard shows Assigned Sites (Cash vs Loan) and Cash/Loan counts
+      expect(find.text('Assigned Sites (Cash vs Loan)'), findsOneWidget);
+      expect(find.text('Cash: 1'), findsOneWidget);
+      expect(find.text('Bank Loan: 1'), findsOneWidget);
+
+      // Tap Bank Loan chip on Dashboard to jump straight to filtered My Sites
+      await tester.ensureVisible(find.text('Bank Loan: 1'));
+      await tester.tap(find.text('Bank Loan: 1'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Suresh Bank Loan Site'), findsOneWidget);
+      expect(find.text('Ramesh Cash Site'), findsNothing);
+      expect(find.textContaining('State Bank of India'), findsOneWidget);
+
+      // Switch filter to Cash (1)
+      await tester.tap(find.text('Cash (1)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Ramesh Cash Site'), findsOneWidget);
+      expect(find.text('Suresh Bank Loan Site'), findsNothing);
+    });
+
+    testWidgets('14. Material Outward displays Issue Site and direct Site Material Issues with detail sheet', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      const vid = 'vnd-mat-site-issue';
+      final testVendor = SubVendor(
+        id: vid,
+        vendorCode: 'SIYA-VND-MI',
+        name: 'Omkar Solar',
+        mobile: '9876543210',
+        email: 'omkar@vendor.siyasolar.com',
+        status: 'Active',
+      );
+      final site = VendorSiteAssignment(
+        id: 'asg-mat-1',
+        vendorId: vid,
+        customerId: 'cust-mat-1',
+        assignedDate: DateTime(2026, 11, 10),
+        customerName: 'Prakash Patil',
+        consumerNo: '123450001',
+        paymentType: 'Bank Loan Customer',
+        loanBankName: 'Bank of Maharashtra',
+        status: 'Assigned',
+      );
+      final outward = SubVendorMaterialOutward(
+        id: 'out-site-1',
+        outwardNumber: 'OUT-20261201-0001',
+        vendorId: vid,
+        vendorName: 'Omkar Solar',
+        assignmentId: 'asg-mat-1',
+        outwardDate: DateTime(2026, 12, 1),
+        totalItems: 1,
+        totalQuantity: 10,
+        subtotal: 50000,
+        totalGst: 2500,
+        totalValue: 52500,
+        status: 'Active',
+        items: [
+          SubVendorMaterialOutwardItem(
+            id: 'item-site-1',
+            outwardId: 'out-site-1',
+            materialName: 'Solar Structure GI',
+            unit: 'SET',
+            quantity: 10,
+            unitRate: 5000,
+            baseAmount: 50000,
+            gstPercentage: 5,
+            gstAmount: 2500,
+            totalPrice: 52500,
+          ),
+        ],
+      );
+      final directIssue = VendorMaterialTransaction(
+        id: 'vmt-direct-1',
+        assignmentId: 'asg-mat-1',
+        vendorId: vid,
+        customerId: 'cust-mat-1',
+        transactionType: 'ISSUE',
+        transactionDate: DateTime(2026, 12, 2),
+        itemName: 'Growatt 5kW Inverter',
+        itemCategory: 'INVERTER',
+        gstRate: 5,
+        quantity: 1,
+        unitRate: 40000,
+        taxableAmount: 40000,
+        gstAmount: 2000,
+        totalAmount: 42000,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SubVendorMobileDashboardScreen(
+            preloadedVendor: testVendor,
+            preloadedAssignments: [site],
+            preloadedOutwards: [outward],
+            preloadedMaterials: [directIssue],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final matTab = find.descendant(of: find.byType(TabBar), matching: find.text('Material Outward'));
+      await tester.ensureVisible(matTab);
+      await tester.tap(matTab);
+      await tester.pumpAndSettle();
+
+      // Outward card displays Issue Site enriched from assignment
+      expect(find.textContaining('Issue Site: Prakash Patil (123450001)'), findsWidgets);
+      expect(find.textContaining('Direct Site Material Issues (1)'), findsOneWidget);
+
+      // Tap direct site issue to open full details modal
+      await tester.ensureVisible(find.text('Growatt 5kW Inverter (ISSUE)'));
+      await tester.tap(find.text('Growatt 5kW Inverter (ISSUE)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Prakash Patil'), findsWidgets);
+      expect(find.text('INVERTER'), findsOneWidget);
+    });
+
+    testWidgets('15. Payments, Customer Payments, and Bank Master Ledger open details on tap', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      const vid = 'vnd-tap-details';
+      final testVendor = SubVendor(
+        id: vid,
+        vendorCode: 'SIYA-VND-TD',
+        name: 'Omkar Solar',
+        mobile: '9876543210',
+        email: 'omkar@vendor.siyasolar.com',
+        bankName: 'HDFC Bank',
+        accountNumber: '501000123456',
+        ifscCode: 'HDFC0001234',
+        status: 'Active',
+      );
+      final site = VendorSiteAssignment(
+        id: 'asg-td-1',
+        vendorId: vid,
+        customerId: 'cust-td-1',
+        assignedDate: DateTime(2026, 11, 1),
+        customerName: 'Neha Deshmukh',
+        consumerNo: '88887777',
+        paymentType: 'Bank Loan Customer',
+        loanBankName: 'State Bank of India',
+        loanApplicationId: 'SBI-APP-99',
+        totalCustomerSiteAmount: 210000,
+        status: 'Assigned',
+      );
+      final payout = VendorPayout(
+        id: 'vp-1',
+        vendorId: vid,
+        assignmentId: 'asg-td-1',
+        payoutDate: DateTime(2026, 11, 20),
+        amount: 50000,
+        paymentMode: 'NEFT/RTGS',
+        referenceNumber: 'UTR-PAY-901',
+        bankName: 'ICICI Bank',
+      );
+      final ledger = [
+        SubVendorAccountLedgerEntry(
+          id: 'pay-td-1',
+          vendorId: vid,
+          vendorName: 'Omkar Solar',
+          transactionDate: DateTime(2026, 11, 20),
+          transactionType: 'MATERIAL_PAYMENT',
+          category: 'MATERIAL',
+          creditAmount: 50000,
+          referenceNumber: 'UTR-PAY-901',
+          referenceId: 'vp-1',
+          paymentMode: 'NEFT/RTGS',
+          particulars: 'Material Settlement NEFT',
+        ),
+      ];
+      final custPay = VendorCustomerPayment(
+        id: 'cp-td-1',
+        assignmentId: 'asg-td-1',
+        vendorId: vid,
+        customerId: 'cust-td-1',
+        paymentType: 'BANK_LOAN',
+        paymentStage: 'LOAN_CREDIT',
+        amount: 150000,
+        paymentDate: DateTime(2026, 11, 22),
+        paymentMode: 'NEFT/RTGS',
+        referenceNumber: 'SBI-DISB-77',
+        bankName: 'State Bank of India',
+        loanApplicationId: 'SBI-APP-99',
+        customerName: 'Neha Deshmukh',
+        consumerNo: '88887777',
+        status: 'Approved',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SubVendorMobileDashboardScreen(
+            preloadedVendor: testVendor,
+            preloadedAssignments: [site],
+            preloadedPayouts: [payout],
+            preloadedLedgerEntries: ledger,
+            preloadedCustomerPayments: [custPay],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Payments tab tap opens detail sheet with Bank Name
+      final payTab = find.descendant(of: find.byType(TabBar), matching: find.text('Payments'));
+      await tester.ensureVisible(payTab);
+      await tester.tap(payTab);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.textContaining('UTR-PAY-901').first);
+      await tester.pumpAndSettle();
+      expect(find.text('ICICI Bank'), findsWidgets);
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pumpAndSettle();
+
+      // 2. Customer Payments tab tap opens detail sheet with Loan App ID
+      final custTab = find.descendant(of: find.byType(TabBar), matching: find.text('Customer Payments'));
+      await tester.ensureVisible(custTab);
+      await tester.tap(custTab);
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.textContaining('Neha Deshmukh').first);
+      await tester.tap(find.textContaining('Neha Deshmukh').first);
+      await tester.pumpAndSettle();
+      expect(find.text('SBI-APP-99'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pumpAndSettle();
+
+      // 3. Account Ledger tab shows Bank Master Ledger & taps entry for details
+      final ledgerTab = find.descendant(of: find.byType(TabBar), matching: find.text('Account Ledger'));
+      await tester.ensureVisible(ledgerTab);
+      await tester.tap(ledgerTab);
+      await tester.pumpAndSettle();
+
+      await tester.drag(find.byType(ListView).first, const Offset(0, -350));
+      await tester.pumpAndSettle();
+      expect(find.text('Bank Master Ledger & Mode Summary'), findsOneWidget);
+      expect(find.textContaining('HDFC Bank'), findsOneWidget);
+      await tester.drag(find.byType(ListView).first, const Offset(0, -350));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Material Settlement NEFT'));
+      await tester.pumpAndSettle();
+      expect(find.text('Account Category'), findsOneWidget);
+    });
   });
 }

@@ -159,15 +159,25 @@ class SubVendorService {
   }
 
   /// Fetch Material Outward Dispatches (both Active and Cancelled for Spec 15 audit transparency)
+  /// with linked Site / Consumer info when available.
   static Future<List<SubVendorMaterialOutward>> fetchVendorMaterialOutwards(String vendorId) async {
     final client = _client;
     if (client == null) return [];
     try {
-      final response = await client
-          .from('sub_vendor_material_outwards')
-          .select('*, sub_vendor_material_outward_items(*)')
-          .eq('vendor_id', vendorId)
-          .order('outward_date', ascending: false);
+      dynamic response;
+      try {
+        response = await client
+            .from('sub_vendor_material_outwards')
+            .select('*, sub_vendor_material_outward_items(*), vendor_site_assignments(id, customer_id, payment_type, loan_bank_name, consumer_records(name, consumer_no))')
+            .eq('vendor_id', vendorId)
+            .order('outward_date', ascending: false);
+      } catch (_) {
+        response = await client
+            .from('sub_vendor_material_outwards')
+            .select('*, sub_vendor_material_outward_items(*)')
+            .eq('vendor_id', vendorId)
+            .order('outward_date', ascending: false);
+      }
 
       final List<dynamic> data = response as List<dynamic>;
       return data
@@ -175,6 +185,26 @@ class SubVendorService {
           .toList();
     } catch (e, stack) {
       debugPrint('Error in SubVendorService.fetchVendorMaterialOutwards: $e\n$stack');
+      return [];
+    }
+  }
+
+  /// Fetch company bank accounts for Bank Master Ledger visibility (read-only).
+  static Future<List<CompanyBankAccount>> fetchCompanyBankAccounts() async {
+    final client = _client;
+    if (client == null) return [];
+    try {
+      final res = await client
+          .from('company_bank_accounts')
+          .select('*')
+          .eq('is_active', true)
+          .order('is_default', ascending: false)
+          .order('bank_name', ascending: true);
+      return (res as List<dynamic>)
+          .map((e) => CompanyBankAccount.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+    } catch (e) {
+      debugPrint('Notice: fetchCompanyBankAccounts ($e)');
       return [];
     }
   }
