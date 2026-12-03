@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:siya_shared/siya_shared.dart';
 import '../models/solar_quotation.dart';
 import '../models/customer_margin_receipt.dart';
 
@@ -82,11 +83,26 @@ class QuotationStorageService {
         'created_at': quotation.createdAt.toUtc().toIso8601String(),
       });
 
+      // Resolve customerId if missing
+      String? customerId = quotation.customerId;
+      if (customerId == null || customerId.isEmpty) {
+        try {
+          final custRes = await client
+              .from('consumer_records')
+              .select('id')
+              .eq('consumer_no', quotation.consumerNo.trim())
+              .limit(1);
+          if (custRes.isNotEmpty) {
+            customerId = custRes.first['id']?.toString();
+          }
+        } catch (_) {}
+      }
+
       // Also record in customer_documents for seamless cross-visibility
-      if (quotation.customerId != null && quotation.customerId!.isNotEmpty) {
+      if (customerId != null && customerId.isNotEmpty) {
         try {
           await client.from('customer_documents').insert({
-            'customer_id': quotation.customerId,
+            'customer_id': customerId,
             'consumer_no': quotation.consumerNo.trim(),
             'document_type': 'Bank Loan Quotation',
             'document_name': quotation.pdfFileName,
@@ -101,6 +117,57 @@ class QuotationStorageService {
             'uploaded_by': userId,
             'created_at': quotation.createdAt.toUtc().toIso8601String(),
           });
+        } catch (_) {}
+
+        // Propagate quotation updates to consumer_records & vendor_site_assignments
+        try {
+          final updateMap = <String, dynamic>{
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          };
+          if (quotation.grandTotal > 0) updateMap['total_amount'] = quotation.grandTotal;
+          if (quotation.bankLoanAmount > 0) updateMap['loan_sanctioned_amount'] = quotation.bankLoanAmount;
+          if (quotation.customerName.trim().isNotEmpty) updateMap['name'] = quotation.customerName.trim();
+          if (quotation.mobileNo.trim().isNotEmpty) updateMap['mobile'] = quotation.mobileNo.trim();
+          if (quotation.address.trim().isNotEmpty) updateMap['address'] = quotation.address.trim();
+          if (quotation.systemCapacity.trim().isNotEmpty) updateMap['system_capacity'] = quotation.systemCapacity.trim();
+          await client.from('consumer_records').update(updateMap).eq('id', customerId);
+
+          if (quotation.grandTotal > 0) {
+            final assignments = await client
+                .from('vendor_site_assignments')
+                .select('id, payment_type, customer_paid_amount, site_capacity_kw, rate_per_kw, vendor_charges, loan_sanctioned_amount')
+                .eq('customer_id', customerId);
+            for (final row in (assignments as List)) {
+              final assignId = row['id']?.toString();
+              if (assignId == null || assignId.isEmpty) continue;
+              final capKw = SubVendorQuotationSyncHelper.parseCapacityKw(quotation.systemCapacity) ??
+                  (row['site_capacity_kw'] as num?)?.toDouble();
+              final sync = SubVendorQuotationSyncHelper.compute(
+                quotationTotalAmount: quotation.grandTotal,
+                paymentType: row['payment_type']?.toString() ?? 'cash',
+                siteCapacityKw: capKw,
+                ratePerKw: (row['rate_per_kw'] as num?)?.toDouble(),
+                vendorCharges: (row['vendor_charges'] as num?)?.toDouble(),
+                customerPaidAmount: (row['customer_paid_amount'] as num?)?.toDouble() ?? 0.0,
+                customTaxableAmount: quotation.totalSystemCost > 0 ? quotation.totalSystemCost : null,
+                customGstAmount: quotation.gstAmount >= 0 && quotation.totalSystemCost > 0 ? quotation.gstAmount : null,
+                refQuotationNo: quotation.quotationNo,
+                quotationDate: quotation.quotationDate,
+                loanSanctionedAmount: quotation.bankLoanAmount > 0
+                    ? quotation.bankLoanAmount
+                    : (row['loan_sanctioned_amount'] as num?)?.toDouble(),
+              );
+              await client
+                  .from('vendor_site_assignments')
+                  .update(sync.toAssignmentUpdateMap())
+                  .eq('id', assignId);
+              await client
+                  .from('vendor_settlements')
+                  .update(sync.toUnapprovedSettlementUpdateMap())
+                  .eq('assignment_id', assignId)
+                  .eq('is_approved', false);
+            }
+          }
         } catch (_) {}
       }
     } catch (e) {

@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:intl/intl.dart';
+import '../models/solar_quotation.dart';
 import '../models/sub_vendor_account_ledger.dart';
 import '../models/sub_vendor_material_outward.dart';
 import '../models/vendor_customer_payment.dart';
@@ -1147,4 +1148,264 @@ class _PeriodAcc {
   int totP = 0;
 
   _PeriodAcc(this.key, this.label);
+}
+
+/// Canonical quotation & site financial breakdown used to keep Sub-Vendor assignments,
+/// Customer Master (`consumer_records`), Customer Quotations (`customer_quotations`),
+/// Bank Loan Quotations (`customer_documents`), and unapproved Settlements in sync.
+class SubVendorQuotationSyncResult {
+  final double quotationTotalAmount;
+  final double taxableAmount;
+  final double gstAmount;
+  final SolarQuotationGstBreakdown gstBreakdown;
+  final String normalizedPaymentType;
+  final bool isBankLoan;
+  final double expectedLoanAmount;
+  final double remaining10Percent;
+  final double? siteCapacityKw;
+  final double? ratePerKw;
+  final double? vendorCharges;
+  final String? refQuotationNo;
+  final DateTime? quotationDate;
+  final String? loanBankName;
+  final String? loanApplicationId;
+  final double? loanAppliedAmount;
+  final double? loanSanctionedAmount;
+  final double loanShortfall;
+  final double customerPaidAmount;
+  final double customerOutstanding;
+  final String customerPaymentStatus;
+
+  const SubVendorQuotationSyncResult({
+    required this.quotationTotalAmount,
+    required this.taxableAmount,
+    required this.gstAmount,
+    required this.gstBreakdown,
+    required this.normalizedPaymentType,
+    required this.isBankLoan,
+    required this.expectedLoanAmount,
+    required this.remaining10Percent,
+    this.siteCapacityKw,
+    this.ratePerKw,
+    this.vendorCharges,
+    this.refQuotationNo,
+    this.quotationDate,
+    this.loanBankName,
+    this.loanApplicationId,
+    this.loanAppliedAmount,
+    this.loanSanctionedAmount,
+    required this.loanShortfall,
+    required this.customerPaidAmount,
+    required this.customerOutstanding,
+    required this.customerPaymentStatus,
+  });
+
+  Map<String, dynamic> toAssignmentUpdateMap({DateTime? timestamp}) {
+    final nowIso = (timestamp ?? DateTime.now()).toIso8601String();
+    final map = <String, dynamic>{
+      'quotation_total_amount': quotationTotalAmount,
+      'total_customer_site_amount': quotationTotalAmount,
+      'quotation_taxable_amount': taxableAmount,
+      'quotation_gst_amount': gstAmount,
+      'payment_type': normalizedPaymentType,
+      'expected_loan_amount': expectedLoanAmount,
+      'remaining_10_percent': remaining10Percent,
+      'loan_shortfall': loanShortfall,
+      'customer_outstanding': customerOutstanding,
+      'customer_payment_status': customerPaymentStatus,
+      'updated_at': nowIso,
+    };
+    if (refQuotationNo != null && refQuotationNo!.trim().isNotEmpty) {
+      map['ref_quotation_no'] = refQuotationNo!.trim();
+    }
+    if (quotationDate != null) {
+      map['quotation_date'] = quotationDate!.toIso8601String().split('T').first;
+    }
+    if (siteCapacityKw != null && siteCapacityKw! > 0) {
+      map['site_capacity_kw'] = siteCapacityKw;
+    }
+    if (ratePerKw != null && ratePerKw! >= 0) {
+      map['rate_per_kw'] = ratePerKw;
+    }
+    if (vendorCharges != null && vendorCharges! >= 0) {
+      map['vendor_charges'] = vendorCharges;
+    }
+    if (loanBankName != null) {
+      map['loan_bank_name'] = loanBankName!.trim().isEmpty ? null : loanBankName!.trim();
+    }
+    if (loanApplicationId != null) {
+      map['loan_application_id'] = loanApplicationId!.trim().isEmpty ? null : loanApplicationId!.trim();
+    }
+    if (loanAppliedAmount != null) {
+      map['loan_applied_amount'] = loanAppliedAmount;
+    }
+    if (loanSanctionedAmount != null) {
+      map['loan_sanctioned_amount'] = loanSanctionedAmount;
+    }
+    return map;
+  }
+
+  Map<String, dynamic> toConsumerRecordUpdateMap({DateTime? timestamp}) {
+    final nowIso = (timestamp ?? DateTime.now()).toIso8601String();
+    final map = <String, dynamic>{
+      'total_amount': quotationTotalAmount,
+      'pending_amount': customerOutstanding,
+      'payment_status': customerPaymentStatus,
+      'loan_required': isBankLoan ? 'Yes' : 'No',
+      'updated_at': nowIso,
+    };
+    if (siteCapacityKw != null && siteCapacityKw! > 0) {
+      final capStr = siteCapacityKw == siteCapacityKw!.roundToDouble()
+          ? '${siteCapacityKw!.toInt()} kW'
+          : '${siteCapacityKw!.toStringAsFixed(2)} kW';
+      map['system_capacity'] = capStr;
+    }
+    if (loanSanctionedAmount != null) {
+      map['loan_sanctioned_amount'] = loanSanctionedAmount;
+    }
+    return map;
+  }
+
+  Map<String, dynamic> toCustomerQuotationUpdateMap({DateTime? timestamp}) {
+    final map = <String, dynamic>{
+      'grand_total': quotationTotalAmount,
+      'total_system_cost': taxableAmount,
+      'gst_amount': gstAmount,
+      'bank_loan_amount': isBankLoan ? expectedLoanAmount : 0.0,
+      'customer_contribution': isBankLoan ? remaining10Percent : quotationTotalAmount,
+    };
+    if (refQuotationNo != null && refQuotationNo!.trim().isNotEmpty) {
+      map['quotation_no'] = refQuotationNo!.trim();
+    }
+    if (siteCapacityKw != null && siteCapacityKw! > 0) {
+      final capStr = siteCapacityKw == siteCapacityKw!.roundToDouble()
+          ? '${siteCapacityKw!.toInt()} kW'
+          : '${siteCapacityKw!.toStringAsFixed(2)} kW';
+      map['system_capacity'] = capStr;
+    }
+    return map;
+  }
+
+  Map<String, dynamic> toUnapprovedSettlementUpdateMap({DateTime? timestamp}) {
+    final nowIso = (timestamp ?? DateTime.now()).toIso8601String();
+    return {
+      'total_quotation': quotationTotalAmount,
+      'expected_loan_amount': expectedLoanAmount,
+      'loan_difference_amount': remaining10Percent,
+      'taxable_revenue': taxableAmount,
+      'output_gst_liability': gstAmount,
+      'goods_taxable_70': SubVendorFinancialEngine.round2(gstBreakdown.taxable70),
+      'goods_gst_5': SubVendorFinancialEngine.round2(gstBreakdown.gst5),
+      'services_taxable_30': SubVendorFinancialEngine.round2(gstBreakdown.taxable30),
+      'services_gst_18': SubVendorFinancialEngine.round2(gstBreakdown.gst18),
+      'updated_at': nowIso,
+    };
+  }
+}
+
+/// Deterministic helper computing cross-table quotation sync payloads using the
+/// statutory 70:30 Solar GST rule (70% @ 5% GST, 30% @ 18% GST) and 90:10 Bank Loan split.
+class SubVendorQuotationSyncHelper {
+  static String normalizePaymentType(String raw) {
+    final lower = raw.trim().toLowerCase();
+    if (lower.contains('part')) return 'Part Cash + Part Loan';
+    if (lower.contains('loan')) return 'Bank Loan Customer';
+    return 'Cash Customer';
+  }
+
+  /// Parse numeric kW from strings like "3 kW", "3.5kW", "5".
+  static double? parseCapacityKw(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    final match = RegExp(r'(\d+(?:\.\d+)?)').firstMatch(raw);
+    if (match == null) return null;
+    final val = double.tryParse(match.group(1)!);
+    return (val != null && val > 0) ? SubVendorFinancialEngine.round2(val) : null;
+  }
+
+  static SubVendorQuotationSyncResult compute({
+    required double quotationTotalAmount,
+    required String paymentType,
+    double? siteCapacityKw,
+    double? ratePerKw,
+    double? vendorCharges,
+    double customerPaidAmount = 0.0,
+    double? customTaxableAmount,
+    double? customGstAmount,
+    String? refQuotationNo,
+    DateTime? quotationDate,
+    String? loanBankName,
+    String? loanApplicationId,
+    double? loanAppliedAmount,
+    double? loanSanctionedAmount,
+  }) {
+    final total = SubVendorFinancialEngine.round2(math.max(0.0, quotationTotalAmount));
+    final breakdown = SolarQuotationGstBreakdown.calculate(total);
+
+    double taxable;
+    double gst;
+    if (customTaxableAmount != null && customTaxableAmount > 0 && customGstAmount != null && customGstAmount >= 0) {
+      taxable = SubVendorFinancialEngine.round2(customTaxableAmount);
+      gst = SubVendorFinancialEngine.round2(customGstAmount);
+    } else {
+      taxable = SubVendorFinancialEngine.round2(breakdown.totalTaxableValue);
+      gst = SubVendorFinancialEngine.round2(breakdown.totalGstIncluded);
+    }
+
+    final normalizedType = normalizePaymentType(paymentType);
+    final isBankLoan = normalizedType != 'Cash Customer';
+    final expectedLoan = isBankLoan ? SubVendorFinancialEngine.round2(total * 0.90) : 0.0;
+    final remaining10 = isBankLoan ? SubVendorFinancialEngine.round2(total - expectedLoan) : 0.0;
+
+    final paid = SubVendorFinancialEngine.round2(math.max(0.0, customerPaidAmount));
+    final outstanding = SubVendorFinancialEngine.round2(math.max(0.0, total - paid));
+
+    String paymentStatus;
+    if (total > 0 && outstanding <= 0.01) {
+      paymentStatus = 'Paid';
+    } else if (paid > 0.01) {
+      paymentStatus = 'Partial';
+    } else {
+      paymentStatus = 'Pending';
+    }
+
+    final sanctioned = loanSanctionedAmount ?? 0.0;
+    final shortfall = isBankLoan
+        ? SubVendorFinancialEngine.round2(math.max(0.0, expectedLoan - sanctioned))
+        : 0.0;
+
+    double? effectiveRatePerKw = ratePerKw;
+    if ((effectiveRatePerKw == null || effectiveRatePerKw <= 0) &&
+        siteCapacityKw != null &&
+        siteCapacityKw > 0 &&
+        total > 0) {
+      effectiveRatePerKw = SubVendorFinancialEngine.round2(total / siteCapacityKw);
+    }
+
+    return SubVendorQuotationSyncResult(
+      quotationTotalAmount: total,
+      taxableAmount: taxable,
+      gstAmount: gst,
+      gstBreakdown: breakdown,
+      normalizedPaymentType: normalizedType,
+      isBankLoan: isBankLoan,
+      expectedLoanAmount: expectedLoan,
+      remaining10Percent: remaining10,
+      siteCapacityKw: siteCapacityKw != null && siteCapacityKw > 0
+          ? SubVendorFinancialEngine.round2(siteCapacityKw)
+          : null,
+      ratePerKw: effectiveRatePerKw,
+      vendorCharges: vendorCharges != null ? SubVendorFinancialEngine.round2(vendorCharges) : null,
+      refQuotationNo: refQuotationNo,
+      quotationDate: quotationDate,
+      loanBankName: loanBankName,
+      loanApplicationId: loanApplicationId,
+      loanAppliedAmount: loanAppliedAmount != null ? SubVendorFinancialEngine.round2(loanAppliedAmount) : null,
+      loanSanctionedAmount:
+          loanSanctionedAmount != null ? SubVendorFinancialEngine.round2(loanSanctionedAmount) : null,
+      loanShortfall: shortfall,
+      customerPaidAmount: paid,
+      customerOutstanding: outstanding,
+      customerPaymentStatus: paymentStatus,
+    );
+  }
 }

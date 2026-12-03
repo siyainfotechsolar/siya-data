@@ -1928,7 +1928,7 @@ class _ConfigureSitePaymentDialogState extends State<ConfigureSitePaymentDialog>
     _capacityCtrl = TextEditingController(text: a.siteCapacityKw.toStringAsFixed(2));
     _rateCtrl = TextEditingController(text: a.ratePerKw.toStringAsFixed(2));
     _siteAmountCtrl = TextEditingController(
-      text: (a.totalCustomerSiteAmount > 0 ? a.totalCustomerSiteAmount : a.customerTotalAmount).toStringAsFixed(2),
+      text: a.effectiveSiteAmount.toStringAsFixed(2),
     );
     _bankNameCtrl = TextEditingController(text: a.loanBankName ?? '');
     _loanAppIdCtrl = TextEditingController(text: a.loanApplicationId ?? '');
@@ -2120,6 +2120,11 @@ class _ConfigureSitePaymentDialogState extends State<ConfigureSitePaymentDialog>
                       if ((double.tryParse(v) ?? -1) < 0) return 'Enter valid amount';
                       return null;
                     },
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Updating this amount syncs Sub-Vendor Quotation, Customer Master, Customer Quotations & draft Settlements app-wide.',
+                    style: TextStyle(fontSize: 11, color: Colors.blueGrey.shade600),
                   ),
 
                   if (_isLoan) ...[
@@ -5300,6 +5305,344 @@ class _EditSiteCapacityDialogState extends State<EditSiteCapacityDialog> {
               : const Text('Save Capacity'),
         ),
       ],
+    );
+  }
+}
+
+/// Opens the Edit Quotation dialog for a Sub-Vendor assigned site and syncs app-wide.
+Future<bool> showEditSiteQuotationDialog(
+  BuildContext context,
+  VendorSiteAssignment assignment,
+) async {
+  final result = await showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => EditSiteQuotationDialog(assignment: assignment),
+  );
+  return result == true;
+}
+
+class EditSiteQuotationDialog extends StatefulWidget {
+  final VendorSiteAssignment assignment;
+
+  const EditSiteQuotationDialog({super.key, required this.assignment});
+
+  @override
+  State<EditSiteQuotationDialog> createState() => _EditSiteQuotationDialogState();
+}
+
+class _EditSiteQuotationDialogState extends State<EditSiteQuotationDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 2);
+
+  late TextEditingController _refNoCtrl;
+  late TextEditingController _totalAmountCtrl;
+  late TextEditingController _capacityCtrl;
+  late TextEditingController _rateCtrl;
+  late TextEditingController _remarksCtrl;
+  late String _paymentType;
+  bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final a = widget.assignment;
+    _refNoCtrl = TextEditingController(text: a.refQuotationNo ?? '');
+    _totalAmountCtrl = TextEditingController(
+      text: a.effectiveSiteAmount > 0 ? a.effectiveSiteAmount.toStringAsFixed(2) : '',
+    );
+    _capacityCtrl = TextEditingController(text: a.siteCapacityKw.toStringAsFixed(2));
+    _rateCtrl = TextEditingController(text: a.ratePerKw.toStringAsFixed(2));
+    _remarksCtrl = TextEditingController();
+    _paymentType = SubVendorQuotationSyncHelper.normalizePaymentType(a.paymentType);
+
+    _totalAmountCtrl.addListener(_onChanged);
+    _capacityCtrl.addListener(_onChanged);
+    _rateCtrl.addListener(_onChanged);
+  }
+
+  void _onChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _totalAmountCtrl.removeListener(_onChanged);
+    _capacityCtrl.removeListener(_onChanged);
+    _rateCtrl.removeListener(_onChanged);
+    _refNoCtrl.dispose();
+    _totalAmountCtrl.dispose();
+    _capacityCtrl.dispose();
+    _rateCtrl.dispose();
+    _remarksCtrl.dispose();
+    super.dispose();
+  }
+
+  SubVendorQuotationSyncResult get _preview {
+    final total = double.tryParse(_totalAmountCtrl.text.trim()) ?? 0.0;
+    final cap = double.tryParse(_capacityCtrl.text.trim()) ?? widget.assignment.siteCapacityKw;
+    final rate = double.tryParse(_rateCtrl.text.trim()) ?? widget.assignment.ratePerKw;
+    return SubVendorQuotationSyncHelper.compute(
+      quotationTotalAmount: total,
+      paymentType: _paymentType,
+      siteCapacityKw: cap,
+      ratePerKw: rate,
+      vendorCharges: SubVendorFinancialEngine.round2(cap * rate),
+      customerPaidAmount: widget.assignment.effectiveReceivedAmount,
+      refQuotationNo: _refNoCtrl.text.trim(),
+      loanBankName: widget.assignment.loanBankName,
+      loanApplicationId: widget.assignment.loanApplicationId,
+      loanAppliedAmount: widget.assignment.loanAppliedAmount,
+      loanSanctionedAmount: widget.assignment.loanSanctionedAmount,
+    );
+  }
+
+  Future<void> _handleSave() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _isSaving = true);
+    try {
+      final cap = double.tryParse(_capacityCtrl.text.trim()) ?? widget.assignment.siteCapacityKw;
+      final rate = double.tryParse(_rateCtrl.text.trim()) ?? widget.assignment.ratePerKw;
+      final total = double.tryParse(_totalAmountCtrl.text.trim()) ?? 0.0;
+
+      await SubVendorService.updateSiteQuotation(
+        assignmentId: widget.assignment.id,
+        quotationTotalAmount: total,
+        paymentType: _paymentType,
+        siteCapacityKw: cap,
+        ratePerKw: rate,
+        vendorCharges: SubVendorFinancialEngine.round2(cap * rate),
+        refQuotationNo: _refNoCtrl.text.trim(),
+        remarks: _remarksCtrl.text.trim(),
+      );
+
+      if (mounted) {
+        Navigator.of(context).pop(true);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Quotation updated (${_currency.format(total)}) & synced across Customer Master, Quotations & Sub-Vendor!',
+            ),
+            backgroundColor: const Color(0xFF047857),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isSaving = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to update quotation: $e'), backgroundColor: Colors.red.shade700),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final a = widget.assignment;
+    final p = _preview;
+    final gst = p.gstBreakdown;
+
+    return AlertDialog(
+      title: Row(
+        children: const [
+          Icon(Icons.edit_document, color: Color(0xFF0D2B6F)),
+          SizedBox(width: 8),
+          Expanded(
+            child: Text('Edit Site Quotation (App-Wide Sync)', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: 500,
+        child: SingleChildScrollView(
+          child: Form(
+            key: _formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${a.customerName ?? 'Customer Site'} (${a.consumerNo ?? 'N/A'})',
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5, color: Color(0xFF0D2B6F)),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _refNoCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Quotation Reference No',
+                    hintText: 'e.g. SIYA-Q-2026-1001',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _totalAmountCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                    labelText: 'Total Quotation Amount (Incl. GST) *',
+                    prefixText: '₹ ',
+                    border: OutlineInputBorder(),
+                  ),
+                  validator: (v) {
+                    final parsed = double.tryParse((v ?? '').trim());
+                    if (parsed == null || parsed <= 0) return 'Enter quotation amount > 0';
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: _paymentType,
+                  decoration: const InputDecoration(
+                    labelText: 'Payment Mode',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'Cash Customer', child: Text('Cash Customer')),
+                    DropdownMenuItem(value: 'Bank Loan Customer', child: Text('Bank Loan Customer')),
+                    DropdownMenuItem(value: 'Part Cash + Part Loan', child: Text('Part Cash + Part Loan')),
+                  ],
+                  onChanged: (val) {
+                    if (val != null) setState(() => _paymentType = val);
+                  },
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextFormField(
+                        controller: _capacityCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: const InputDecoration(
+                          labelText: 'Capacity (kW)',
+                          suffixText: 'kW',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        validator: (v) {
+                          final parsed = double.tryParse((v ?? '').trim());
+                          if (parsed == null || parsed <= 0) return 'Invalid kW';
+                          return null;
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextFormField(
+                        controller: _rateCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: const InputDecoration(
+                          labelText: 'Vendor Rate/kW',
+                          prefixText: '₹ ',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        validator: (v) {
+                          final parsed = double.tryParse((v ?? '').trim());
+                          if (parsed == null || parsed < 0) return 'Invalid rate';
+                          return null;
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _remarksCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Revision Reason / Remarks (Optional)',
+                    hintText: 'e.g. Updated capacity / revised quote',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0xFFCBD5E1)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Statutory 70:30 GST & Balance Preview',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF0D2B6F)),
+                      ),
+                      const SizedBox(height: 6),
+                      _previewRow('70% Supply Taxable / 5% GST:', '${_currency.format(gst.taxable70)} + ${_currency.format(gst.gst5)}'),
+                      _previewRow('30% Service Taxable / 18% GST:', '${_currency.format(gst.taxable30)} + ${_currency.format(gst.gst18)}'),
+                      _previewRow('Total Taxable Value:', _currency.format(p.taxableAmount)),
+                      _previewRow('Total GST Included:', _currency.format(p.gstAmount)),
+                      if (p.isBankLoan) ...[
+                        const Divider(height: 10),
+                        _previewRow('Expected 90% Bank Loan:', _currency.format(p.expectedLoanAmount)),
+                        _previewRow('10% Customer Margin:', _currency.format(p.remaining10Percent)),
+                      ],
+                      const Divider(height: 10),
+                      _previewRow('Already Collected:', _currency.format(p.customerPaidAmount)),
+                      _previewRow(
+                        'Revised Pending Balance:',
+                        _currency.format(p.customerOutstanding),
+                        valueColor: p.customerOutstanding > 0.01 ? Colors.deepOrange : const Color(0xFF047857),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Syncs automatically to Customer Master, Quotations, Loan Docs, Unapproved Settlements & Vendor Mobile App.',
+                        style: TextStyle(fontSize: 10.5, color: Colors.blueGrey.shade700),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _isSaving ? null : () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton.icon(
+          icon: _isSaving
+              ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+              : const Icon(Icons.sync, size: 16),
+          label: Text(_isSaving ? 'Syncing...' : 'Save & Sync Quotation'),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: const Color(0xFF0D2B6F),
+            foregroundColor: Colors.white,
+          ),
+          onPressed: _isSaving ? null : _handleSave,
+        ),
+      ],
+    );
+  }
+
+  Widget _previewRow(String label, String value, {Color? valueColor}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Text(label, style: TextStyle(fontSize: 11.5, color: Colors.grey.shade700)),
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: valueColor ?? const Color(0xFF0F172A)),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

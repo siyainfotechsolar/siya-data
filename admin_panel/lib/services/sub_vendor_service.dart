@@ -1194,7 +1194,8 @@ class SubVendorService {
     }
   }
 
-  /// Update customer payment configuration, capacity & loan tracking for a site assignment
+  /// Update customer payment configuration, capacity & loan tracking for a site assignment.
+  /// Delegates to [updateSiteQuotation] so all app modules remain synchronized.
   static Future<void> updateSitePaymentConfig({
     required String assignmentId,
     required String paymentType,
@@ -1205,34 +1206,218 @@ class SubVendorService {
     String? loanApplicationId,
     double? loanAppliedAmount,
     double? loanSanctionedAmount,
+    String? refQuotationNo,
+    DateTime? quotationDate,
+  }) async {
+    await updateSiteQuotation(
+      assignmentId: assignmentId,
+      quotationTotalAmount: totalCustomerSiteAmount,
+      paymentType: paymentType,
+      siteCapacityKw: siteCapacityKw,
+      ratePerKw: ratePerKw,
+      loanBankName: loanBankName,
+      loanApplicationId: loanApplicationId,
+      loanAppliedAmount: loanAppliedAmount,
+      loanSanctionedAmount: loanSanctionedAmount,
+      refQuotationNo: refQuotationNo,
+      quotationDate: quotationDate,
+      auditAction: 'SITE_CONFIG_AND_QUOTATION_UPDATED',
+    );
+  }
+
+  /// Edit Sub-Vendor site quotation and propagate changes across the entire app:
+  /// - `vendor_site_assignments` (quotation total/taxable/gst, 90:10 loan, outstanding)
+  /// - `consumer_records` (total_amount, pending_amount, payment_status, capacity, loan)
+  /// - `customer_quotations` (grand_total, total_system_cost, gst_amount, loan split)
+  /// - `customer_documents` (Bank Loan Quotation extracted metadata)
+  /// - `vendor_settlements` (unapproved draft settlements)
+  /// - `sub_vendor_transaction_audit` & `sub_vendor_notifications` (triggers Realtime)
+  static Future<SubVendorQuotationSyncResult> updateSiteQuotation({
+    required String assignmentId,
+    required double quotationTotalAmount,
+    String? paymentType,
+    double? siteCapacityKw,
+    double? ratePerKw,
+    double? vendorCharges,
+    double? customTaxableAmount,
+    double? customGstAmount,
+    String? refQuotationNo,
+    DateTime? quotationDate,
+    String? loanBankName,
+    String? loanApplicationId,
+    double? loanAppliedAmount,
+    double? loanSanctionedAmount,
+    String? remarks,
+    String auditAction = 'QUOTATION_UPDATED',
   }) async {
     try {
-      final updateData = <String, dynamic>{
-        'payment_type': paymentType,
-        'total_customer_site_amount': totalCustomerSiteAmount,
-        'updated_at': DateTime.now().toUtc().toIso8601String(),
-        'updated_by': SupabaseService.currentUser?.id,
-      };
+      final existing = await _client
+          .from('vendor_site_assignments')
+          .select('*')
+          .eq('id', assignmentId)
+          .single();
 
-      if (siteCapacityKw != null && siteCapacityKw > 0) {
-        updateData['site_capacity_kw'] = siteCapacityKw;
-        if (ratePerKw != null && ratePerKw >= 0) {
-          updateData['rate_per_kw'] = ratePerKw;
-          updateData['vendor_charges'] = double.parse((siteCapacityKw * ratePerKw).toStringAsFixed(2));
+      final vendorId = existing['vendor_id']?.toString() ?? '';
+      final customerId = existing['customer_id']?.toString();
+      final consumerNo = existing['consumer_no']?.toString() ?? '';
+      final customerName = existing['customer_name']?.toString() ?? 'Customer Site';
+      final oldTotal = ((existing['quotation_total_amount'] as num?)?.toDouble() ??
+              (existing['total_customer_site_amount'] as num?)?.toDouble() ??
+              0.0);
+      final paid = (existing['customer_paid_amount'] as num?)?.toDouble() ?? 0.0;
+      final existingCapacity = (existing['site_capacity_kw'] as num?)?.toDouble();
+      final existingRate = (existing['rate_per_kw'] as num?)?.toDouble();
+      final existingVendorCharges = (existing['vendor_charges'] as num?)?.toDouble();
+      final existingLoanSanctioned = (existing['loan_sanctioned_amount'] as num?)?.toDouble();
+
+      final effectiveCapacity = siteCapacityKw ?? existingCapacity;
+      final effectiveRate = ratePerKw ?? existingRate;
+      final double? effectiveVendorCharges;
+      if (vendorCharges != null) {
+        effectiveVendorCharges = vendorCharges;
+      } else if (effectiveCapacity != null && effectiveCapacity > 0 && effectiveRate != null && effectiveRate > 0) {
+        effectiveVendorCharges = SubVendorFinancialEngine.round2(effectiveCapacity * effectiveRate);
+      } else {
+        effectiveVendorCharges = existingVendorCharges;
+      }
+
+      final sync = SubVendorQuotationSyncHelper.compute(
+        quotationTotalAmount: quotationTotalAmount,
+        paymentType: paymentType ?? (existing['payment_type']?.toString() ?? 'cash'),
+        siteCapacityKw: effectiveCapacity,
+        ratePerKw: effectiveRate,
+        vendorCharges: effectiveVendorCharges,
+        customerPaidAmount: paid,
+        customTaxableAmount: customTaxableAmount,
+        customGstAmount: customGstAmount,
+        refQuotationNo: refQuotationNo ?? existing['ref_quotation_no']?.toString(),
+        quotationDate: quotationDate,
+        loanBankName: loanBankName,
+        loanApplicationId: loanApplicationId,
+        loanAppliedAmount: loanAppliedAmount,
+        loanSanctionedAmount: loanSanctionedAmount ?? existingLoanSanctioned,
+      );
+
+      final userId = SupabaseService.currentUser?.id;
+      final nowUtc = DateTime.now().toUtc();
+
+      // 1. Update vendor_site_assignments
+      final assignmentUpdate = sync.toAssignmentUpdateMap(timestamp: nowUtc);
+      if (userId != null) assignmentUpdate['updated_by'] = userId;
+      await _client
+          .from('vendor_site_assignments')
+          .update(assignmentUpdate)
+          .eq('id', assignmentId);
+
+      // 2. Sync consumer_records
+      try {
+        final consumerUpdate = sync.toConsumerRecordUpdateMap(timestamp: nowUtc);
+        if (userId != null) consumerUpdate['updated_by'] = userId;
+        if (customerId != null && customerId.isNotEmpty) {
+          await _client.from('consumer_records').update(consumerUpdate).eq('id', customerId);
+        } else if (consumerNo.trim().isNotEmpty) {
+          await _client.from('consumer_records').update(consumerUpdate).eq('consumer_no', consumerNo.trim());
+        }
+      } catch (e) {
+        debugPrint('App-wide sync consumer_records skipped/error: $e');
+      }
+
+      // 3. Sync customer_quotations
+      try {
+        final quotationUpdate = sync.toCustomerQuotationUpdateMap(timestamp: nowUtc);
+        if (customerId != null && customerId.isNotEmpty) {
+          await _client.from('customer_quotations').update(quotationUpdate).eq('customer_id', customerId);
+        } else if (consumerNo.trim().isNotEmpty) {
+          await _client.from('customer_quotations').update(quotationUpdate).eq('consumer_no', consumerNo.trim());
+        }
+      } catch (e) {
+        debugPrint('App-wide sync customer_quotations skipped/error: $e');
+      }
+
+      // 4. Sync customer_documents (Bank Loan Quotation metadata)
+      if (customerId != null && customerId.isNotEmpty) {
+        try {
+          final docs = await _client
+              .from('customer_documents')
+              .select('id, extracted_data')
+              .eq('customer_id', customerId)
+              .eq('document_type', 'Bank Loan Quotation');
+          for (final doc in (docs as List)) {
+            final docId = doc['id']?.toString();
+            if (docId == null || docId.isEmpty) continue;
+            final extracted = doc['extracted_data'] is Map
+                ? Map<String, dynamic>.from(doc['extracted_data'] as Map)
+                : <String, dynamic>{};
+            extracted['grand_total'] = sync.quotationTotalAmount;
+            if (sync.refQuotationNo != null && sync.refQuotationNo!.trim().isNotEmpty) {
+              extracted['quotation_no'] = sync.refQuotationNo!.trim();
+            }
+            if (sync.isBankLoan) {
+              extracted['bank_loan_amount'] = sync.expectedLoanAmount;
+            }
+            if (sync.siteCapacityKw != null && sync.siteCapacityKw! > 0) {
+              extracted['system_capacity'] = '${sync.siteCapacityKw} kW';
+            }
+            await _client
+                .from('customer_documents')
+                .update({'extracted_data': extracted})
+                .eq('id', docId);
+          }
+        } catch (e) {
+          debugPrint('App-wide sync customer_documents skipped/error: $e');
         }
       }
 
-      if (loanBankName != null) updateData['loan_bank_name'] = loanBankName.trim();
-      if (loanApplicationId != null) updateData['loan_application_id'] = loanApplicationId.trim();
-      if (loanAppliedAmount != null) updateData['loan_applied_amount'] = loanAppliedAmount;
-      if (loanSanctionedAmount != null) updateData['loan_sanctioned_amount'] = loanSanctionedAmount;
+      // 5. Sync unapproved draft vendor_settlements
+      try {
+        await _client
+            .from('vendor_settlements')
+            .update(sync.toUnapprovedSettlementUpdateMap(timestamp: nowUtc))
+            .eq('assignment_id', assignmentId)
+            .eq('is_approved', false);
+      } catch (e) {
+        debugPrint('App-wide sync vendor_settlements skipped/error: $e');
+      }
 
-      await _client
-          .from('vendor_site_assignments')
-          .update(updateData)
-          .eq('id', assignmentId);
+      // 6. Audit Log + Sub-Vendor Realtime Notification
+      if (vendorId.isNotEmpty) {
+        try {
+          await _client.from('sub_vendor_transaction_audit').insert({
+            'vendor_id': vendorId,
+            'entity_type': 'SITE_QUOTATION',
+            'entity_id': assignmentId,
+            'action': auditAction,
+            'new_data': {
+              'old_quotation_total': oldTotal,
+              'new_quotation_total': sync.quotationTotalAmount,
+              'taxable_amount': sync.taxableAmount,
+              'gst_amount': sync.gstAmount,
+              'payment_type': sync.normalizedPaymentType,
+              if (sync.refQuotationNo != null) 'ref_quotation_no': sync.refQuotationNo,
+              if (remarks != null && remarks.trim().isNotEmpty) 'remarks': remarks.trim(),
+            },
+            'performed_by': userId,
+          });
+        } catch (_) {}
+
+        try {
+          final diffText = (sync.quotationTotalAmount - oldTotal).abs() >= 0.01
+              ? 'revised from ${SubVendorFinancialEngine.formatCurrency(oldTotal)} to ${SubVendorFinancialEngine.formatCurrency(sync.quotationTotalAmount)}'
+              : 'updated to ${SubVendorFinancialEngine.formatCurrency(sync.quotationTotalAmount)}';
+          await _client.from('sub_vendor_notifications').insert({
+            'vendor_id': vendorId,
+            'title': 'Site Quotation Updated',
+            'message':
+                '$customerName (${consumerNo.isNotEmpty ? consumerNo : 'Site'}): Quotation $diffText (Taxable ${SubVendorFinancialEngine.formatCurrency(sync.taxableAmount)} + GST ${SubVendorFinancialEngine.formatCurrency(sync.gstAmount)}).',
+            'category': 'GENERAL',
+            'is_read': false,
+          });
+        } catch (_) {}
+      }
+
+      return sync;
     } catch (e, stack) {
-      debugPrint('Error in SubVendorService.updateSitePaymentConfig: $e\n$stack');
+      debugPrint('Error in SubVendorService.updateSiteQuotation: $e\n$stack');
       rethrow;
     }
   }

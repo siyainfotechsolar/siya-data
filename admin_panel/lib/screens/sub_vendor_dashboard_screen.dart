@@ -143,6 +143,18 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
         table: 'customer_payment_transactions',
         callback: reload,
       );
+      channel.onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'consumer_records',
+        callback: reload,
+      );
+      channel.onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'customer_quotations',
+        callback: reload,
+      );
       channel.subscribe();
       _realtimeChannel = channel;
     } catch (_) {}
@@ -812,8 +824,12 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
                             if (s.effectiveSiteAmount > 0) ...[
                               const SizedBox(height: 4),
                               Text(
-                                'Site Amt: ${_currency.format(s.effectiveSiteAmount)} • Received: ${_currency.format(s.effectiveReceivedAmount)} • Balance: ${_currency.format(s.effectiveCustomerOutstanding)}',
+                                '${s.refQuotationNo != null && s.refQuotationNo!.trim().isNotEmpty ? 'Quote ${s.refQuotationNo} • ' : ''}Site Amt: ${_currency.format(s.effectiveSiteAmount)} • Received: ${_currency.format(s.effectiveReceivedAmount)} • Balance: ${_currency.format(s.effectiveCustomerOutstanding)}',
                                 style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF334155)),
+                              ),
+                              Text(
+                                'Taxable (70:30): ${_currency.format(s.gstBreakdown.totalTaxableValue)} • GST: ${_currency.format(s.gstBreakdown.totalGstIncluded)}',
+                                style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
                               ),
                             ],
                             if (s.customerAddress != null && s.customerAddress!.isNotEmpty) ...[
@@ -1926,7 +1942,11 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
           _kv('Loan Credited', _currency.format(site.totalLoanCredited), color: _navy),
         ],
         if (site.effectiveSiteAmount > 0) ...[
+          if (site.refQuotationNo != null && site.refQuotationNo!.trim().isNotEmpty)
+            _kv('Quotation Ref', site.refQuotationNo!),
           _kv('Quotation Total', _currency.format(site.effectiveSiteAmount)),
+          _kv('Taxable (70:30)', _currency.format(site.gstBreakdown.totalTaxableValue)),
+          _kv('Statutory GST', _currency.format(site.gstBreakdown.totalGstIncluded)),
           _kv('Received', _currency.format(site.effectiveReceivedAmount), color: _green),
           _kv('Balance Pending', _currency.format(site.effectiveCustomerOutstanding)),
         ],

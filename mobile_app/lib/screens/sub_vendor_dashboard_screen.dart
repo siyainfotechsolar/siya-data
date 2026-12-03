@@ -211,6 +211,18 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
         table: 'customer_payment_transactions',
         callback: onDbChange,
       );
+      channel.onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'consumer_records',
+        callback: onDbChange,
+      );
+      channel.onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'customer_quotations',
+        callback: onDbChange,
+      );
       channel.subscribe();
       _realtimeChannel = channel;
     } catch (_) {}
@@ -625,7 +637,44 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
           b.advanceBalance > 0.01 ? _amber : _green,
           onTap: () => _tabController.animateTo(5),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 10),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              ActionChip(
+                avatar: const Icon(Icons.account_balance_wallet_outlined, size: 15, color: _navy),
+                label: Text('${s.customerPayments} (${_customerPayments.length})', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                onPressed: () => _tabController.animateTo(4),
+              ),
+              const SizedBox(width: 6),
+              ActionChip(
+                avatar: const Icon(Icons.menu_book_outlined, size: 15, color: _navy),
+                label: Text(s.ledger, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                onPressed: () => _tabController.animateTo(5),
+              ),
+              const SizedBox(width: 6),
+              ActionChip(
+                avatar: const Icon(Icons.calendar_month_outlined, size: 15, color: _navy),
+                label: Text(s.monthlyStatement, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                onPressed: () => _tabController.animateTo(6),
+              ),
+              const SizedBox(width: 6),
+              ActionChip(
+                avatar: const Icon(Icons.notifications_active_outlined, size: 15, color: _navy),
+                label: Text('${s.notifications}${_unreadCount > 0 ? ' ($_unreadCount)' : ''}', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                onPressed: () => _tabController.animateTo(7),
+              ),
+              const SizedBox(width: 6),
+              ActionChip(
+                avatar: const Icon(Icons.person_outline, size: 15, color: _navy),
+                label: Text(s.myProfile, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                onPressed: () => _tabController.animateTo(8),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
         _sectionCard(
           title: 'Assigned Sites (Cash vs Loan)',
           onMore: () => _openSitesTabWithFilter('All'),
@@ -1023,6 +1072,14 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
                             ],
                             if (site.effectiveSiteAmount > 0) ...[
                               const SizedBox(height: 6),
+                              if (site.refQuotationNo != null && site.refQuotationNo!.trim().isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 3),
+                                  child: Text(
+                                    'Quotation Ref: ${site.refQuotationNo}',
+                                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: _navy),
+                                  ),
+                                ),
                               Wrap(
                                 spacing: 12,
                                 runSpacing: 4,
@@ -1038,6 +1095,11 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
                                         color: site.effectiveCustomerOutstanding > 0.01 ? _amber : _green,
                                       )),
                                 ],
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Taxable (70:30): ${_currency.format(site.gstBreakdown.totalTaxableValue)} • GST: ${_currency.format(site.gstBreakdown.totalGstIncluded)}',
+                                style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
                               ),
                             ],
                           ],
@@ -2370,7 +2432,11 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
           ],
           if (site.effectiveSiteAmount > 0) ...[
             const Divider(),
+            if (site.refQuotationNo != null && site.refQuotationNo!.trim().isNotEmpty)
+              _detailKvRow('Quotation Ref', site.refQuotationNo!, bold: true),
             _detailKvRow('Total Site Quotation', _currency.format(site.effectiveSiteAmount), bold: true),
+            _detailKvRow('Taxable Value (70:30)', _currency.format(site.gstBreakdown.totalTaxableValue)),
+            _detailKvRow('Statutory GST (5% / 18%)', _currency.format(site.gstBreakdown.totalGstIncluded)),
             _detailKvRow('Customer Received', _currency.format(site.effectiveReceivedAmount), valueColor: _green),
             _detailKvRow(
               'Balance Receivable',

@@ -2760,6 +2760,21 @@ class _SubVendorCompleteFinancialDashboardScreenState
                               ),
                               if (widget.isAdmin) ...[
                                 OutlinedButton.icon(
+                                  icon: const Icon(Icons.edit_document, size: 13),
+                                  label: const Text('Edit Quotation', style: TextStyle(fontSize: 11)),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: const Color(0xFF0D2B6F),
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                    minimumSize: Size.zero,
+                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  onPressed: () async {
+                                    final ok = await showEditSiteQuotationDialog(context, a);
+                                    if (ok) _loadAllVendorData();
+                                  },
+                                ),
+                                const SizedBox(width: 8),
+                                OutlinedButton.icon(
                                   icon: const Icon(Icons.edit, size: 13),
                                   label: const Text('Edit Capacity', style: TextStyle(fontSize: 11)),
                                   style: OutlinedButton.styleFrom(
@@ -3975,6 +3990,23 @@ class _SiteComprehensiveDrillDownModal extends StatelessWidget {
                       ],
                     ),
                   ),
+                  if (isAdmin) ...[
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.edit_document, size: 16),
+                      label: const Text('Edit Quotation'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFF0D2B6F),
+                      ),
+                      onPressed: () async {
+                        final ok = await showEditSiteQuotationDialog(context, a);
+                        if (ok && context.mounted) {
+                          Navigator.of(context).pop();
+                          onRefreshNeeded();
+                        }
+                      },
+                    ),
+                    const SizedBox(width: 8),
+                  ],
                   ElevatedButton.icon(
                     icon: const Icon(Icons.picture_as_pdf, size: 16),
                     label: const Text('Download PDF'),

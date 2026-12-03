@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:siya_shared/siya_shared.dart' show SubVendorQuotationSyncHelper;
 import '../models/consumer_record.dart';
 import '../models/customer_misc_action.dart';
 import '../models/customer_issue.dart';
@@ -677,6 +678,55 @@ class MobileRecordService {
 
       final updated = ConsumerRecord.fromJson(response);
       await AppDatabase.upsertConsumerRecord(updated, syncStatus: 'SYNCED');
+
+      // Propagate totalAmount / capacity / loan updates to Sub-Vendor & Customer Quotations
+      if (totalAmount > 0) {
+        try {
+          final capKw = SubVendorQuotationSyncHelper.parseCapacityKw(systemCapacity);
+          final isLoanFromRecord = loanRequired.trim().toLowerCase() == 'yes';
+          final assignments = await _client
+              .from('vendor_site_assignments')
+              .select('id, payment_type, customer_paid_amount, site_capacity_kw, rate_per_kw, vendor_charges, ref_quotation_no, loan_bank_name, loan_sanctioned_amount')
+              .eq('customer_id', recordId);
+          for (final row in (assignments as List)) {
+            final assignId = row['id']?.toString();
+            if (assignId == null || assignId.isEmpty) continue;
+            final existingType = row['payment_type']?.toString() ?? (isLoanFromRecord ? 'bank_loan' : 'cash');
+            final sync = SubVendorQuotationSyncHelper.compute(
+              quotationTotalAmount: totalAmount,
+              paymentType: existingType,
+              siteCapacityKw: capKw ?? (row['site_capacity_kw'] as num?)?.toDouble(),
+              ratePerKw: (row['rate_per_kw'] as num?)?.toDouble(),
+              vendorCharges: (row['vendor_charges'] as num?)?.toDouble(),
+              customerPaidAmount: (row['customer_paid_amount'] as num?)?.toDouble() ?? 0.0,
+              refQuotationNo: row['ref_quotation_no']?.toString(),
+              loanBankName: row['loan_bank_name']?.toString(),
+              loanSanctionedAmount: (row['loan_sanctioned_amount'] as num?)?.toDouble(),
+            );
+            await _client
+                .from('vendor_site_assignments')
+                .update(sync.toAssignmentUpdateMap())
+                .eq('id', assignId);
+            await _client
+                .from('vendor_settlements')
+                .update(sync.toUnapprovedSettlementUpdateMap())
+                .eq('assignment_id', assignId)
+                .eq('is_approved', false);
+          }
+
+          final qSync = SubVendorQuotationSyncHelper.compute(
+            quotationTotalAmount: totalAmount,
+            paymentType: isLoanFromRecord ? 'bank_loan' : 'cash',
+            siteCapacityKw: capKw,
+          );
+          await _client
+              .from('customer_quotations')
+              .update(qSync.toCustomerQuotationUpdateMap())
+              .eq('customer_id', recordId);
+        } catch (e) {
+          _log('updateCustomerProfile.quotationSync', e, context: 'recordId=$recordId');
+        }
+      }
 
       try {
         await ActivityLogService.logActivity(

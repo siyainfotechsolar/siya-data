@@ -183,8 +183,7 @@ class VendorSiteAssignment {
 
   /// Whether site involves bank loan
   bool get isBankLoan =>
-      paymentType == 'Bank Loan Customer' ||
-      paymentType == 'Part Cash + Part Loan' ||
+      paymentType.trim().toLowerCase().contains('loan') ||
       loanSanctionedAmount > 0;
 
   /// Pending Bank Loan credit amount

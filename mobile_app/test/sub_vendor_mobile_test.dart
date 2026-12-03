@@ -1230,5 +1230,130 @@ void main() {
       expect(find.textContaining('OUT-20261114-0001 • Raju Chaudhari'), findsOneWidget);
       expect(find.textContaining('OUT-20261116-0002 • Kiran Sonawane'), findsOneWidget);
     });
+
+    test('17. SubVendorQuotationSyncHelper produces exact 70:30 GST & app-wide table payloads', () {
+      final sync = SubVendorQuotationSyncHelper.compute(
+        quotationTotalAmount: 210000.0,
+        paymentType: 'Bank Loan Customer',
+        siteCapacityKw: SubVendorQuotationSyncHelper.parseCapacityKw('3.5 kW'),
+        ratePerKw: 12000.0,
+        customerPaidAmount: 21000.0,
+        refQuotationNo: 'SIYA-Q-2026-999',
+        loanBankName: 'State Bank of India',
+        loanSanctionedAmount: 180000.0,
+      );
+
+      final expectedBreakdown = SolarQuotationGstBreakdown.calculate(210000.0);
+      expect(sync.quotationTotalAmount, 210000.0);
+      expect(sync.isBankLoan, isTrue);
+      expect(sync.normalizedPaymentType, 'Bank Loan Customer');
+      expect(sync.expectedLoanAmount, 189000.0);
+      expect(sync.remaining10Percent, 21000.0);
+      expect(sync.loanShortfall, 9000.0);
+      expect(sync.customerOutstanding, 189000.0);
+      expect(sync.customerPaymentStatus, 'Partial');
+      expect(sync.taxableAmount, SubVendorFinancialEngine.round2(expectedBreakdown.totalTaxableValue));
+      expect(sync.gstAmount, SubVendorFinancialEngine.round2(expectedBreakdown.totalGstIncluded));
+      expect(sync.siteCapacityKw, 3.5);
+
+      final asgMap = sync.toAssignmentUpdateMap();
+      expect(asgMap['quotation_total_amount'], 210000.0);
+      expect(asgMap['total_customer_site_amount'], 210000.0);
+      expect(asgMap['expected_loan_amount'], 189000.0);
+      expect(asgMap['remaining_10_percent'], 21000.0);
+      expect(asgMap['ref_quotation_no'], 'SIYA-Q-2026-999');
+
+      final crMap = sync.toConsumerRecordUpdateMap();
+      expect(crMap['total_amount'], 210000.0);
+      expect(crMap['pending_amount'], 189000.0);
+      expect(crMap['payment_status'], 'Partial');
+      expect(crMap['loan_required'], 'Yes');
+      expect(crMap['system_capacity'], '3.50 kW');
+
+      final cqMap = sync.toCustomerQuotationUpdateMap();
+      expect(cqMap['grand_total'], 210000.0);
+      expect(cqMap['bank_loan_amount'], 189000.0);
+      expect(cqMap['customer_contribution'], 21000.0);
+      expect(cqMap['quotation_no'], 'SIYA-Q-2026-999');
+
+      final stMap = sync.toUnapprovedSettlementUpdateMap();
+      expect(stMap['total_quotation'], 210000.0);
+      expect(stMap['expected_loan_amount'], 189000.0);
+      expect(stMap['loan_difference_amount'], 21000.0);
+      expect(stMap['taxable_revenue'], sync.taxableAmount);
+      expect(stMap['output_gst_liability'], sync.gstAmount);
+    });
+
+    testWidgets('18. Dashboard menu shortcuts open exact tabs and My Sites displays Ref Quote & 70:30 Taxable/GST', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      final quoteVendor = SubVendor(
+        id: 'vnd-quote-test',
+        vendorCode: 'SIYA-VND-Q',
+        name: 'Omkar Solar',
+        mobile: '9876543210',
+        email: 'omkar@vendor.siyasolar.com',
+        status: 'Active',
+      );
+      final siteWithQuote = VendorSiteAssignment(
+        id: 'asg-quote-1',
+        vendorId: quoteVendor.id,
+        customerId: 'cust-quote-1',
+        customerName: 'Prakash Kulkarni',
+        consumerNo: '7766554433',
+        siteCapacityKw: 5.0,
+        ratePerKw: 1000.0,
+        vendorCharges: 5000.0,
+        paymentType: 'Bank Loan Customer',
+        loanBankName: 'Bank of Maharashtra',
+        refQuotationNo: 'SIYA-Q-2026-505',
+        quotationTotalAmount: 300000.0,
+        totalCustomerSiteAmount: 300000.0,
+        assignedDate: DateTime(2026, 11, 20),
+      );
+      final custPay = VendorCustomerPayment(
+        id: 'cp-quote-1',
+        assignmentId: 'asg-quote-1',
+        vendorId: quoteVendor.id,
+        customerId: 'cust-quote-1',
+        consumerNo: '7766554433',
+        customerName: 'Prakash Kulkarni',
+        paymentType: 'CASH',
+        paymentStage: 'PARTIAL',
+        paymentMode: 'UPI',
+        amount: 30000.0,
+        paymentDate: DateTime(2026, 11, 21),
+        referenceNumber: 'RCP-505',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SubVendorMobileDashboardScreen(
+            preloadedVendor: quoteVendor,
+            preloadedAssignments: [siteWithQuote],
+            preloadedCustomerPayments: [custPay],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Tap Customer Payments shortcut chip on Dashboard & verify Customer Payments tab content opens
+      final cpChip = find.textContaining('Customer Payments (1)');
+      await tester.ensureVisible(cpChip);
+      await tester.tap(cpChip);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('RCP-505'), findsOneWidget);
+
+      // Jump to My Sites via TabBar and verify Ref Quotation No & 70:30 Taxable/GST display
+      final sitesTab = find.descendant(of: find.byType(TabBar), matching: find.text('My Sites (1)'));
+      await tester.ensureVisible(sitesTab);
+      await tester.tap(sitesTab);
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Quotation Ref: SIYA-Q-2026-505'), findsOneWidget);
+      expect(find.textContaining('Taxable (70:30):'), findsOneWidget);
+    });
   });
 }

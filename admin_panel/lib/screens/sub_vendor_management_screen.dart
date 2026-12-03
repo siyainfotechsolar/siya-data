@@ -1159,6 +1159,19 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                                           _loadAllData();
                                         },
                                       ),
+                                      // Edit Quotation (App-Wide Sync)
+                                      OutlinedButton.icon(
+                                        icon: const Icon(Icons.edit_document, size: 14),
+                                        label: const Text('Edit Quotation'),
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor: const Color(0xFF0D2B6F),
+                                          visualDensity: VisualDensity.compact,
+                                        ),
+                                        onPressed: () async {
+                                          final ok = await showEditSiteQuotationDialog(context, a);
+                                          if (ok) _loadAllData();
+                                        },
+                                      ),
                                       // Configure Payment & Loan Settings Button
                                       OutlinedButton.icon(
                                         icon: const Icon(Icons.settings, size: 14),

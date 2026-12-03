@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:siya_shared/siya_shared.dart';
 import '../models/solar_quotation.dart';
 import '../models/customer_margin_receipt.dart';
 
@@ -164,6 +165,47 @@ class QuotationStorageService {
           }
           await client.from('consumer_records').update(updateMap).eq('id', customerId);
         } catch (_) {}
+
+        // Propagate quotation edit to any assigned Sub-Vendor sites & unapproved draft settlements
+        if (quotation.grandTotal > 0) {
+          try {
+            final assignments = await client
+                .from('vendor_site_assignments')
+                .select('id, payment_type, customer_paid_amount, site_capacity_kw, rate_per_kw, vendor_charges, loan_sanctioned_amount')
+                .eq('customer_id', customerId);
+
+            for (final row in (assignments as List)) {
+              final assignId = row['id']?.toString();
+              if (assignId == null || assignId.isEmpty) continue;
+              final capKw = SubVendorQuotationSyncHelper.parseCapacityKw(quotation.systemCapacity) ??
+                  (row['site_capacity_kw'] as num?)?.toDouble();
+              final sync = SubVendorQuotationSyncHelper.compute(
+                quotationTotalAmount: quotation.grandTotal,
+                paymentType: row['payment_type']?.toString() ?? 'cash',
+                siteCapacityKw: capKw,
+                ratePerKw: (row['rate_per_kw'] as num?)?.toDouble(),
+                vendorCharges: (row['vendor_charges'] as num?)?.toDouble(),
+                customerPaidAmount: (row['customer_paid_amount'] as num?)?.toDouble() ?? 0.0,
+                customTaxableAmount: quotation.totalSystemCost > 0 ? quotation.totalSystemCost : null,
+                customGstAmount: quotation.gstAmount >= 0 && quotation.totalSystemCost > 0 ? quotation.gstAmount : null,
+                refQuotationNo: quotation.quotationNo,
+                quotationDate: quotation.quotationDate,
+                loanSanctionedAmount: quotation.bankLoanAmount > 0
+                    ? quotation.bankLoanAmount
+                    : (row['loan_sanctioned_amount'] as num?)?.toDouble(),
+              );
+              await client
+                  .from('vendor_site_assignments')
+                  .update(sync.toAssignmentUpdateMap())
+                  .eq('id', assignId);
+              await client
+                  .from('vendor_settlements')
+                  .update(sync.toUnapprovedSettlementUpdateMap())
+                  .eq('assignment_id', assignId)
+                  .eq('is_approved', false);
+            }
+          } catch (_) {}
+        }
       }
     } catch (e) {
       debugPrint('Supabase quotation sync error: $e');
@@ -472,6 +514,43 @@ class QuotationStorageService {
           }
           await client.from('consumer_records').update(updateMap).eq('id', customerId);
         } catch (_) {}
+
+        // Propagate totalSystemCost / bankLoanAmount update from Margin Receipt if > 0
+        if (receipt.totalSystemCost > 0) {
+          try {
+            final assignments = await client
+                .from('vendor_site_assignments')
+                .select('id, payment_type, customer_paid_amount, site_capacity_kw, rate_per_kw, vendor_charges, ref_quotation_no, loan_sanctioned_amount')
+                .eq('customer_id', customerId);
+            for (final row in (assignments as List)) {
+              final assignId = row['id']?.toString();
+              if (assignId == null || assignId.isEmpty) continue;
+              final capKw = SubVendorQuotationSyncHelper.parseCapacityKw(receipt.systemCapacity) ??
+                  (row['site_capacity_kw'] as num?)?.toDouble();
+              final sync = SubVendorQuotationSyncHelper.compute(
+                quotationTotalAmount: receipt.totalSystemCost,
+                paymentType: row['payment_type']?.toString() ?? 'cash',
+                siteCapacityKw: capKw,
+                ratePerKw: (row['rate_per_kw'] as num?)?.toDouble(),
+                vendorCharges: (row['vendor_charges'] as num?)?.toDouble(),
+                customerPaidAmount: (row['customer_paid_amount'] as num?)?.toDouble() ?? 0.0,
+                refQuotationNo: row['ref_quotation_no']?.toString(),
+                loanSanctionedAmount: receipt.bankLoanAmount > 0
+                    ? receipt.bankLoanAmount
+                    : (row['loan_sanctioned_amount'] as num?)?.toDouble(),
+              );
+              await client
+                  .from('vendor_site_assignments')
+                  .update(sync.toAssignmentUpdateMap())
+                  .eq('id', assignId);
+              await client
+                  .from('vendor_settlements')
+                  .update(sync.toUnapprovedSettlementUpdateMap())
+                  .eq('assignment_id', assignId)
+                  .eq('is_approved', false);
+            }
+          } catch (_) {}
+        }
       }
     } catch (e) {
       debugPrint('Supabase margin receipt sync error: $e');
