@@ -870,12 +870,12 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
                         decoration: BoxDecoration(
                           color: isReturn
                               ? const Color(0xFFFEF2F2)
-                              : (isOutwardItem ? const Color(0xFFFFFBEB) : Colors.white),
+                              : Colors.white,
                           borderRadius: BorderRadius.circular(6),
                           border: Border.all(
                             color: isReturn
                                 ? const Color(0xFFFCA5A5)
-                                : (isOutwardItem ? const Color(0xFFFDE68A) : const Color(0xFFE2E8F0)),
+                                : const Color(0xFFE2E8F0),
                           ),
                         ),
                         child: Row(
@@ -890,13 +890,11 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
                                       Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                                         decoration: BoxDecoration(
-                                          color: isReturn
-                                              ? Colors.red
-                                              : (isOutwardItem ? Colors.amber.shade800 : Colors.blue.shade700),
+                                          color: isReturn ? Colors.red : Colors.blue.shade700,
                                           borderRadius: BorderRadius.circular(4),
                                         ),
                                         child: Text(
-                                          isReturn ? 'RETURN' : (isOutwardItem ? 'OUTWARD' : 'ISSUE'),
+                                          isReturn ? 'RETURN' : 'ISSUE',
                                           style: const TextStyle(color: Colors.white, fontSize: 8, fontWeight: FontWeight.bold),
                                         ),
                                       ),
@@ -1049,6 +1047,10 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
           final e = unified.entries[i];
           final isReturn = e.isReturn;
           final isOutward = e.isOutward;
+          final hasLinkedSite =
+              (e.assignmentId != null && e.assignmentId!.isNotEmpty) ||
+              (e.customerName != null && e.customerName!.trim().isNotEmpty);
+          final isUnlinkedOutward = isOutward && !hasLinkedSite;
           final isBos = e.itemCategory == 'BOS';
 
           return Card(
@@ -1059,7 +1061,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
               side: BorderSide(
                 color: isReturn
                     ? Colors.red.shade200
-                    : (isOutward ? Colors.amber.shade200 : const Color(0xFFE2E8F0)),
+                    : (isUnlinkedOutward ? Colors.amber.shade200 : const Color(0xFFE2E8F0)),
               ),
             ),
             child: InkWell(
@@ -1081,11 +1083,11 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
                                 decoration: BoxDecoration(
                                   color: isReturn
                                       ? Colors.red
-                                      : (isOutward ? Colors.amber.shade800 : Colors.blue.shade800),
+                                      : (isUnlinkedOutward ? Colors.amber.shade800 : Colors.blue.shade800),
                                   borderRadius: BorderRadius.circular(4),
                                 ),
                                 child: Text(
-                                  isReturn ? 'RETURN' : (isOutward ? 'OUTWARD' : 'ISSUE'),
+                                  isReturn ? 'RETURN' : (isUnlinkedOutward ? 'OUTWARD' : 'ISSUE'),
                                   style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
                                 ),
                               ),
@@ -1104,19 +1106,19 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
-                            color: isOutward
+                            color: isUnlinkedOutward
                                 ? const Color(0xFFFFFBEB)
                                 : (isBos ? const Color(0xFFFEF3C7) : const Color(0xFFE0F2FE)),
                             borderRadius: BorderRadius.circular(4),
                           ),
                           child: Text(
-                            isOutward
+                            isUnlinkedOutward
                                 ? 'Outward (${e.gstRate.toStringAsFixed(0)}% GST)'
                                 : '${e.gstRate.toStringAsFixed(0)}% GST (${isBos ? "Solar BOS" : "Panels/Inverters"})',
                             style: TextStyle(
                               fontSize: 9,
                               fontWeight: FontWeight.bold,
-                              color: isOutward
+                              color: isUnlinkedOutward
                                   ? const Color(0xFFB45309)
                                   : (isBos ? const Color(0xFF92400E) : const Color(0xFF0369A1)),
                             ),

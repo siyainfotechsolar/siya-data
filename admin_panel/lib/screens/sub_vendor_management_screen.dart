@@ -1538,23 +1538,27 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                 final e = filteredEntries[i];
                 final isRet = e.isReturn;
                 final isOut = e.isOutward;
+                final hasLinkedSite =
+                    (e.assignmentId != null && e.assignmentId!.isNotEmpty) ||
+                    (e.customerName != null && e.customerName!.trim().isNotEmpty);
+                final isUnlinkedOut = isOut && !hasLinkedSite;
 
                 final Color iconBg = isRet
                     ? Colors.red.shade100
-                    : (isOut ? Colors.amber.shade100 : Colors.green.shade100);
+                    : (isUnlinkedOut ? Colors.amber.shade100 : Colors.green.shade100);
                 final Color iconFg = isRet
                     ? Colors.red
-                    : (isOut ? Colors.amber.shade800 : Colors.green.shade700);
+                    : (isUnlinkedOut ? Colors.amber.shade800 : Colors.green.shade700);
                 final IconData iconData = isRet
                     ? Icons.arrow_downward
-                    : (isOut ? Icons.local_shipping_outlined : Icons.arrow_upward);
+                    : (isUnlinkedOut ? Icons.local_shipping_outlined : Icons.arrow_upward);
 
                 return Card(
                   elevation: 0,
                   margin: const EdgeInsets.only(bottom: 8),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8),
-                    side: BorderSide(color: isOut ? Colors.amber.shade200 : Colors.grey.shade300),
+                    side: BorderSide(color: isUnlinkedOut ? Colors.amber.shade200 : Colors.grey.shade300),
                   ),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -1583,7 +1587,9 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                                       borderRadius: BorderRadius.circular(4),
                                     ),
                                     child: Text(
-                                      e.sourceLabel,
+                                      isRet
+                                          ? e.sourceLabel
+                                          : (isUnlinkedOut ? e.sourceLabel : 'Site Material Issue'),
                                       style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: iconFg),
                                     ),
                                   ),
@@ -1668,7 +1674,7 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                                 fontWeight: FontWeight.bold,
                                 color: isRet
                                     ? Colors.red.shade700
-                                    : (isOut ? Colors.amber.shade900 : const Color(0xFF0D2B6F)),
+                                    : (isUnlinkedOut ? Colors.amber.shade900 : const Color(0xFF0D2B6F)),
                                 fontSize: 14,
                               ),
                             ),

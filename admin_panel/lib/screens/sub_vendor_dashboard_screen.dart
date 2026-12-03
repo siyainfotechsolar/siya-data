@@ -652,22 +652,26 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
         ...unified.entries.map((e) {
           final isRet = e.isReturn;
           final isOut = e.isOutward;
+          final hasLinkedSite =
+              (e.assignmentId != null && e.assignmentId!.isNotEmpty) ||
+              (e.customerName != null && e.customerName!.trim().isNotEmpty);
+          final isUnlinkedOut = isOut && !hasLinkedSite;
           return Card(
             elevation: 0,
             margin: const EdgeInsets.only(bottom: 8),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(8),
-              side: BorderSide(color: isOut ? Colors.purple.shade200 : Colors.grey.shade300),
+              side: BorderSide(color: isUnlinkedOut ? Colors.purple.shade200 : Colors.grey.shade300),
             ),
             child: ListTile(
               onTap: () => _showMaterialDetailDialog(e),
               leading: CircleAvatar(
                 backgroundColor: isRet
                     ? Colors.red.shade100
-                    : (isOut ? Colors.purple.shade50 : Colors.green.shade100),
+                    : (isUnlinkedOut ? Colors.purple.shade50 : Colors.green.shade100),
                 child: Icon(
-                  isRet ? Icons.arrow_downward : (isOut ? Icons.local_shipping_outlined : Icons.arrow_upward),
-                  color: isRet ? Colors.red : (isOut ? const Color(0xFF7C3AED) : Colors.green),
+                  isRet ? Icons.arrow_downward : (isUnlinkedOut ? Icons.local_shipping_outlined : Icons.arrow_upward),
+                  color: isRet ? Colors.red : (isUnlinkedOut ? const Color(0xFF7C3AED) : Colors.green),
                   size: 18,
                 ),
               ),
@@ -677,11 +681,11 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     margin: const EdgeInsets.only(right: 8),
                     decoration: BoxDecoration(
-                      color: isRet ? Colors.red : (isOut ? const Color(0xFF7C3AED) : const Color(0xFF0D2B6F)),
+                      color: isRet ? Colors.red : (isUnlinkedOut ? const Color(0xFF7C3AED) : const Color(0xFF0D2B6F)),
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: Text(
-                      isRet ? 'RETURN' : (isOut ? 'OUTWARD' : 'ISSUE'),
+                      isRet ? 'RETURN' : (isUnlinkedOut ? 'OUTWARD' : 'ISSUE'),
                       style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
                     ),
                   ),
