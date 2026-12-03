@@ -8,6 +8,7 @@ import '../services/sub_vendor_service.dart';
 import '../services/sub_vendor_account_ledger_service.dart';
 import '../services/sub_vendor_material_outward_service.dart';
 import '../services/sub_vendor_pdf_service.dart';
+import '../services/sub_vendor_portal_service.dart';
 import '../widgets/sub_vendor_dialogs.dart';
 import 'sub_vendor_account_dashboard_screen.dart';
 import 'sub_vendor_complete_financial_dashboard_screen.dart';
@@ -275,34 +276,73 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
             onPressed: _loadAllData,
           ),
           if (isUltraCompact) ...[
-            IconButton(
-              icon: const Icon(Icons.person_add, color: Color(0xFFF59E0B)),
-              tooltip: 'Add Sub-Vendor',
-              onPressed: () async {
-                final created = await showDialog<bool>(
-                  context: context,
-                  builder: (_) => const AddEditSubVendorDialog(),
-                );
-                if (created == true) _loadAllData();
+            PopupMenuButton<String>(
+              icon: const Icon(Icons.more_vert, color: Colors.white),
+              tooltip: 'Sub-Vendor Actions',
+              onSelected: (val) async {
+                if (val == 'add') {
+                  final created = await showDialog<bool>(
+                    context: context,
+                    builder: (_) => const AddEditSubVendorDialog(),
+                  );
+                  if (created == true) _loadAllData();
+                } else if (val == 'assign') {
+                  final assigned = await showDialog<bool>(
+                    context: context,
+                    builder: (_) => AssignSiteDialog(vendors: _vendors),
+                  );
+                  if (assigned == true) _loadAllData();
+                } else if (val == 'settle') {
+                  _openQuickSettlementCalculatorDialog();
+                } else if (val == 'notice') {
+                  _showSendNotificationDialog();
+                } else if (val == 'queries') {
+                  _showQueriesInboxDialog();
+                } else if (val == 'audit') {
+                  _showAuditHistoryDialog();
+                }
               },
-            ),
-            IconButton(
-              icon: const Icon(Icons.add_task, color: Color(0xFF34D399)),
-              tooltip: 'Assign Site',
-              onPressed: () async {
-                final assigned = await showDialog<bool>(
-                  context: context,
-                  builder: (_) => AssignSiteDialog(vendors: _vendors),
-                );
-                if (assigned == true) _loadAllData();
-              },
-            ),
-            IconButton(
-              icon: const Icon(Icons.calculate, color: Color(0xFF93C5FD)),
-              tooltip: 'Settlement Calculator',
-              onPressed: _openQuickSettlementCalculatorDialog,
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'add', child: Text('Add Sub-Vendor')),
+                PopupMenuItem(value: 'assign', child: Text('Assign Site')),
+                PopupMenuItem(value: 'settle', child: Text('Settlement Calculator')),
+                PopupMenuItem(value: 'notice', child: Text('Send Notice')),
+                PopupMenuItem(value: 'queries', child: Text('Disputes & Queries')),
+                PopupMenuItem(value: 'audit', child: Text('Audit History')),
+              ],
             ),
           ] else ...[
+            if (screenWidth >= 1160) ...[
+              IconButton(
+                icon: const Icon(Icons.campaign_outlined, color: Color(0xFFFDE047)),
+                tooltip: 'Send Notice to Sub-Vendors',
+                onPressed: _showSendNotificationDialog,
+              ),
+              IconButton(
+                icon: const Icon(Icons.support_agent, color: Color(0xFFBAE6FD)),
+                tooltip: 'Disputes & Queries Inbox',
+                onPressed: _showQueriesInboxDialog,
+              ),
+              IconButton(
+                icon: const Icon(Icons.history_edu, color: Color(0xFFCBD5E1)),
+                tooltip: 'Transaction Audit History',
+                onPressed: _showAuditHistoryDialog,
+              ),
+            ] else
+              PopupMenuButton<String>(
+                icon: const Icon(Icons.support_agent, color: Color(0xFFFDE047)),
+                tooltip: 'Notices, Queries & Audit',
+                onSelected: (val) {
+                  if (val == 'notice') _showSendNotificationDialog();
+                  if (val == 'queries') _showQueriesInboxDialog();
+                  if (val == 'audit') _showAuditHistoryDialog();
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'notice', child: Text('Send Notice')),
+                  PopupMenuItem(value: 'queries', child: Text('Disputes & Queries')),
+                  PopupMenuItem(value: 'audit', child: Text('Audit History')),
+                ],
+              ),
             const SizedBox(width: 6),
             ElevatedButton.icon(
               icon: const Icon(Icons.person_add, size: 16),
@@ -626,13 +666,30 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                                           const SizedBox(height: 4),
                                           Wrap(
                                             spacing: 12,
+                                            runSpacing: 4,
                                             children: [
                                               Text('📱 ${v.mobile}', style: const TextStyle(fontSize: 12, color: Color(0xFF475569))),
+                                              if (v.address != null && v.address!.trim().isNotEmpty)
+                                                Text('📍 ${v.address}', style: const TextStyle(fontSize: 12, color: Color(0xFF475569))),
+                                              Text(
+                                                (v.authUserId != null && v.authUserId!.isNotEmpty)
+                                                    ? '🔐 Login Active'
+                                                    : '🔒 Login Not Created',
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: (v.authUserId != null && v.authUserId!.isNotEmpty)
+                                                      ? const Color(0xFF047857)
+                                                      : Colors.deepOrange,
+                                                ),
+                                              ),
+                                              Text(
+                                                '🕒 Last Login: ${v.lastLoginAt != null ? DateFormat('dd-MM-yyyy hh:mm a').format(v.lastLoginAt!.toLocal()) : 'Never'}',
+                                                style: const TextStyle(fontSize: 12, color: Color(0xFF475569)),
+                                              ),
+                                              Text('🏗️ Sites: ${vendorAssignments.length}', style: const TextStyle(fontSize: 12, color: Color(0xFF0D2B6F), fontWeight: FontWeight.w600)),
                                               if (v.email.trim().isNotEmpty)
                                                 Text('✉️ ${v.email}', style: const TextStyle(fontSize: 12, color: Color(0xFF475569))),
-                                              Text('⚡ Rate: ${_currency.format(v.defaultRatePerKw)}/kW', style: const TextStyle(fontSize: 12, color: Color(0xFF475569))),
-                                              if (v.bankName != null)
-                                                Text('🏦 ${v.bankName}', style: const TextStyle(fontSize: 12, color: Color(0xFF475569))),
                                             ],
                                           ),
                                         ],
@@ -2787,6 +2844,311 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
       );
       if (ok == true) _loadAllData();
     }
+  }
+
+  Future<void> _showSendNotificationDialog() async {
+    SubVendor? selectedVendor;
+    final titleCtrl = TextEditingController();
+    final msgCtrl = TextEditingController();
+    String category = 'ADMIN_NOTICE';
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.campaign_outlined, color: Color(0xFF0D2B6F)),
+              SizedBox(width: 8),
+              Text('Send Sub-Vendor Notification'),
+            ],
+          ),
+          content: SizedBox(
+            width: 480,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<SubVendor?>(
+                  value: selectedVendor,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Recipient Sub-Vendor', border: OutlineInputBorder()),
+                  items: [
+                    const DropdownMenuItem<SubVendor?>(value: null, child: Text('All Active Sub-Vendors (Broadcast)')),
+                    ..._vendors.map((v) => DropdownMenuItem<SubVendor?>(
+                          value: v,
+                          child: Text('${v.name} (${v.vendorCode})'),
+                        )),
+                  ],
+                  onChanged: (v) => setDlgState(() => selectedVendor = v),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  value: category,
+                  decoration: const InputDecoration(labelText: 'Notice Type', border: OutlineInputBorder()),
+                  items: const [
+                    DropdownMenuItem(value: 'ADMIN_NOTICE', child: Text('Important Notice')),
+                    DropdownMenuItem(value: 'STATEMENT_AVAILABLE', child: Text('Account Statement Available')),
+                  ],
+                  onChanged: (v) => setDlgState(() => category = v ?? 'ADMIN_NOTICE'),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: titleCtrl,
+                  decoration: const InputDecoration(labelText: 'Title *', border: OutlineInputBorder()),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: msgCtrl,
+                  maxLines: 3,
+                  decoration: const InputDecoration(labelText: 'Message *', border: OutlineInputBorder()),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0D2B6F), foregroundColor: Colors.white),
+              onPressed: () async {
+                if (titleCtrl.text.trim().isEmpty || msgCtrl.text.trim().isEmpty) return;
+                Navigator.pop(ctx);
+                try {
+                  final count = await SubVendorPortalService.sendNotification(
+                    vendorId: selectedVendor?.id,
+                    category: category,
+                    title: titleCtrl.text.trim(),
+                    message: msgCtrl.text.trim(),
+                  );
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Notification sent ($count recipient(s)).'), backgroundColor: Colors.green),
+                    );
+                  }
+                } catch (e) {
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Failed to send notice: $e'), backgroundColor: Colors.red),
+                    );
+                  }
+                }
+              },
+              child: const Text('Send Notice'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showQueriesInboxDialog() async {
+    String statusFilter = 'All';
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.support_agent, color: Color(0xFF0D2B6F)),
+              SizedBox(width: 8),
+              Text('Sub-Vendor Disputes & Queries'),
+            ],
+          ),
+          content: SizedBox(
+            width: 720,
+            height: 480,
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    const Text('Status Filter: ', style: TextStyle(fontWeight: FontWeight.bold)),
+                    const SizedBox(width: 8),
+                    for (final st in const ['All', 'Open', 'In Review', 'Resolved'])
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ChoiceChip(
+                          label: Text(st),
+                          selected: statusFilter == st,
+                          onSelected: (_) => setDlgState(() => statusFilter = st),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Expanded(
+                  child: FutureBuilder<List<SubVendorQuery>>(
+                    future: SubVendorPortalService.fetchQueries(),
+                    builder: (context, snap) {
+                      if (snap.connectionState == ConnectionState.waiting) {
+                        return const Center(child: CircularProgressIndicator());
+                      }
+                      final queries = (snap.data ?? [])
+                          .where((q) => statusFilter == 'All' || q.status == statusFilter)
+                          .toList();
+                      if (queries.isEmpty) {
+                        return const Center(child: Text('No queries found.'));
+                      }
+                      return ListView.builder(
+                        itemCount: queries.length,
+                        itemBuilder: (context, i) {
+                          final q = queries[i];
+                          return Card(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            child: ListTile(
+                              title: Text('${q.queryNumber} — ${q.subject}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                              subtitle: Text(
+                                '${q.vendorName} • ${q.category}${q.referenceNumber != null ? ' • Ref: ${q.referenceNumber}' : ''}\n${q.description}',
+                              ),
+                              isThreeLine: true,
+                              trailing: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Chip(label: Text(q.status, style: const TextStyle(fontSize: 11))),
+                                ],
+                              ),
+                              onTap: () => _showRespondToQueryDialog(q, () => setDlgState(() {})),
+                            ),
+                          );
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showRespondToQueryDialog(SubVendorQuery query, VoidCallback refreshParent) async {
+    String selectedStatus = query.status == 'Open' ? 'In Review' : query.status;
+    final replyCtrl = TextEditingController();
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: Text('${query.queryNumber} — ${query.vendorName}'),
+          content: SizedBox(
+            width: 540,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(query.subject, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                  const SizedBox(height: 6),
+                  Text('Category: ${query.category}${query.referenceNumber != null ? ' | Ref: ${query.referenceNumber}' : ''}'),
+                  const Divider(),
+                  ...query.messages.map((m) => Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(bottom: 6),
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: m.senderRole == 'admin' ? const Color(0xFFEFF6FF) : const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: const Color(0xFFCBD5E1)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('${m.senderName} (${m.senderRole.toUpperCase()})', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                            const SizedBox(height: 2),
+                            Text(m.message, style: const TextStyle(fontSize: 12.5)),
+                          ],
+                        ),
+                      )),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    value: selectedStatus,
+                    decoration: const InputDecoration(labelText: 'Update Status', border: OutlineInputBorder()),
+                    items: const [
+                      DropdownMenuItem(value: 'Open', child: Text('Open')),
+                      DropdownMenuItem(value: 'In Review', child: Text('In Review')),
+                      DropdownMenuItem(value: 'Resolved', child: Text('Resolved')),
+                    ],
+                    onChanged: (v) => setDlgState(() => selectedStatus = v ?? selectedStatus),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: replyCtrl,
+                    maxLines: 3,
+                    decoration: const InputDecoration(labelText: 'Admin Response', border: OutlineInputBorder()),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0D2B6F), foregroundColor: Colors.white),
+              onPressed: () async {
+                Navigator.pop(ctx);
+                await SubVendorPortalService.adminRespondToQuery(
+                  queryId: query.id,
+                  status: selectedStatus,
+                  responseMessage: replyCtrl.text.trim(),
+                );
+                refreshParent();
+              },
+              child: const Text('Save Response'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showAuditHistoryDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.history_edu, color: Color(0xFF0D2B6F)),
+            SizedBox(width: 8),
+            Text('Permanent Financial Audit History'),
+          ],
+        ),
+        content: SizedBox(
+          width: 740,
+          height: 460,
+          child: FutureBuilder<List<SubVendorTransactionAudit>>(
+            future: SubVendorPortalService.fetchTransactionAudits(),
+            builder: (context, snap) {
+              if (snap.connectionState == ConnectionState.waiting) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              final audits = snap.data ?? [];
+              if (audits.isEmpty) {
+                return const Center(child: Text('No audit history logs found yet.'));
+              }
+              return ListView.builder(
+                itemCount: audits.length,
+                itemBuilder: (context, i) {
+                  final a = audits[i];
+                  return Card(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    child: ListTile(
+                      leading: Chip(label: Text(a.action, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold))),
+                      title: Text('${a.entityType} • ${a.referenceNumber ?? a.entityId}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                      subtitle: Text(
+                        '${a.reason ?? 'Recorded'} • ${DateFormat('dd-MM-yyyy hh:mm a').format(a.createdAt.toLocal())}'
+                        '${a.previousValues != null ? '\nPrev snapshot preserved' : ''}',
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
+      ),
+    );
   }
 }
 

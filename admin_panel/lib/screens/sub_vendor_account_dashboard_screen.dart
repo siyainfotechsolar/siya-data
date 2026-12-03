@@ -1,10 +1,15 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:printing/printing.dart';
 import 'package:siya_shared/siya_shared.dart';
+import '../services/solar_quotation_font_helper.dart';
 import '../services/sub_vendor_account_ledger_pdf_service.dart';
 import '../services/sub_vendor_account_ledger_service.dart';
 import '../services/sub_vendor_material_outward_service.dart';
+import '../services/sub_vendor_portal_service.dart';
+import '../utils/universal_file_saver.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 final _currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 2);
 final _dateFormat = DateFormat('dd-MM-yyyy');
@@ -577,6 +582,21 @@ class _SubVendorAccountDashboardScreenState extends State<SubVendorAccountDashbo
                 onPressed: _handleExportLedgerCsv,
               ),
               const SizedBox(width: 8),
+              // Monthly Statement Excel + PDF
+              OutlinedButton.icon(
+                icon: const Icon(Icons.table_chart_outlined, size: 16, color: navyColor),
+                label: const Text('Monthly Statement', style: TextStyle(color: navyColor)),
+                onPressed: () {
+                  if (_selectedVendorId == 'All') {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Please select a specific Sub-Vendor first.'), backgroundColor: Colors.orange),
+                    );
+                    return;
+                  }
+                  _showMonthlyStatementDialog(_selectedVendorId);
+                },
+              ),
+              const SizedBox(width: 8),
               // Print Statement PDF
               ElevatedButton.icon(
                 icon: const Icon(Icons.print, size: 16),
@@ -704,9 +724,29 @@ class _SubVendorAccountDashboardScreenState extends State<SubVendorAccountDashbo
                             ),
                           ],
                         ),
-                        subtitle: Text(
-                          'Date: ${_dateFormat.format(e.transactionDate)} | Ref: ${e.referenceNumber} | Mode: ${e.paymentMode} | Vendor: ${e.vendorName}',
-                          style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Date: ${_dateFormat.format(e.transactionDate)} | Ref: ${e.referenceNumber} | Mode: ${e.paymentMode} | Vendor: ${e.vendorName}',
+                              style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
+                            ),
+                            if (e.isCancelled && (e.cancellationReason?.isNotEmpty ?? false))
+                              Text('Cancelled: ${e.cancellationReason}', style: const TextStyle(fontSize: 11, color: redColor, fontWeight: FontWeight.w600)),
+                            if (e.editReason != null && e.editReason!.isNotEmpty)
+                              Text('Edited: ${e.editReason}', style: const TextStyle(fontSize: 11, color: amberColor, fontWeight: FontWeight.w600)),
+                            if (e.attachmentUrl != null && e.attachmentUrl!.isNotEmpty)
+                              InkWell(
+                                onTap: () async {
+                                  final url = await SubVendorPortalService.getSignedAttachmentUrl(e.attachmentUrl!);
+                                  await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+                                },
+                                child: Text(
+                                  '📎 Receipt: ${e.attachmentName ?? 'View Attachment'}',
+                                  style: const TextStyle(fontSize: 11, color: navyColor, decoration: TextDecoration.underline),
+                                ),
+                              ),
+                          ],
                         ),
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
@@ -729,12 +769,26 @@ class _SubVendorAccountDashboardScreenState extends State<SubVendorAccountDashbo
                                 ),
                               ],
                             ),
-                            const SizedBox(width: 8),
-                            IconButton(
-                              icon: const Icon(Icons.delete_outline, color: redColor, size: 20),
-                              tooltip: 'Remove Entry',
-                              onPressed: () => _confirmRemoveEntry(e),
-                            ),
+                            if (e.isActive &&
+                                !e.id.startsWith('mo_') &&
+                                !e.id.startsWith('cp_') &&
+                                !e.id.startsWith('cpt_') &&
+                                !e.id.startsWith('a_coll_') &&
+                                !e.id.startsWith('vp_')) ...[
+                              const SizedBox(width: 4),
+                              IconButton(
+                                icon: const Icon(Icons.edit_outlined, color: amberColor, size: 19),
+                                tooltip: 'Edit Entry',
+                                onPressed: () => _showEditLedgerEntryDialog(e),
+                              ),
+                            ],
+                            if (e.isActive) ...[
+                              IconButton(
+                                icon: const Icon(Icons.cancel_outlined, color: redColor, size: 20),
+                                tooltip: 'Cancel Entry',
+                                onPressed: () => _confirmRemoveEntry(e),
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -777,6 +831,7 @@ class _SubVendorAccountDashboardScreenState extends State<SubVendorAccountDashbo
 
   void _confirmRemoveEntry(SubVendorAccountLedgerEntry entry) {
     final amt = entry.creditAmount > 0 ? entry.creditAmount : entry.debitAmount;
+    final reasonCtrl = TextEditingController();
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -787,24 +842,49 @@ class _SubVendorAccountDashboardScreenState extends State<SubVendorAccountDashbo
             Text('Cancel Ledger Entry?'),
           ],
         ),
-        content: Text(
-          'Are you sure you want to cancel "${entry.particulars}" (${_currency.format(amt)}) dated ${_dateFormat.format(entry.transactionDate)}?\n\nIts financial impact will be reversed while preserving audit history, and running balances will be recalculated automatically.',
+        content: SizedBox(
+          width: 440,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Cancelling "${entry.particulars}" (${_currency.format(amt)}) dated ${_dateFormat.format(entry.transactionDate)} reverses its financial effect while preserving it permanently in Cancelled & Audit History.',
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: reasonCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Cancellation Reason *',
+                  hintText: 'e.g. Wrong UTR entered / Duplicate receipt',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Keep Active')),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: redColor, foregroundColor: Colors.white),
             onPressed: () async {
+              final reason = reasonCtrl.text.trim();
+              if (reason.isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Please enter a cancellation reason.'), backgroundColor: redColor),
+                );
+                return;
+              }
               Navigator.pop(ctx);
               try {
                 await SubVendorAccountLedgerService.cancelTransaction(
                   entry.id,
-                  reason: 'Cancelled by Admin from Ledger',
+                  reason: reason,
                 );
                 await _loadAllData();
                 if (mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Entry cancelled & balances recalculated!'), backgroundColor: greenColor),
+                    const SnackBar(content: Text('Entry cancelled & audit trail saved!'), backgroundColor: greenColor),
                   );
                 }
               } catch (e) {
@@ -822,6 +902,166 @@ class _SubVendorAccountDashboardScreenState extends State<SubVendorAccountDashbo
     );
   }
 
+  void _showEditLedgerEntryDialog(SubVendorAccountLedgerEntry entry) {
+    String selectedType = entry.transactionType.toUpperCase();
+    DateTime selectedDate = entry.transactionDate;
+    final initialAmt = entry.creditAmount > 0 ? entry.creditAmount : entry.debitAmount;
+    final amountCtrl = TextEditingController(text: initialAmt.toStringAsFixed(2));
+    final refCtrl = TextEditingController(text: entry.referenceNumber);
+    final particularsCtrl = TextEditingController(text: entry.particulars);
+    final remarksCtrl = TextEditingController(text: entry.remarks ?? '');
+    final editReasonCtrl = TextEditingController();
+    String selectedMode = entry.paymentMode;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.edit, color: amberColor),
+              SizedBox(width: 8),
+              Text('Edit Ledger Transaction'),
+            ],
+          ),
+          content: SizedBox(
+            width: 520,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  DropdownButtonFormField<String>(
+                    value: ['MATERIAL_PAYMENT', 'ADVANCE_GIVEN', 'ADVANCE_REFUND'].contains(selectedType)
+                        ? selectedType
+                        : 'MATERIAL_PAYMENT',
+                    decoration: const InputDecoration(labelText: 'Payment Type', border: OutlineInputBorder()),
+                    items: const [
+                      DropdownMenuItem(value: 'MATERIAL_PAYMENT', child: Text('Material Payment Received')),
+                      DropdownMenuItem(value: 'ADVANCE_GIVEN', child: Text('Advance Given')),
+                      DropdownMenuItem(value: 'ADVANCE_REFUND', child: Text('Advance / Deposit Refund Received')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setDlgState(() => selectedType = v);
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: amountCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: const InputDecoration(labelText: 'Amount (₹) *', border: OutlineInputBorder()),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: InkWell(
+                          onTap: () async {
+                            final p = await showDatePicker(
+                              context: ctx,
+                              initialDate: selectedDate,
+                              firstDate: DateTime(2024),
+                              lastDate: DateTime(2030),
+                            );
+                            if (p != null) setDlgState(() => selectedDate = p);
+                          },
+                          child: InputDecorator(
+                            decoration: const InputDecoration(labelText: 'Date', border: OutlineInputBorder()),
+                            child: Text(_dateFormat.format(selectedDate)),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          value: ['Bank Transfer', 'NEFT/RTGS', 'UPI', 'Cheque', 'Cash'].contains(selectedMode) ? selectedMode : 'Bank Transfer',
+                          decoration: const InputDecoration(labelText: 'Mode', border: OutlineInputBorder()),
+                          items: const [
+                            DropdownMenuItem(value: 'Bank Transfer', child: Text('Bank Transfer')),
+                            DropdownMenuItem(value: 'NEFT/RTGS', child: Text('NEFT/RTGS')),
+                            DropdownMenuItem(value: 'UPI', child: Text('UPI')),
+                            DropdownMenuItem(value: 'Cheque', child: Text('Cheque')),
+                            DropdownMenuItem(value: 'Cash', child: Text('Cash')),
+                          ],
+                          onChanged: (v) => setDlgState(() => selectedMode = v ?? 'Bank Transfer'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: refCtrl,
+                          decoration: const InputDecoration(labelText: 'Ref / UTR *', border: OutlineInputBorder()),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(controller: particularsCtrl, decoration: const InputDecoration(labelText: 'Particulars', border: OutlineInputBorder())),
+                  const SizedBox(height: 10),
+                  TextField(controller: remarksCtrl, decoration: const InputDecoration(labelText: 'Remarks', border: OutlineInputBorder())),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: editReasonCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Reason for Edit * (Preserved in Audit History)',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: navyColor, foregroundColor: Colors.white),
+              onPressed: () async {
+                final amt = double.tryParse(amountCtrl.text.trim()) ?? 0.0;
+                final reason = editReasonCtrl.text.trim();
+                if (amt <= 0 || reason.isEmpty || refCtrl.text.trim().isEmpty) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Valid amount, UTR/Ref, and edit reason are required.'), backgroundColor: redColor),
+                  );
+                  return;
+                }
+                Navigator.pop(ctx);
+                try {
+                  await SubVendorAccountLedgerService.updateTransaction(
+                    entryId: entry.id,
+                    transactionDate: selectedDate,
+                    transactionType: selectedType,
+                    amount: amt,
+                    referenceNumber: refCtrl.text.trim(),
+                    paymentMode: selectedMode,
+                    particulars: particularsCtrl.text.trim(),
+                    remarks: remarksCtrl.text.trim().isNotEmpty ? remarksCtrl.text.trim() : null,
+                    editReason: reason,
+                  );
+                  await _loadAllData();
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Transaction updated & previous values preserved in Audit!'), backgroundColor: greenColor),
+                    );
+                  }
+                } catch (e) {
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Update failed: $e'), backgroundColor: redColor));
+                  }
+                }
+              },
+              child: const Text('Save Changes'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   // ============================================================================
   // DIALOG: RECORD MANUAL PAYMENT / ADVANCE / REFUND
   // ============================================================================
@@ -834,6 +1074,8 @@ class _SubVendorAccountDashboardScreenState extends State<SubVendorAccountDashbo
     final particularsCtrl = TextEditingController(text: 'Payments Received');
     final remarksCtrl = TextEditingController();
     String selectedMode = 'Bank Transfer';
+    PlatformFile? pickedReceipt;
+    bool uploadingReceipt = false;
 
     showDialog(
       context: context,
@@ -873,11 +1115,15 @@ class _SubVendorAccountDashboardScreenState extends State<SubVendorAccountDashbo
                         items: const [
                           DropdownMenuItem(
                             value: 'MATERIAL_PAYMENT',
-                            child: Text('🟢 Payments Received (पैसे मिळाले)'),
+                            child: Text('🟢 Material Payment Received (पैसे मिळाले)'),
                           ),
                           DropdownMenuItem(
                             value: 'ADVANCE_GIVEN',
-                            child: Text('🟠 Payout (पैसे दिले)'),
+                            child: Text('🟠 Advance / Payout Given (पैसे दिले)'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'ADVANCE_REFUND',
+                            child: Text('🔵 Advance / Deposit Refund Received (अ‍ॅडव्हान्स परतावा)'),
                           ),
                         ],
                         onChanged: (val) {
@@ -885,9 +1131,11 @@ class _SubVendorAccountDashboardScreenState extends State<SubVendorAccountDashbo
                             setDialogState(() {
                               selectedType = val;
                               if (val == 'MATERIAL_PAYMENT') {
-                                particularsCtrl.text = 'Payments Received';
+                                particularsCtrl.text = 'Material Payment Received';
+                              } else if (val == 'ADVANCE_REFUND') {
+                                particularsCtrl.text = 'Advance / Deposit Refund Received';
                               } else {
-                                particularsCtrl.text = 'Payout to Sub-Vendor';
+                                particularsCtrl.text = 'Advance Given to Sub-Vendor';
                               }
                             });
                           }
@@ -974,6 +1222,37 @@ class _SubVendorAccountDashboardScreenState extends State<SubVendorAccountDashbo
                         controller: remarksCtrl,
                         decoration: const InputDecoration(labelText: 'Remarks (Optional)', border: OutlineInputBorder()),
                       ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: uploadingReceipt
+                                ? null
+                                : () async {
+                                    final res = await FilePicker.platform.pickFiles(
+                                      withData: true,
+                                      type: FileType.custom,
+                                      allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'],
+                                    );
+                                    if (res != null && res.files.isNotEmpty) {
+                                      setDialogState(() => pickedReceipt = res.files.first);
+                                    }
+                                  },
+                            icon: const Icon(Icons.attach_file, size: 16),
+                            label: Text(pickedReceipt != null ? 'Change Receipt' : 'Attach Receipt (PDF/Image)'),
+                          ),
+                          if (pickedReceipt != null) ...[
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                pickedReceipt!.name,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 12, color: navyColor, fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
                     ],
                   ),
                 ),
@@ -999,6 +1278,16 @@ class _SubVendorAccountDashboardScreenState extends State<SubVendorAccountDashbo
 
                     Navigator.pop(ctx);
                     try {
+                      String? attachUrl;
+                      String? attachName;
+                      if (pickedReceipt != null && pickedReceipt!.bytes != null) {
+                        attachUrl = await SubVendorPortalService.uploadReceiptAttachment(
+                          vendorId: selectedVendor!.id,
+                          fileName: pickedReceipt!.name,
+                          bytes: pickedReceipt!.bytes!,
+                        );
+                        attachName = pickedReceipt!.name;
+                      }
                       await SubVendorAccountLedgerService.recordTransaction(
                         vendorId: selectedVendor!.id,
                         vendorName: selectedVendor!.name,
@@ -1009,6 +1298,8 @@ class _SubVendorAccountDashboardScreenState extends State<SubVendorAccountDashbo
                         paymentMode: selectedMode,
                         particulars: particularsCtrl.text.trim(),
                         remarks: remarksCtrl.text.trim().isNotEmpty ? remarksCtrl.text.trim() : null,
+                        attachmentUrl: attachUrl,
+                        attachmentName: attachName,
                       );
 
                       await _loadAllData();
@@ -1078,6 +1369,153 @@ class _SubVendorAccountDashboardScreenState extends State<SubVendorAccountDashbo
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Print failed: $e'), backgroundColor: redColor));
       }
     }
+  }
+
+  Future<void> _showMonthlyStatementDialog(String vendorId) async {
+    final vendor = _vendors.firstWhere((v) => v.id == vendorId);
+    final now = DateTime.now();
+    int selectedYear = now.year;
+    int selectedMonth = now.month;
+
+    final allOutwards = await SubVendorMaterialOutwardService.fetchOutwards();
+    final allLedger = await SubVendorAccountLedgerService.fetchLedgerEntries(
+      vendorId: vendorId,
+      statusFilter: 'All',
+    );
+    if (!mounted) return;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) {
+          final stmt = SubVendorFinancialEngine.calculateMonthlyStatement(
+            year: selectedYear,
+            month: selectedMonth,
+            vendorId: vendorId,
+            outwards: allOutwards,
+            ledgerEntries: allLedger,
+          );
+          return AlertDialog(
+            title: Text('Monthly Statement — ${vendor.name}'),
+            content: SizedBox(
+              width: 560,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<int>(
+                            value: selectedMonth,
+                            decoration: const InputDecoration(labelText: 'Month', border: OutlineInputBorder()),
+                            items: List.generate(12, (idx) {
+                              final m = idx + 1;
+                              return DropdownMenuItem(
+                                value: m,
+                                child: Text(DateFormat('MMMM').format(DateTime(2026, m, 1))),
+                              );
+                            }),
+                            onChanged: (v) {
+                              if (v != null) setDlgState(() => selectedMonth = v);
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: DropdownButtonFormField<int>(
+                            value: selectedYear,
+                            decoration: const InputDecoration(labelText: 'Year', border: OutlineInputBorder()),
+                            items: List.generate(5, (idx) => now.year - 2 + idx)
+                                .map((y) => DropdownMenuItem(value: y, child: Text('$y')))
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) setDlgState(() => selectedYear = v);
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    _stmtRow('Opening Material Receivable', _currency.format(stmt.openingMaterialReceivable)),
+                    _stmtRow('Material Outward (${stmt.outwardCount} entries)', _currency.format(stmt.totalMaterialValue)),
+                    _stmtRow('Taxable / CGST / SGST / IGST',
+                        '${_currency.format(stmt.totalTaxableAmount)} | GST ${_currency.format(stmt.totalGst)}'),
+                    _stmtRow('Material Payment Received', _currency.format(stmt.totalMaterialPaymentReceived), color: greenColor),
+                    _stmtRow('Closing Material Receivable', _currency.format(stmt.closingMaterialReceivable), bold: true),
+                    const Divider(),
+                    _stmtRow('Opening Advance Balance', _currency.format(stmt.openingAdvanceBalance)),
+                    _stmtRow('Advance Given', _currency.format(stmt.totalAdvanceGiven)),
+                    _stmtRow('Advance / Deposit Refund', _currency.format(stmt.totalAdvanceRefundReceived), color: greenColor),
+                    _stmtRow('Closing Advance Balance', _currency.format(stmt.closingAdvanceBalance), bold: true),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.table_view, size: 16),
+                label: const Text('Excel (.xlsx)'),
+                onPressed: () async {
+                  final bytes = SubVendorStatementBuilder.buildMonthlyStatementExcel(
+                    vendor: vendor,
+                    statement: stmt,
+                  );
+                  await saveFileUniversal(
+                    bytes: bytes,
+                    fileName: 'Monthly_Statement_${vendor.vendorCode}_${selectedYear}_${selectedMonth.toString().padLeft(2, '0')}.xlsx',
+                  );
+                  await SubVendorPortalService.sendNotification(
+                    vendorId: vendor.id,
+                    category: 'STATEMENT_AVAILABLE',
+                    title: 'Monthly Statement (${stmt.monthLabel})',
+                    message: 'Your monthly account statement for ${stmt.monthLabel} is ready.',
+                  );
+                },
+              ),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(backgroundColor: navyColor, foregroundColor: Colors.white),
+                icon: const Icon(Icons.picture_as_pdf, size: 16),
+                label: const Text('Download PDF'),
+                onPressed: () async {
+                  final pdfTheme = await SolarQuotationFontHelper.loadPdfTheme();
+                  final bytes = await SubVendorStatementBuilder.buildMonthlyStatementPdf(
+                    vendor: vendor,
+                    statement: stmt,
+                    pdfTheme: pdfTheme,
+                  );
+                  await Printing.layoutPdf(
+                    onLayout: (_) => bytes,
+                    name: 'Monthly_Statement_${vendor.vendorCode}_${selectedYear}_${selectedMonth.toString().padLeft(2, '0')}.pdf',
+                  );
+                  await SubVendorPortalService.sendNotification(
+                    vendorId: vendor.id,
+                    category: 'STATEMENT_AVAILABLE',
+                    title: 'Monthly Statement (${stmt.monthLabel})',
+                    message: 'Your monthly account statement for ${stmt.monthLabel} is ready.',
+                  );
+                },
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _stmtRow(String label, String value, {Color? color, bool bold = false}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Expanded(child: Text(label, style: TextStyle(fontSize: 12.5, fontWeight: bold ? FontWeight.bold : FontWeight.w500))),
+          Text(value, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: color ?? navyColor)),
+        ],
+      ),
+    );
   }
 
   // Export CSV Helper

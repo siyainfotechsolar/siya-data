@@ -1,6 +1,15 @@
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:open_filex/open_filex.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:printing/printing.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:siya_shared/siya_shared.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../services/sub_vendor_service.dart';
 import '../services/supabase_service.dart';
 import 'login_screen.dart';
@@ -8,9 +17,12 @@ import 'login_screen.dart';
 final _currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 2);
 final _dateFormat = DateFormat('dd-MM-yyyy');
 
-/// Responsive Android/Mobile Sub-Vendor Portal
-/// Exclusively displays and isolates that specific Sub-Vendor's own assigned sites,
-/// dynamic material transactions, GST categories (5% vs 18%), and settlements.
+/// Android Mobile Sub-Vendor Portal (SIYA ONE Final Development Specification)
+/// - Read-only access isolated strictly to the logged-in Sub-Vendor's own data.
+/// - Simple My Sites list ONLY (No Site Details Screen, no drill-down, no installation tracking).
+/// - Synchronized Dashboard, Material Outward + GST Breakdown, Payments Received,
+///   Separated Account Ledger (A/B/C), Monthly Statements (PDF + Excel .xlsx),
+///   In-app Notifications, Disputes/Queries, Marathi & English language support, and Realtime updates.
 class SubVendorMobileDashboardScreen extends StatefulWidget {
   final SubVendor? preloadedVendor;
   final VendorFinancialSummary? preloadedSummary;
@@ -20,6 +32,9 @@ class SubVendorMobileDashboardScreen extends StatefulWidget {
   final List<VendorPayout>? preloadedPayouts;
   final List<VendorCustomerPayment>? preloadedCustomerPayments;
   final List<SubVendorAccountLedgerEntry>? preloadedLedgerEntries;
+  final List<SubVendorNotification>? preloadedNotifications;
+  final List<SubVendorQuery>? preloadedQueries;
+  final List<SubVendorTransactionAudit>? preloadedAudits;
 
   const SubVendorMobileDashboardScreen({
     super.key,
@@ -31,6 +46,9 @@ class SubVendorMobileDashboardScreen extends StatefulWidget {
     this.preloadedPayouts,
     this.preloadedCustomerPayments,
     this.preloadedLedgerEntries,
+    this.preloadedNotifications,
+    this.preloadedQueries,
+    this.preloadedAudits,
   });
 
   @override
@@ -39,42 +57,71 @@ class SubVendorMobileDashboardScreen extends StatefulWidget {
 
 class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboardScreen>
     with SingleTickerProviderStateMixin {
+  static const Color _navy = Color(0xFF0D2B6F);
+  static const Color _green = Color(0xFF059669);
+  static const Color _amber = Color(0xFFD97706);
+  static const Color _gold = Color(0xFFF59E0B);
+  static const Color _red = Color(0xFFDC2626);
+  static const String _prefLangKey = 'sub_vendor_mobile_language';
+  static const String _prefCachePrefix = 'sv_mobile_offline_cache_';
+
   SubVendor? _vendor;
-  VendorFinancialSummary? _summary;
   List<VendorSiteAssignment> _assignments = [];
-  List<VendorMaterialTransaction> _materials = [];
   List<SubVendorMaterialOutward> _outwards = [];
-  List<VendorPayout> _payouts = [];
-  List<VendorCustomerPayment> _customerPayments = [];
   List<SubVendorAccountLedgerEntry> _ledgerEntries = [];
+  List<SubVendorNotification> _notifications = [];
+  List<SubVendorQuery> _queries = [];
+  List<SubVendorTransactionAudit> _audits = [];
+  RealtimeChannel? _realtimeChannel;
 
   bool _isLoading = true;
+  String? _errorMessage;
   String _searchQuery = '';
-  String _statusFilter = 'All';
-  String _ledgerMode = 'all'; // 'all' = Passbook Ledger, 'payments' = Customer Payments
+  String _materialStatusFilter = 'All';
+  String _materialViewMode = 'history'; // 'history', 'material_wise', 'monthly'
+  String _paymentFilter = 'All'; // 'All', 'MATERIAL_PAYMENT', 'ADVANCE_REFUND', 'ADVANCE_GIVEN'
+  int _selectedMonth = DateTime.now().month;
+  int _selectedYear = DateTime.now().year;
+  SubVendorLanguage _language = SubVendorLanguage.english;
 
   late TabController _tabController;
+
+  SubVendorStrings get _s => SubVendorStrings(_language);
+
+  bool get _hasPreloadedData =>
+      widget.preloadedVendor != null &&
+      (widget.preloadedSummary != null ||
+          widget.preloadedAssignments != null ||
+          widget.preloadedMaterials != null ||
+          widget.preloadedOutwards != null ||
+          widget.preloadedPayouts != null ||
+          widget.preloadedCustomerPayments != null ||
+          widget.preloadedLedgerEntries != null ||
+          widget.preloadedNotifications != null ||
+          widget.preloadedQueries != null ||
+          widget.preloadedAudits != null);
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 5, vsync: this);
+    _tabController = TabController(length: 8, vsync: this);
     _vendor = widget.preloadedVendor;
-    if (widget.preloadedVendor != null &&
-        (widget.preloadedSummary != null ||
-            widget.preloadedAssignments != null ||
-            widget.preloadedMaterials != null ||
-            widget.preloadedOutwards != null ||
-            widget.preloadedPayouts != null ||
-            widget.preloadedCustomerPayments != null ||
-            widget.preloadedLedgerEntries != null)) {
-      _summary = widget.preloadedSummary;
-      _assignments = widget.preloadedAssignments ?? [];
-      _materials = widget.preloadedMaterials ?? [];
-      _outwards = widget.preloadedOutwards ?? [];
-      _payouts = widget.preloadedPayouts ?? [];
-      _customerPayments = widget.preloadedCustomerPayments ?? [];
-      _ledgerEntries = widget.preloadedLedgerEntries ?? [];
+    _loadLanguagePref();
+    if (_hasPreloadedData) {
+      _assignments = (widget.preloadedAssignments ?? [])
+          .where((a) => a.vendorId == _vendor!.id && a.status.toLowerCase() != 'cancelled')
+          .toList();
+      _outwards = (widget.preloadedOutwards ?? [])
+          .where((o) => o.vendorId == _vendor!.id)
+          .toList();
+      _ledgerEntries = SubVendorFinancialEngine.filterPureVendorPortalEntries(
+        widget.preloadedLedgerEntries ?? [],
+        vendorId: _vendor!.id,
+        includeCancelled: true,
+      );
+      _notifications = widget.preloadedNotifications ?? [];
+      _queries = widget.preloadedQueries ?? [];
+      _audits = widget.preloadedAudits ?? [];
       _isLoading = false;
     } else {
       _loadDashboardData();
@@ -83,1984 +130,1490 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
 
   @override
   void dispose() {
+    _realtimeChannel?.unsubscribe();
     _tabController.dispose();
     super.dispose();
   }
 
-  Future<void> _loadDashboardData() async {
-    setState(() => _isLoading = true);
+  Future<void> _loadLanguagePref() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final code = prefs.getString(_prefLangKey);
+      if (mounted && code != null) {
+        setState(() => _language = SubVendorLanguage.fromCode(code));
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _toggleLanguage(SubVendorLanguage lang) async {
+    setState(() => _language = lang);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_prefLangKey, lang.code);
+    } catch (_) {}
+  }
+
+  void _subscribeRealtime(String vendorId) {
+    if (_realtimeChannel != null) return;
+    try {
+      final client = SupabaseService.client;
+      final channel = client.channel('sub_vendor_mobile_$vendorId');
+      void onDbChange(_) => _loadDashboardData(silent: true);
+
+      for (final tbl in const [
+        'vendor_site_assignments',
+        'sub_vendor_material_outwards',
+        'sub_vendor_account_ledger',
+        'sub_vendor_notifications',
+        'sub_vendor_queries',
+      ]) {
+        channel.onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: tbl,
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'vendor_id',
+            value: vendorId,
+          ),
+          callback: onDbChange,
+        );
+      }
+      channel.subscribe();
+      _realtimeChannel = channel;
+    } catch (_) {}
+  }
+
+  Future<void> _saveOfflineSnapshot(SubVendor vendor) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        '$_prefCachePrefix${vendor.id}',
+        jsonEncode({
+          'vendor': vendor.toJson(),
+          'assignments': _assignments.map((a) => a.toJson()).toList(),
+          'outwards': _outwards.map((o) => o.toJson()).toList(),
+          'ledger': _ledgerEntries.map((e) => e.toJson()).toList(),
+        }),
+      );
+    } catch (_) {}
+  }
+
+  Future<bool> _restoreOfflineSnapshot(String vendorId) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('$_prefCachePrefix$vendorId');
+      if (raw == null || raw.isEmpty) return false;
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      _vendor = SubVendor.fromJson(Map<String, dynamic>.from(decoded['vendor'] as Map));
+      _assignments = (decoded['assignments'] as List? ?? [])
+          .map((e) => VendorSiteAssignment.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+      _outwards = (decoded['outwards'] as List? ?? [])
+          .map((e) => SubVendorMaterialOutward.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+      _ledgerEntries = (decoded['ledger'] as List? ?? [])
+          .map((e) => SubVendorAccountLedgerEntry.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _loadDashboardData({bool silent = false}) async {
+    if (!silent) {
+      setState(() {
+        _isLoading = true;
+        _errorMessage = null;
+      });
+    }
     try {
       final v = _vendor ?? await SubVendorService.fetchCurrentVendorProfile();
       if (v == null) {
         if (mounted) {
-          setState(() => _isLoading = false);
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('No Sub-Vendor profile linked to this account.')),
+          setState(() {
+            _isLoading = false;
+            _errorMessage = 'No active Sub-Vendor profile linked to this login.';
+          });
+        }
+        return;
+      }
+
+      if (v.isBlocked) {
+        await SupabaseService.signOut();
+        if (mounted) {
+          Navigator.of(context).pushAndRemoveUntil(
+            MaterialPageRoute(builder: (_) => const MobileLoginScreen()),
+            (route) => false,
           );
         }
         return;
       }
 
       _vendor = v;
-      final assignments = await SubVendorService.fetchAssignments(vendorId: v.id);
-      final materials = await SubVendorService.fetchVendorMaterials(v.id);
-      final outwards = await SubVendorService.fetchVendorMaterialOutwards(v.id);
-      final payouts = await SubVendorService.fetchVendorPayouts(v.id);
-      final customerPayments = await SubVendorService.fetchCustomerPayments(
+      await SubVendorService.recordLastLogin();
+      _subscribeRealtime(v.id);
+
+      final assignmentsRaw = await SubVendorService.fetchAssignments(vendorId: v.id);
+      final outwardsRaw = await SubVendorService.fetchVendorMaterialOutwards(v.id);
+      final ledgerRaw = await SubVendorService.fetchVendorLedgerEntries(
         v.id,
-        assignments: assignments,
+        preloadedOutwards: outwardsRaw,
       );
-      final ledgerEntries = await SubVendorService.fetchVendorLedgerEntries(v.id);
-      final summary = await SubVendorService.fetchVendorSummary(v.id);
+      final notifications = await SubVendorService.fetchNotifications(v.id);
+      final queries = await SubVendorService.fetchQueries(v.id);
+      final audits = await SubVendorService.fetchTransactionAudits(v.id);
+
+      final assignments = assignmentsRaw
+          .where((a) => a.vendorId == v.id && a.status.toLowerCase() != 'cancelled')
+          .toList();
+      final outwards = outwardsRaw.where((o) => o.vendorId == v.id).toList();
+      final ledgerEntries = SubVendorFinancialEngine.filterPureVendorPortalEntries(
+        ledgerRaw,
+        vendorId: v.id,
+        includeCancelled: true,
+      );
 
       if (mounted) {
         setState(() {
           _assignments = assignments;
-          _materials = materials;
           _outwards = outwards;
-          _payouts = payouts;
-          _customerPayments = customerPayments;
           _ledgerEntries = ledgerEntries;
-          _summary = summary;
+          _notifications = notifications;
+          _queries = queries;
+          _audits = audits;
           _isLoading = false;
         });
       }
+      await _saveOfflineSnapshot(v);
     } catch (e) {
+      final restored = _vendor != null && await _restoreOfflineSnapshot(_vendor!.id);
       if (mounted) {
-        setState(() => _isLoading = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to load dashboard: $e')),
-        );
+        setState(() {
+          _isLoading = false;
+          if (!restored) _errorMessage = e.toString();
+        });
       }
     }
   }
 
-  Future<void> _handleSignOut() async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Sign Out'),
-        content: const Text('Are you sure you want to log out of your Sub-Vendor account?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Log Out')),
-        ],
-      ),
-    );
+  SubVendorSeparatedBalances get _balances => SubVendorFinancialEngine.calculatePassbookBalances(
+        _ledgerEntries,
+        vendorId: _vendor?.id,
+      );
 
-    if (confirm == true) {
-      await SupabaseService.signOut();
-      if (mounted) {
-        Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(builder: (_) => const MobileLoginScreen()),
-          (route) => false,
-        );
-      }
+  List<SubVendorMaterialOutward> get _activeOutwards => _outwards.where((o) => o.isActive).toList();
+  double get _totalMaterialQty => SubVendorFinancialEngine.sumPaise(_activeOutwards, (o) => o.totalQuantity);
+  double get _totalMaterialValue => SubVendorFinancialEngine.sumPaise(_activeOutwards, (o) => o.totalValue);
+  double get _totalGst => SubVendorFinancialEngine.sumPaise(_activeOutwards, (o) => o.totalGst);
+  double get _totalPaymentReceived =>
+      SubVendorFinancialEngine.round2(_balances.totalMaterialPaymentsReceived + _balances.totalAdvanceRefundReceived);
+  int get _unreadCount => _notifications.where((n) => !n.isRead).length;
+
+  Future<void> _handleLogout() async {
+    await _realtimeChannel?.unsubscribe();
+    await SupabaseService.signOut();
+    if (mounted) {
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const MobileLoginScreen()),
+        (route) => false,
+      );
+    }
+  }
+
+  Future<void> _saveAndOpenOrShareBytes(List<int> bytes, String fileName) async {
+    final dir = await getTemporaryDirectory();
+    final file = File('${dir.path}/$fileName');
+    await file.writeAsBytes(bytes, flush: true);
+    try {
+      await OpenFilex.open(file.path);
+    } catch (_) {
+      await SharePlus.instance.share(ShareParams(files: [XFile(file.path)], text: fileName));
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-
+    final s = _s;
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
-        elevation: 0,
-        backgroundColor: const Color(0xFF0D2B6F), // SIYA Navy
+        backgroundColor: _navy,
         foregroundColor: Colors.white,
-        title: Row(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.15),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: const Icon(Icons.solar_power_rounded, color: Color(0xFF10B981), size: 22),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _vendor?.name ?? 'Sub-Vendor Portal',
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+            Row(
+              children: [
+                const Icon(Icons.solar_power, color: _gold, size: 18),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    _vendor?.name ?? 'Sub Vendor Portal',
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
                     overflow: TextOverflow.ellipsis,
                   ),
-                  Text(
-                    '${_vendor?.vendorCode ?? "SIYA-VND"} • SIYA Solar Partner',
-                    style: TextStyle(color: Colors.white.withOpacity(0.75), fontSize: 11),
-                  ),
-                ],
-              ),
+                ),
+              ],
+            ),
+            Text(
+              '${_vendor?.vendorCode ?? ''} • ${s.portalSubtitle}',
+              style: const TextStyle(fontSize: 9.5, color: Color(0xFFBAE6FD)),
+              overflow: TextOverflow.ellipsis,
             ),
           ],
         ),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh_rounded),
-            tooltip: 'Refresh Data',
-            onPressed: _loadDashboardData,
+          PopupMenuButton<SubVendorLanguage>(
+            icon: const Icon(Icons.translate, size: 20),
+            tooltip: 'Language (EN / मराठी)',
+            onSelected: _toggleLanguage,
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: SubVendorLanguage.english, child: Text('English')),
+              PopupMenuItem(value: SubVendorLanguage.marathi, child: Text('मराठी')),
+            ],
           ),
           IconButton(
-            icon: const Icon(Icons.logout_rounded),
-            tooltip: 'Log Out',
-            onPressed: _handleSignOut,
+            icon: Badge(
+              isLabelVisible: _unreadCount > 0,
+              label: Text('$_unreadCount'),
+              child: const Icon(Icons.notifications_outlined, size: 21),
+            ),
+            onPressed: () => _tabController.animateTo(6),
+          ),
+          IconButton(
+            icon: const Icon(Icons.refresh, size: 21),
+            onPressed: () => _loadDashboardData(),
           ),
         ],
         bottom: TabBar(
           controller: _tabController,
           isScrollable: true,
           tabAlignment: TabAlignment.start,
-          labelColor: Colors.white,
-          unselectedLabelColor: Colors.white.withOpacity(0.65),
-          indicatorColor: const Color(0xFF10B981),
+          indicatorColor: _gold,
           indicatorWeight: 3,
-          labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
-          tabs: const [
-            Tab(text: 'Sites', icon: Icon(Icons.location_on_outlined, size: 20)),
-            Tab(text: 'Materials', icon: Icon(Icons.inventory_2_outlined, size: 20)),
-            Tab(text: 'Ledger', icon: Icon(Icons.menu_book_outlined, size: 20)),
-            Tab(text: 'Payouts', icon: Icon(Icons.payments_outlined, size: 20)),
-            Tab(text: 'Profile', icon: Icon(Icons.account_balance_outlined, size: 20)),
+          labelColor: Colors.white,
+          unselectedLabelColor: Colors.white70,
+          tabs: [
+            Tab(icon: const Icon(Icons.dashboard_outlined, size: 16), text: s.dashboard),
+            Tab(icon: const Icon(Icons.location_on_outlined, size: 16), text: '${s.mySites} (${_assignments.length})'),
+            Tab(icon: const Icon(Icons.inventory_2_outlined, size: 16), text: s.materialOutward),
+            Tab(icon: const Icon(Icons.payments_outlined, size: 16), text: s.payments),
+            Tab(icon: const Icon(Icons.menu_book_outlined, size: 16), text: s.ledger),
+            Tab(icon: const Icon(Icons.calendar_month_outlined, size: 16), text: s.monthlyStatement),
+            Tab(
+              icon: Badge(
+                isLabelVisible: _unreadCount > 0,
+                label: Text('$_unreadCount'),
+                child: const Icon(Icons.notifications_active_outlined, size: 16),
+              ),
+              text: s.notifications,
+            ),
+            Tab(icon: const Icon(Icons.person_outline, size: 16), text: s.myProfile),
           ],
         ),
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
-          : TabBarView(
-              controller: _tabController,
-              children: [
-                _buildSitesTab(cs),
-                _buildMaterialsTab(cs),
-                _buildLedgerTab(cs),
-                _buildPayoutsTab(cs),
-                _buildProfileTab(cs),
-              ],
-            ),
-    );
-  }
-
-  // ============================================================================
-  // TAB 1: ASSIGNED SITES
-  // ============================================================================
-
-  Widget _buildSitesTab(ColorScheme cs) {
-    final filtered = _assignments.where((a) {
-      final q = _searchQuery.toLowerCase();
-      final cName = (a.customerName ?? '').toLowerCase();
-      final cNo = (a.consumerNo ?? '').toLowerCase();
-      final cCity = (a.customerVillageCity ?? '').toLowerCase();
-      final matchSearch = cName.contains(q) || cNo.contains(q) || cCity.contains(q);
-      final matchStatus = _statusFilter == 'All' || a.status == _statusFilter;
-      return matchSearch && matchStatus;
-    }).toList();
-
-    return RefreshIndicator(
-      onRefresh: _loadDashboardData,
-      child: ListView(
-        padding: const EdgeInsets.all(12),
-        children: [
-          _buildMetricsOverview(),
-          const SizedBox(height: 12),
-
-          // Search & Filter
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  decoration: InputDecoration(
-                    hintText: 'Search customer, CA no, village...',
-                    hintStyle: const TextStyle(fontSize: 12),
-                    prefixIcon: const Icon(Icons.search, size: 18),
-                    filled: true,
-                    fillColor: Colors.white,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
-                    ),
-                  ),
-                  onChanged: (val) => setState(() => _searchQuery = val),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFCBD5E1)),
-                ),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    value: _statusFilter,
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF0F172A), fontWeight: FontWeight.bold),
-                    items: ['All', 'Assigned', 'In Progress', 'Completed', 'Settled']
-                        .map((s) => DropdownMenuItem(value: s, child: Text(s)))
-                        .toList(),
-                    onChanged: (val) {
-                      if (val != null) setState(() => _statusFilter = val);
-                    },
+          : _errorMessage != null && _vendor == null
+              ? _buildErrorState()
+              : RefreshIndicator(
+                  onRefresh: () => _loadDashboardData(),
+                  child: TabBarView(
+                    controller: _tabController,
+                    children: [
+                      _buildDashboardTab(),
+                      _buildSitesTab(),
+                      _buildMaterialsTab(),
+                      _buildPaymentsTab(),
+                      _buildLedgerTab(),
+                      _buildMonthlyStatementTab(),
+                      _buildNotificationsTab(),
+                      _buildProfileAndQueriesTab(),
+                    ],
                   ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-
-          // Sites List
-          if (filtered.isEmpty)
-            Container(
-              padding: const EdgeInsets.all(32),
-              alignment: Alignment.center,
-              child: Column(
-                children: [
-                  Icon(Icons.assignment_outlined, size: 48, color: Colors.grey.shade400),
-                  const SizedBox(height: 8),
-                  const Text('No assigned sites found', style: TextStyle(color: Colors.grey, fontWeight: FontWeight.bold)),
-                ],
-              ),
-            )
-          else
-            ...filtered.map((a) {
-              final detail = _summary?.siteDetails.firstWhere(
-                (d) => d.assignment.id == a.id,
-                orElse: () => SiteFinancialDetail.compute(
-                  assignment: a,
-                  materials: _getSiteMaterials(a, null),
-                  payouts: _payouts.where((p) => p.assignmentId == a.id).toList(),
-                ),
-              ) ??
-                  SiteFinancialDetail.compute(
-                    assignment: a,
-                    materials: _getSiteMaterials(a, null),
-                    payouts: _payouts.where((p) => p.assignmentId == a.id).toList(),
-                  );
-              return _buildSiteCard(a, detail, cs);
-            }),
-        ],
-      ),
     );
   }
 
-  Widget _buildMetricsOverview() {
-    final s = _summary;
-    if (s == null) return const SizedBox.shrink();
-
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Expanded(
-                child: Text(
-                  'Financial Performance Summary',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF0F172A)),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFECFDF5),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  '${s.totalCapacityKw.toStringAsFixed(1)} kW Total',
-                  style: const TextStyle(color: Color(0xFF047857), fontWeight: FontWeight.bold, fontSize: 11),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              _metricPill('Sites Assigned', '${s.totalAssignedSites}', const Color(0xFF0D2B6F), Icons.home_work_outlined),
-              const SizedBox(width: 8),
-              _metricPill('Completed', '${s.completedSites}', const Color(0xFF047857), Icons.task_alt_outlined),
-              const SizedBox(width: 8),
-              _metricPill('Pending', '${s.pendingSites}', const Color(0xFFD97706), Icons.pending_actions_outlined),
-            ],
-          ),
-          const Divider(height: 20, color: Color(0xFFE2E8F0)),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              _metricFinancial('SIYA Charges', _currency.format(s.totalVendorCharges), const Color(0xFF0D2B6F), 'kW × ₹1,000'),
-              const SizedBox(width: 4),
-              _metricFinancial('Material Cost', _currency.format(s.combinedMaterialCost), const Color(0xFFDC2626), 'Site + Outward'),
-              const SizedBox(width: 4),
-              _metricFinancial(
-                s.netSettlementPayable >= 0 ? 'Net Payable' : 'Recoverable',
-                _currency.format(s.netSettlementPayable.abs()),
-                s.netSettlementPayable >= 0 ? const Color(0xFF047857) : const Color(0xFFDC2626),
-                s.netSettlementPayable >= 0 ? 'Payable' : 'Dr Due',
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _metricPill(String label, String value, Color color, IconData icon) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-        decoration: BoxDecoration(
-          color: color.withOpacity(0.08),
-          borderRadius: BorderRadius.circular(8),
-        ),
+  Widget _buildErrorState() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 18, color: color),
-            const SizedBox(height: 2),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(value, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: color)),
+            const Icon(Icons.error_outline, color: _red, size: 48),
+            const SizedBox(height: 12),
+            Text(_errorMessage ?? 'Unable to load portal data.', textAlign: TextAlign.center),
+            const SizedBox(height: 16),
+            ElevatedButton.icon(
+              onPressed: () => _loadDashboardData(),
+              icon: const Icon(Icons.refresh),
+              label: const Text('Retry'),
             ),
-            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, color: Color(0xFF64748B))),
           ],
         ),
       ),
     );
   }
 
-  Widget _metricFinancial(String label, String value, Color color, String sub) {
-    return Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, color: Color(0xFF64748B))),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(value, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: color)),
-          ),
-          Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 9, color: Color(0xFF94A3B8))),
-        ],
-      ),
-    );
-  }
+  // ===========================================================================
+  // TAB 1: DASHBOARD (7 KPI CARDS + RECENT OUTWARDS + RECENT PAYMENTS + ALERTS)
+  // ===========================================================================
+  Widget _buildDashboardTab() {
+    final s = _s;
+    final b = _balances;
+    final payments = _ledgerEntries
+        .where((e) => e.transactionType == 'MATERIAL_PAYMENT' || e.transactionType == 'ADVANCE_REFUND')
+        .toList()
+      ..sort((a, c) => c.transactionDate.compareTo(a.transactionDate));
+    final recentOutwards = List<SubVendorMaterialOutward>.from(_outwards)
+      ..sort((a, c) => c.outwardDate.compareTo(a.outwardDate));
 
-  Widget _buildSiteCard(VendorSiteAssignment a, SiteFinancialDetail? detail, ColorScheme cs) {
-    Color statusColor;
-    switch (a.status) {
-      case 'Completed':
-      case 'Settled':
-        statusColor = const Color(0xFF047857);
-        break;
-      case 'In Progress':
-        statusColor = const Color(0xFFD97706);
-        break;
-      default:
-        statusColor = const Color(0xFF0D2B6F);
-    }
-
-    final displayName = (a.customerName != null && a.customerName!.isNotEmpty) ? a.customerName! : 'Site Customer';
-    final consumerNumber = (a.consumerNo != null && a.consumerNo!.isNotEmpty) ? a.consumerNo! : 'CA Pending';
-    final location = (a.customerVillageCity != null && a.customerVillageCity!.isNotEmpty) ? a.customerVillageCity! : 'Site Location';
-
-    return Card(
-      elevation: 1,
-      margin: const EdgeInsets.only(bottom: 10),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
-        side: const BorderSide(color: Color(0xFFE2E8F0)),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: () => _showSiteDetailsSheet(a, detail),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Text(
-                      displayName,
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF0F172A)),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: statusColor.withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      a.status,
-                      style: TextStyle(color: statusColor, fontWeight: FontWeight.bold, fontSize: 11),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'CA No: $consumerNumber • $location',
-                style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
-              ),
-              const Divider(height: 16, color: Color(0xFFF1F5F9)),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(child: _infoTile('Capacity', '${a.siteCapacityKw} kW')),
-                  const SizedBox(width: 4),
-                  Expanded(child: _infoTile('Vendor Charges', _currency.format(a.vendorCharges))),
-                  const SizedBox(width: 4),
-                  Expanded(child: _infoTile('Material Cost', _currency.format(detail?.totalMaterialCost ?? 0))),
-                  const SizedBox(width: 4),
-                  Expanded(child: _infoTile('Settlement', _currency.format(detail?.totalVendorPayable ?? a.vendorCharges))),
-                ],
-              ),
-              const SizedBox(height: 8),
-              // Customer Payment & Loan Overview Banner (Read-Only)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: a.isBankLoan ? const Color(0xFFF0FDF4) : const Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: a.isBankLoan ? const Color(0xFFBBF7D0) : const Color(0xFFE2E8F0)),
-                ),
-                child: Column(
-                  children: [
-                    Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 8,
-                      runSpacing: 4,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              a.isBankLoan ? Icons.account_balance : Icons.payments_outlined,
-                              size: 13,
-                              color: a.isBankLoan ? const Color(0xFF047857) : const Color(0xFF0D2B6F),
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              a.paymentType,
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.bold,
-                                color: a.isBankLoan ? const Color(0xFF047857) : const Color(0xFF0D2B6F),
-                              ),
-                            ),
-                          ],
-                        ),
-                        Text(
-                          'Cust. Received: ${_currency.format(a.effectiveReceivedAmount)} / ${_currency.format(a.effectiveSiteAmount)}',
-                          style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold),
-                        ),
-                      ],
-                    ),
-                    if (a.isBankLoan) ...[
-                      const SizedBox(height: 4),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'Loan Status: ${a.loanStatus}',
-                              style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFF047857)),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            'Pending: ${_currency.format(a.loanPendingCredit)}',
-                            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFFB45309)),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              if (a.financialApproved) ...[
-                const SizedBox(height: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFECFDF5),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.verified_rounded, size: 14, color: Color(0xFF047857)),
-                      SizedBox(width: 4),
-                      Text('Financial Settlement Approved by SIYA Admin', style: TextStyle(color: Color(0xFF047857), fontSize: 10, fontWeight: FontWeight.bold)),
-                    ],
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _infoTile(String label, String value) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return ListView(
+      padding: const EdgeInsets.all(14),
       children: [
-        Text(label, style: const TextStyle(fontSize: 9, color: Color(0xFF64748B)), maxLines: 1, overflow: TextOverflow.ellipsis),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Text(value, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
+        GridView.count(
+          crossAxisCount: 2,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          mainAxisSpacing: 8,
+          crossAxisSpacing: 8,
+          childAspectRatio: 1.75,
+          children: [
+            _kpiTile(s.totalAssignedSites, '${_assignments.length}', Icons.location_on, _navy),
+            _kpiTile(s.totalMaterialReceived, '${_totalMaterialQty.toStringAsFixed(2)} Qty', Icons.inventory_2, _amber),
+            _kpiTile(s.totalMaterialValue, _currency.format(_totalMaterialValue), Icons.receipt_long, _navy),
+            _kpiTile(s.totalGst, _currency.format(_totalGst), Icons.percent, const Color(0xFF0284C7)),
+            _kpiTile(s.totalPaymentReceived, _currency.format(_totalPaymentReceived), Icons.payments, _green),
+            _kpiTile(
+              s.materialReceivableBalance,
+              _currency.format(b.materialReceivableBalance.abs()),
+              Icons.account_balance_wallet,
+              b.materialReceivableBalance > 0.01 ? _red : _green,
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        _kpiTile(
+          s.advanceDepositBalance,
+          _currency.format(b.advanceBalance.abs()),
+          Icons.savings,
+          b.advanceBalance > 0.01 ? _amber : _green,
+        ),
+        const SizedBox(height: 16),
+        _sectionCard(
+          title: s.materialOutward,
+          onMore: () => _tabController.animateTo(2),
+          emptyText: 'No material transactions yet.',
+          items: recentOutwards.take(4).map((o) => ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: Text(o.outwardNumber, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                subtitle: Text('${_dateFormat.format(o.outwardDate)} • ${o.totalItems} items • ${o.status}'),
+                trailing: Text(
+                  _currency.format(o.totalValue),
+                  style: TextStyle(fontWeight: FontWeight.bold, color: o.isCancelled ? _red : _navy),
+                ),
+              )).toList(),
+        ),
+        const SizedBox(height: 12),
+        _sectionCard(
+          title: s.payments,
+          onMore: () => _tabController.animateTo(3),
+          emptyText: 'No payment entries yet.',
+          items: payments.take(4).map((p) => ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: Text('${p.typeLabel} • ${p.referenceNumber}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                subtitle: Text('${_dateFormat.format(p.transactionDate)} • ${p.paymentMode} • ${p.status}'),
+                trailing: Text(
+                  _currency.format(p.creditAmount),
+                  style: TextStyle(fontWeight: FontWeight.bold, color: p.isCancelled ? _red : _green),
+                ),
+              )).toList(),
+        ),
+        const SizedBox(height: 12),
+        _sectionCard(
+          title: s.notifications,
+          onMore: () => _tabController.animateTo(6),
+          emptyText: 'No notifications yet.',
+          items: _notifications.take(3).map((n) => ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(
+                  n.isRead ? Icons.notifications_none : Icons.notifications_active,
+                  color: n.isRead ? Colors.grey : _amber,
+                  size: 18,
+                ),
+                title: Text(n.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
+                subtitle: Text(n.message, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5)),
+              )).toList(),
         ),
       ],
     );
   }
 
-  List<VendorMaterialTransaction> _getSiteMaterials(
-    VendorSiteAssignment a,
-    SiteFinancialDetail? detail,
-  ) {
-    if (detail != null && detail.materials.isNotEmpty) {
-      return [...detail.materials]
-        ..sort((x, y) => y.transactionDate.compareTo(x.transactionDate));
-    }
-    return [
-      ..._materials.where((m) => m.assignmentId == a.id),
-      ...SubVendorFinancialEngine.outwardItemsAsSiteTransactions(
-        _outwards,
-        assignmentIdFilter: a.id,
+  Widget _kpiTile(String label, String value, IconData icon, Color color) {
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
       ),
-    ]..sort((x, y) => y.transactionDate.compareTo(x.transactionDate));
+      child: Row(
+        children: [
+          CircleAvatar(
+            radius: 15,
+            backgroundColor: color.withValues(alpha: 0.12),
+            child: Icon(icon, color: color, size: 16),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(label, style: const TextStyle(fontSize: 10.5, color: Color(0xFF64748B)), maxLines: 2, overflow: TextOverflow.ellipsis),
+                const SizedBox(height: 2),
+                Text(value, style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: color), maxLines: 1, overflow: TextOverflow.ellipsis),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
-  void _showSiteDetailsSheet(VendorSiteAssignment a, SiteFinancialDetail? detail) {
-    final displayName = (a.customerName != null && a.customerName!.isNotEmpty) ? a.customerName! : 'Site Customer';
-    final consumerNumber = (a.consumerNo != null && a.consumerNo!.isNotEmpty) ? a.consumerNo! : 'CA Pending';
-    final location = (a.customerVillageCity != null && a.customerVillageCity!.isNotEmpty) ? a.customerVillageCity! : 'Site Location';
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) {
-        final siteMats = _getSiteMaterials(a, detail);
-
-        return DraggableScrollableSheet(
-          expand: false,
-          initialChildSize: 0.85,
-          maxChildSize: 0.95,
-          minChildSize: 0.5,
-          builder: (_, scrollController) {
-            return ListView(
-              controller: scrollController,
-              padding: const EdgeInsets.all(16),
+  Widget _sectionCard({
+    required String title,
+    required VoidCallback onMore,
+    required String emptyText,
+    required List<Widget> items,
+  }) {
+    return Card(
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: const BorderSide(color: Color(0xFFE2E8F0))),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFCBD5E1),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: _navy),
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                const SizedBox(height: 14),
+                TextButton(onPressed: onMore, child: const Text('View All')),
+              ],
+            ),
+            const Divider(height: 8),
+            if (items.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Center(child: Text(emptyText, style: const TextStyle(color: Colors.grey, fontSize: 12))),
+              )
+            else
+              ...items,
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ===========================================================================
+  // TAB 2: MY SITES — SIMPLE ASSIGNED SITE LIST ONLY
+  // (No Site Details Screen, No drill-down navigation, No installation tracking)
+  // ===========================================================================
+  Widget _buildSitesTab() {
+    final filtered = _assignments.where((a) {
+      final q = _searchQuery.trim().toLowerCase();
+      return q.isEmpty ||
+          (a.customerName?.toLowerCase().contains(q) ?? false) ||
+          (a.consumerNo?.toLowerCase().contains(q) ?? false) ||
+          (a.customerAddress?.toLowerCase().contains(q) ?? false) ||
+          a.id.toLowerCase().contains(q);
+    }).toList();
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: TextField(
+            decoration: const InputDecoration(
+              hintText: 'Search Site ID, Customer Name, Consumer No, Address...',
+              prefixIcon: Icon(Icons.search, size: 18),
+              isDense: true,
+              border: OutlineInputBorder(),
+              filled: true,
+              fillColor: Colors.white,
+            ),
+            onChanged: (v) => setState(() => _searchQuery = v),
+          ),
+        ),
+        Expanded(
+          child: filtered.isEmpty
+              ? const Center(child: Text('No assigned sites found.'))
+              : ListView.builder(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  itemCount: filtered.length,
+                  itemBuilder: (ctx, i) {
+                    final site = filtered[i];
+                    final shortId = site.id.length > 8 ? site.id.substring(0, 8).toUpperCase() : site.id;
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        side: const BorderSide(color: Color(0xFFE2E8F0)),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    site.customerName ?? 'Customer Site',
+                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: _navy),
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: _green.withValues(alpha: 0.1),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    '${site.siteCapacityKw} kW',
+                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: _green),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Text('Site ID: $shortId', style: const TextStyle(fontSize: 12, color: Color(0xFF475569))),
+                            Text('Consumer Number: ${site.consumerNo ?? 'N/A'}',
+                                style: const TextStyle(fontSize: 12, color: Color(0xFF475569))),
+                            if (site.customerAddress != null && site.customerAddress!.isNotEmpty)
+                              Text('Site Address: ${site.customerAddress}',
+                                  style: const TextStyle(fontSize: 12, color: Color(0xFF475569))),
+                            Text('Assigned Date: ${_dateFormat.format(site.assignedDate)}',
+                                style: const TextStyle(fontSize: 12, color: Color(0xFF475569))),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
+  // ===========================================================================
+  // TAB 3: MATERIAL OUTWARD / RECEIVED (GST BREAKUP + SUMMARIES + PDF/EXCEL)
+  // ===========================================================================
+  Widget _buildMaterialsTab() {
+    final s = _s;
+    final filtered = _outwards.where((o) {
+      if (_materialStatusFilter != 'All' && o.status.toLowerCase() != _materialStatusFilter.toLowerCase()) {
+        return false;
+      }
+      final q = _searchQuery.trim().toLowerCase();
+      if (q.isNotEmpty) {
+        final hdr = o.outwardNumber.toLowerCase().contains(q) ||
+            (o.customerName?.toLowerCase().contains(q) ?? false) ||
+            (o.remarks?.toLowerCase().contains(q) ?? false);
+        final itemMatch = o.items.any((it) => it.materialName.toLowerCase().contains(q));
+        if (!hdr && !itemMatch) return false;
+      }
+      return true;
+    }).toList();
+
+    final Map<String, Map<String, dynamic>> matSummaryMap = {};
+    for (final o in filtered.where((e) => e.isActive)) {
+      for (final it in o.items) {
+        final key = '${it.materialName} (${it.unit})';
+        final cur = matSummaryMap.putIfAbsent(key, () => {
+              'name': it.materialName,
+              'unit': it.unit,
+              'qtyP': 0,
+              'taxP': 0,
+              'gstP': 0,
+              'totP': 0,
+            });
+        cur['qtyP'] = (cur['qtyP'] as int) + SubVendorFinancialEngine.toPaise(it.quantity);
+        cur['taxP'] = (cur['taxP'] as int) + SubVendorFinancialEngine.toPaise(it.baseAmount);
+        cur['gstP'] = (cur['gstP'] as int) + SubVendorFinancialEngine.toPaise(it.gstAmount);
+        cur['totP'] = (cur['totP'] as int) + SubVendorFinancialEngine.toPaise(it.totalPrice);
+      }
+    }
+    final monthlyList = SubVendorFinancialEngine.buildOutwardPeriodSummary(filtered, grouping: 'MONTHLY');
+
+    return Column(
+      children: [
+        Container(
+          color: Colors.white,
+          padding: const EdgeInsets.all(10),
+          child: Column(
+            children: [
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    ChoiceChip(
+                      label: const Text('Date-wise'),
+                      selected: _materialViewMode == 'history',
+                      onSelected: (_) => setState(() => _materialViewMode = 'history'),
+                    ),
+                    const SizedBox(width: 6),
+                    ChoiceChip(
+                      label: const Text('Material Summary'),
+                      selected: _materialViewMode == 'material_wise',
+                      onSelected: (_) => setState(() => _materialViewMode = 'material_wise'),
+                    ),
+                    const SizedBox(width: 6),
+                    ChoiceChip(
+                      label: const Text('Monthly Summary'),
+                      selected: _materialViewMode == 'monthly',
+                      onSelected: (_) => setState(() => _materialViewMode = 'monthly'),
+                    ),
+                    const SizedBox(width: 8),
+                    DropdownButton<String>(
+                      value: _materialStatusFilter,
+                      items: const [
+                        DropdownMenuItem(value: 'All', child: Text('All')),
+                        DropdownMenuItem(value: 'Active', child: Text('Active')),
+                        DropdownMenuItem(value: 'Cancelled', child: Text('Cancelled')),
+                      ],
+                      onChanged: (v) => setState(() => _materialStatusFilter = v ?? 'All'),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      decoration: const InputDecoration(
+                        hintText: 'Search material or voucher no...',
+                        prefixIcon: Icon(Icons.search, size: 16),
+                        isDense: true,
+                        border: OutlineInputBorder(),
+                      ),
+                      onChanged: (v) => setState(() => _searchQuery = v),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  IconButton(
+                    icon: const Icon(Icons.picture_as_pdf, color: _navy),
+                    tooltip: s.downloadPdf,
+                    onPressed: _downloadCurrentMonthlyPdf,
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.table_view, color: _green),
+                    tooltip: s.downloadExcel,
+                    onPressed: _downloadCurrentMonthlyExcel,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          child: Text(s.gstDisclaimer, style: const TextStyle(fontSize: 10.5, color: Color(0xFF64748B), fontStyle: FontStyle.italic)),
+        ),
+        Expanded(
+          child: _materialViewMode == 'material_wise'
+              ? ListView(
+                  padding: const EdgeInsets.all(12),
+                  children: matSummaryMap.values.map((m) => Card(
+                        child: ListTile(
+                          title: Text('${m['name']} (${m['unit']})', style: const TextStyle(fontWeight: FontWeight.bold)),
+                          subtitle: Text(
+                            'Qty: ${SubVendorFinancialEngine.fromPaise(m['qtyP'] as int).toStringAsFixed(2)} • Basic: ${_currency.format(SubVendorFinancialEngine.fromPaise(m['taxP'] as int))} • GST: ${_currency.format(SubVendorFinancialEngine.fromPaise(m['gstP'] as int))}',
+                          ),
+                          trailing: Text(
+                            _currency.format(SubVendorFinancialEngine.fromPaise(m['totP'] as int)),
+                            style: const TextStyle(fontWeight: FontWeight.bold, color: _navy),
+                          ),
+                        ),
+                      )).toList(),
+                )
+              : _materialViewMode == 'monthly'
+                  ? ListView.builder(
+                      padding: const EdgeInsets.all(12),
+                      itemCount: monthlyList.length,
+                      itemBuilder: (ctx, i) {
+                        final p = monthlyList[i];
+                        return Card(
+                          child: ListTile(
+                            title: Text(p.periodLabel, style: const TextStyle(fontWeight: FontWeight.bold)),
+                            subtitle: Text('${p.entryCount} entries • Taxable: ${_currency.format(p.subtotal)} • GST: ${_currency.format(p.totalGst)}'),
+                            trailing: Text(_currency.format(p.grandTotal), style: const TextStyle(fontWeight: FontWeight.bold, color: _navy)),
+                          ),
+                        );
+                      },
+                    )
+                  : filtered.isEmpty
+                      ? const Center(child: Text('No material outward entries found.'))
+                      : ListView.builder(
+                          padding: const EdgeInsets.all(12),
+                          itemCount: filtered.length,
+                          itemBuilder: (ctx, i) {
+                            final o = filtered[i];
+                            return Card(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                side: BorderSide(color: o.isCancelled ? _red.withValues(alpha: 0.4) : const Color(0xFFE2E8F0)),
+                              ),
+                              child: ExpansionTile(
+                                title: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(o.outwardNumber, style: const TextStyle(fontWeight: FontWeight.bold, color: _navy, fontSize: 14)),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: o.isCancelled ? _red.withValues(alpha: 0.1) : _green.withValues(alpha: 0.1),
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      child: Text(
+                                        o.status,
+                                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: o.isCancelled ? _red : _green),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                subtitle: Text(
+                                  'Date: ${_dateFormat.format(o.outwardDate)} | ${o.isInterState ? 'IGST' : 'CGST+SGST'} (${o.gstMode})\n'
+                                  'Basic: ${_currency.format(o.subtotal)} | GST: ${_currency.format(o.totalGst)} | Final: ${_currency.format(o.totalValue)}'
+                                  '${o.isCancelled && o.cancellationReason != null ? '\nCancelled: ${o.cancellationReason}' : ''}',
+                                  style: const TextStyle(fontSize: 11.5),
+                                ),
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.all(12),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        ...o.items.map((item) => Container(
+                                              margin: const EdgeInsets.only(bottom: 6),
+                                              padding: const EdgeInsets.all(8),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFFF8FAFC),
+                                                borderRadius: BorderRadius.circular(6),
+                                                border: Border.all(color: const Color(0xFFE2E8F0)),
+                                              ),
+                                              child: Column(
+                                                crossAxisAlignment: CrossAxisAlignment.start,
+                                                children: [
+                                                  Row(
+                                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                                    children: [
+                                                      Expanded(
+                                                        child: Text(item.materialName,
+                                                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
+                                                      ),
+                                                      Text(_currency.format(item.totalPrice),
+                                                          style: const TextStyle(fontWeight: FontWeight.bold, color: _navy)),
+                                                    ],
+                                                  ),
+                                                  Text(
+                                                    '${item.quantity} ${item.unit} @ ${_currency.format(item.unitRate)} • Basic: ${_currency.format(item.baseAmount)} • ${item.taxCategory}',
+                                                    style: const TextStyle(fontSize: 11, color: Color(0xFF475569)),
+                                                  ),
+                                                  Text(
+                                                    o.isInterState
+                                                        ? 'GST ${item.gstPercentage.toStringAsFixed(0)}%: IGST ${_currency.format(item.igstAmount)}'
+                                                        : 'GST ${item.gstPercentage.toStringAsFixed(0)}%: CGST ${_currency.format(item.cgstAmount)} + SGST ${_currency.format(item.sgstAmount)}',
+                                                    style: const TextStyle(fontSize: 11, color: Color(0xFF0284C7)),
+                                                  ),
+                                                ],
+                                              ),
+                                            )),
+                                        if (o.remarks != null && o.remarks!.isNotEmpty)
+                                          Text('Remarks: ${o.remarks}', style: const TextStyle(fontSize: 11.5)),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+        ),
+      ],
+    );
+  }
+
+  // ===========================================================================
+  // TAB 4: PAYMENT RECEIVED HISTORY (MATERIAL PAYMENT vs ADVANCE REFUND)
+  // ===========================================================================
+  Widget _buildPaymentsTab() {
+    final rows = _ledgerEntries
+        .where((e) =>
+            e.transactionType == 'MATERIAL_PAYMENT' ||
+            e.transactionType == 'ADVANCE_REFUND' ||
+            e.transactionType == 'ADVANCE_GIVEN')
+        .where((e) => _paymentFilter == 'All' || e.transactionType.toUpperCase() == _paymentFilter)
+        .toList()
+      ..sort((a, b) => b.transactionDate.compareTo(a.transactionDate));
+    final b = _balances;
+
+    return Column(
+      children: [
+        Container(
+          color: Colors.white,
+          padding: const EdgeInsets.all(10),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Expanded(child: _kpiTile('Material Payment', _currency.format(b.totalMaterialPaymentsReceived), Icons.check_circle, _green)),
+                  const SizedBox(width: 8),
+                  Expanded(child: _kpiTile('Advance Refund', _currency.format(b.totalAdvanceRefundReceived), Icons.replay, const Color(0xFF0284C7))),
+                ],
+              ),
+              const SizedBox(height: 8),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final opt in const {
+                      'All': 'All',
+                      'MATERIAL_PAYMENT': 'Material Payments',
+                      'ADVANCE_REFUND': 'Advance Refunds',
+                      'ADVANCE_GIVEN': 'Advance Given',
+                    }.entries)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ChoiceChip(
+                          label: Text(opt.value),
+                          selected: _paymentFilter == opt.key,
+                          onSelected: (_) => setState(() => _paymentFilter = opt.key),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: rows.isEmpty
+              ? const Center(child: Text('No payment records yet.'))
+              : ListView.builder(
+                  padding: const EdgeInsets.all(12),
+                  itemCount: rows.length,
+                  itemBuilder: (ctx, i) {
+                    final p = rows[i];
+                    final amt = p.creditAmount > 0 ? p.creditAmount : p.debitAmount;
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      child: ListTile(
+                        title: Text('${p.typeLabel} • ${p.referenceNumber}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('ID: ${p.id.length > 8 ? p.id.substring(0, 8) : p.id} • ${_dateFormat.format(p.transactionDate)} • ${p.paymentMode} • ${p.status}'),
+                            if (p.remarks != null && p.remarks!.isNotEmpty) Text('Remarks: ${p.remarks}'),
+                            if (p.isCancelled && p.cancellationReason != null)
+                              Text('Cancel Reason: ${p.cancellationReason}', style: const TextStyle(color: _red)),
+                            if (p.attachmentUrl != null && p.attachmentUrl!.isNotEmpty)
+                              InkWell(
+                                onTap: () async {
+                                  final url = await SubVendorService.getSignedAttachmentUrl(p.attachmentUrl!);
+                                  if (url != null) {
+                                    await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+                                  }
+                                },
+                                child: Text('📎 View Receipt (${p.attachmentName ?? 'Download'})',
+                                    style: const TextStyle(color: _navy, decoration: TextDecoration.underline)),
+                              ),
+                          ],
+                        ),
+                        trailing: Text(
+                          _currency.format(amt),
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: p.isCancelled ? _red : _navy,
+                            decoration: p.isCancelled ? TextDecoration.lineThrough : null,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
+  // ===========================================================================
+  // TAB 5: COMPLETE ACCOUNT LEDGER (A: MATERIAL, B: ADVANCE, C: NET OUTSTANDING)
+  // ===========================================================================
+  Widget _buildLedgerTab() {
+    final s = _s;
+    final b = _balances;
+
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        _ledgerSectionCard(
+          s.materialAccount,
+          _navy,
+          {
+            s.openingMaterialReceivable: _currency.format(b.openingMaterialReceivable),
+            s.materialOutward: _currency.format(b.totalMaterialOutward),
+            s.totalGst: _currency.format(_totalGst),
+            s.totalPaymentReceived: _currency.format(b.totalMaterialPaymentsReceived),
+            s.closingMaterialReceivable: _currency.format(b.closingMaterialReceivable),
+          },
+        ),
+        const SizedBox(height: 10),
+        _ledgerSectionCard(
+          s.advanceAccount,
+          _amber,
+          {
+            s.openingAdvanceBalance: _currency.format(b.openingAdvanceBalance),
+            s.advanceGiven: _currency.format(b.totalAdvanceGiven),
+            s.advanceRefundReceived: _currency.format(b.totalAdvanceRefundReceived),
+            s.closingAdvanceBalance: _currency.format(b.closingAdvanceBalance),
+          },
+        ),
+        const SizedBox(height: 10),
+        _ledgerSectionCard(
+          s.netOutstanding,
+          b.isPayable ? _green : _red,
+          {
+            b.isPayable ? s.payableLabel : s.receivableLabel: _currency.format(b.netBalance.abs()),
+            'Formula': 'Credits (${_currency.format(b.totalCredit)}) - Debits (${_currency.format(b.totalDebit)})',
+            'Separation Note': 'Material Account and Advance Account are never mixed.',
+          },
+        ),
+        const SizedBox(height: 14),
+        Text('Chronological Ledger (${_ledgerEntries.length})',
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: _navy)),
+        const SizedBox(height: 8),
+        ..._ledgerEntries.reversed.map((e) => Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                title: Text('${e.particulars} (${e.referenceNumber})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                subtitle: Text(
+                  'Ref ID: ${e.id.length > 8 ? e.id.substring(0, 8) : e.id} • ${_dateFormat.format(e.transactionDate)} • ${e.category} • ${e.status}'
+                  '${e.isCancelled && e.cancellationReason != null ? '\nCancelled: ${e.cancellationReason}' : ''}',
+                  style: const TextStyle(fontSize: 11.5),
+                ),
+                trailing: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      e.creditAmount > 0 ? '+ ${_currency.format(e.creditAmount)} Cr' : '- ${_currency.format(e.debitAmount)} Dr',
+                      style: TextStyle(fontWeight: FontWeight.bold, color: e.isCancelled ? _red : (e.creditAmount > 0 ? _green : _amber)),
+                    ),
+                    Text('Bal: ${_currency.format(e.runningBalance.abs())} ${e.runningBalance >= 0 ? 'Cr' : 'Dr'}',
+                        style: const TextStyle(fontSize: 11, color: _navy)),
+                  ],
+                ),
+              ),
+            )),
+        if (_audits.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          const Text('Audit History', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: _navy)),
+          const SizedBox(height: 6),
+          ..._audits.take(15).map((a) => Card(
+                child: ListTile(
+                  dense: true,
+                  title: Text('${a.action} • ${a.entityType} (${a.referenceNumber ?? a.entityId})'),
+                  subtitle: Text('${a.reason ?? 'Recorded'} • ${DateFormat('dd-MM-yyyy hh:mm a').format(a.createdAt.toLocal())}'),
+                ),
+              )),
+        ],
+      ],
+    );
+  }
+
+  Widget _ledgerSectionCard(String title, Color accent, Map<String, String> rows) {
+    return Card(
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: BorderSide(color: accent.withValues(alpha: 0.35))),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: accent)),
+            const Divider(),
+            ...rows.entries.map((e) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        flex: 3,
+                        child: Text(e.key, style: const TextStyle(fontSize: 12, color: Color(0xFF475569))),
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        flex: 3,
+                        child: Text(
+                          e.value,
+                          textAlign: TextAlign.right,
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: accent),
+                        ),
+                      ),
+                    ],
+                  ),
+                )),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ===========================================================================
+  // TAB 6: MONTHLY STATEMENT + PDF & EXCEL DOWNLOAD
+  // ===========================================================================
+  Future<void> _downloadCurrentMonthlyPdf() async {
+    if (_vendor == null) return;
+    final stmt = SubVendorFinancialEngine.calculateMonthlyStatement(
+      year: _selectedYear,
+      month: _selectedMonth,
+      vendorId: _vendor!.id,
+      outwards: _outwards,
+      ledgerEntries: _ledgerEntries,
+    );
+    final bytes = await SubVendorStatementBuilder.buildMonthlyStatementPdf(
+      vendor: _vendor!,
+      statement: stmt,
+    );
+    await Printing.layoutPdf(
+      onLayout: (_) => bytes,
+      name: 'Statement_${_vendor!.vendorCode}_${_selectedYear}_$_selectedMonth.pdf',
+    );
+  }
+
+  Future<void> _downloadCurrentMonthlyExcel() async {
+    if (_vendor == null) return;
+    final stmt = SubVendorFinancialEngine.calculateMonthlyStatement(
+      year: _selectedYear,
+      month: _selectedMonth,
+      vendorId: _vendor!.id,
+      outwards: _outwards,
+      ledgerEntries: _ledgerEntries,
+    );
+    final bytes = SubVendorStatementBuilder.buildMonthlyStatementExcel(
+      vendor: _vendor!,
+      statement: stmt,
+    );
+    await _saveAndOpenOrShareBytes(
+      bytes,
+      'Statement_${_vendor!.vendorCode}_${_selectedYear}_${_selectedMonth.toString().padLeft(2, '0')}.xlsx',
+    );
+  }
+
+  Widget _buildMonthlyStatementTab() {
+    final s = _s;
+    final stmt = SubVendorFinancialEngine.calculateMonthlyStatement(
+      year: _selectedYear,
+      month: _selectedMonth,
+      vendorId: _vendor?.id,
+      outwards: _outwards,
+      ledgerEntries: _ledgerEntries,
+    );
+
+    return ListView(
+      padding: const EdgeInsets.all(14),
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: DropdownButtonFormField<int>(
+                value: _selectedMonth,
+                decoration: const InputDecoration(labelText: 'Month', border: OutlineInputBorder(), isDense: true),
+                items: List.generate(12, (i) {
+                  final m = i + 1;
+                  return DropdownMenuItem(value: m, child: Text(DateFormat('MMMM').format(DateTime(2026, m, 1))));
+                }),
+                onChanged: (v) {
+                  if (v != null) setState(() => _selectedMonth = v);
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: DropdownButtonFormField<int>(
+                value: _selectedYear,
+                decoration: const InputDecoration(labelText: 'Year', border: OutlineInputBorder(), isDense: true),
+                items: List.generate(5, (i) => DateTime.now().year - 2 + i)
+                    .map((y) => DropdownMenuItem(value: y, child: Text('$y')))
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setState(() => _selectedYear = v);
+                },
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(backgroundColor: _navy, foregroundColor: Colors.white),
+                icon: const Icon(Icons.picture_as_pdf, size: 16),
+                label: Text(s.downloadPdf),
+                onPressed: _downloadCurrentMonthlyPdf,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton.icon(
+                icon: const Icon(Icons.table_view, size: 16, color: _green),
+                label: Text(s.downloadExcel, style: const TextStyle(color: _green)),
+                onPressed: _downloadCurrentMonthlyExcel,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        _ledgerSectionCard(
+          '${s.monthlyStatement} — ${stmt.monthLabel}',
+          _navy,
+          {
+            s.openingMaterialReceivable: _currency.format(stmt.openingMaterialReceivable),
+            s.materialOutward: '${stmt.outwardCount} (${_currency.format(stmt.totalMaterialValue)})',
+            s.taxableValue: _currency.format(stmt.totalTaxableAmount),
+            'CGST / SGST / IGST': '${_currency.format(stmt.totalCgst)} / ${_currency.format(stmt.totalSgst)} / ${_currency.format(stmt.totalIgst)}',
+            s.totalGst: _currency.format(stmt.totalGst),
+            'Material Payment Received': _currency.format(stmt.totalMaterialPaymentReceived),
+            s.closingMaterialReceivable: _currency.format(stmt.closingMaterialReceivable),
+            s.openingAdvanceBalance: _currency.format(stmt.openingAdvanceBalance),
+            s.advanceGiven: _currency.format(stmt.totalAdvanceGiven),
+            s.advanceRefundReceived: _currency.format(stmt.totalAdvanceRefundReceived),
+            s.closingAdvanceBalance: _currency.format(stmt.closingAdvanceBalance),
+          },
+        ),
+      ],
+    );
+  }
+
+  // ===========================================================================
+  // TAB 7: NOTIFICATION CENTER
+  // ===========================================================================
+  Widget _buildNotificationsTab() {
+    final s = _s;
+    return Column(
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          color: Colors.white,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('${s.notifications} (${_notifications.length})',
+                  style: const TextStyle(fontWeight: FontWeight.bold, color: _navy)),
+              if (_unreadCount > 0 && _vendor != null)
+                TextButton.icon(
+                  icon: const Icon(Icons.done_all, size: 16),
+                  label: Text(s.markAllRead),
+                  onPressed: () async {
+                    await SubVendorService.markAllNotificationsRead(_vendor!.id);
+                    await _loadDashboardData(silent: true);
+                  },
+                ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: _notifications.isEmpty
+              ? const Center(child: Text('No notifications yet.'))
+              : ListView.builder(
+                  padding: const EdgeInsets.all(12),
+                  itemCount: _notifications.length,
+                  itemBuilder: (ctx, i) {
+                    final n = _notifications[i];
+                    return Card(
+                      color: n.isRead ? Colors.white : const Color(0xFFEFF6FF),
+                      child: ListTile(
+                        leading: Icon(n.isRead ? Icons.notifications_none : Icons.notifications_active,
+                            color: n.isRead ? Colors.grey : _navy),
+                        title: Text(n.title, style: TextStyle(fontWeight: n.isRead ? FontWeight.normal : FontWeight.bold)),
+                        subtitle: Text('${n.message}\n${DateFormat('dd-MM-yyyy hh:mm a').format(n.createdAt.toLocal())}'),
+                        isThreeLine: true,
+                        onTap: () async {
+                          if (!n.isRead) {
+                            await SubVendorService.markNotificationRead(n.id);
+                            await _loadDashboardData(silent: true);
+                          }
+                        },
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
+  // ===========================================================================
+  // TAB 8: MY PROFILE & DISPUTES / QUERIES
+  // ===========================================================================
+  Widget _buildProfileAndQueriesTab() {
+    final s = _s;
+    final v = _vendor;
+    return ListView(
+      padding: const EdgeInsets.all(14),
+      children: [
+        Card(
+          elevation: 0,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: const BorderSide(color: Color(0xFFE2E8F0))),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(s.myProfile, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: _navy)),
+                const Divider(),
+                _kv('Sub Vendor Name', v?.name ?? '-'),
+                _kv('Username / Code', v?.vendorCode ?? '-'),
+                _kv('Mobile Number', v?.mobile ?? '-'),
+                _kv('Address', v?.address ?? '-'),
+                _kv(s.accountStatus, v?.status ?? 'Active'),
+                _kv(
+                  s.lastLogin,
+                  v?.lastLoginAt != null
+                      ? DateFormat('dd-MM-yyyy hh:mm a').format(v!.lastLoginAt!.toLocal())
+                      : 'Current Session',
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(backgroundColor: _navy, foregroundColor: Colors.white),
+                      icon: const Icon(Icons.lock_reset, size: 16),
+                      label: Text(s.changePassword),
+                      onPressed: _showChangePasswordDialog,
+                    ),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.support_agent, size: 16),
+                      label: Text(s.contactAdmin),
+                      onPressed: _showRaiseQueryDialog,
+                    ),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(foregroundColor: _red),
+                      icon: const Icon(Icons.logout, size: 16),
+                      label: Text(s.logout),
+                      onPressed: _handleLogout,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          elevation: 0,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: const BorderSide(color: Color(0xFFE2E8F0))),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(displayName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-                          Text('CA: $consumerNumber • $location', style: const TextStyle(color: Color(0xFF64748B), fontSize: 12)),
-                        ],
+                      child: Text(
+                        s.queries,
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: _navy),
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF0D2B6F).withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text('${a.siteCapacityKw} kW', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF0D2B6F))),
+                    const SizedBox(width: 8),
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(backgroundColor: _green, foregroundColor: Colors.white),
+                      icon: const Icon(Icons.add_comment, size: 16),
+                      label: Text(s.raiseQuery),
+                      onPressed: _showRaiseQueryDialog,
                     ),
                   ],
                 ),
-                const SizedBox(height: 16),
-
-                // Calculation Breakdown Card
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
-                  ),
-                  child: Column(
-                    children: [
-                      _breakdownRow('Installed Capacity', '${a.siteCapacityKw} kW'),
-                      _breakdownRow('Agreed Rate / kW', '₹${a.ratePerKw.toStringAsFixed(0)} / kW'),
-                      _breakdownRow('SIYA Vendor Charges', _currency.format(a.vendorCharges), isBold: true),
-                      const Divider(height: 12),
-                      _breakdownRow('Dynamic Material Cost', _currency.format(detail?.totalMaterialCost ?? 0), color: const Color(0xFFDC2626)),
-                      _breakdownRow('  • 5% Category (Panels & Inverters)', _currency.format(detail?.material5Total ?? 0)),
-                      _breakdownRow('  • 18% Category (Solar BOS & Electricals)', _currency.format(detail?.material18Total ?? 0)),
-                      if (a.otherExpenses > 0)
-                        _breakdownRow('Other Approved Expenses', _currency.format(a.otherExpenses), color: const Color(0xFF047857)),
-                      const Divider(height: 14),
-                      _breakdownRow('Net Settlement Amount', _currency.format(detail?.totalVendorPayable ?? a.vendorCharges), isBold: true, color: const Color(0xFF0D2B6F)),
-                      _breakdownRow('Amount Paid to Vendor', _currency.format(detail?.totalPaidToVendor ?? 0), color: const Color(0xFF047857)),
-                      _breakdownRow('Remaining Settlement Balance', _currency.format(detail?.outstandingVendorPayable ?? a.vendorCharges), isBold: true, color: const Color(0xFFD97706)),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 14),
-
-                // Customer Payment & Loan Tracking Card (Read-Only)
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: a.isBankLoan ? const Color(0xFFF0FDF4) : const Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: a.isBankLoan ? const Color(0xFFBBF7D0) : const Color(0xFFE2E8F0)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'CUSTOMER PAYMENT & LOAN STATUS',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: a.isBankLoan ? const Color(0xFF047857) : const Color(0xFF0D2B6F),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(color: Colors.grey.shade200, borderRadius: BorderRadius.circular(4)),
-                            child: const Text('View Only', style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Colors.black54)),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      _breakdownRow('Payment Category', a.paymentType),
-                      _breakdownRow('Total Site Contract Amount', _currency.format(a.effectiveSiteAmount)),
-                      _breakdownRow('Cash Payment Received', _currency.format(a.totalCashReceived)),
-                      if (a.isBankLoan) ...[
-                        _breakdownRow('Financing Bank', a.loanBankName ?? 'Not specified'),
-                        if (a.loanApplicationId != null && a.loanApplicationId!.isNotEmpty)
-                          _breakdownRow('Loan Application ID', a.loanApplicationId!),
-                        _breakdownRow('Loan Sanctioned Amount', _currency.format(a.loanSanctionedAmount)),
-                        _breakdownRow('Bank Loan Credited to SIYA', _currency.format(a.totalLoanCredited), color: const Color(0xFF047857)),
-                        _breakdownRow('Pending Loan Credit', _currency.format(a.loanPendingCredit), color: const Color(0xFFD97706)),
-                        _breakdownRow('Loan Credit Status', a.loanStatus, isBold: true, color: const Color(0xFF047857)),
-                      ],
-                      const Divider(height: 10),
-                      _breakdownRow('Total Customer Collection', _currency.format(a.effectiveReceivedAmount), isBold: true, color: const Color(0xFF047857)),
-                      _breakdownRow('Outstanding Due from Customer', _currency.format(a.effectiveCustomerOutstanding), isBold: true, color: const Color(0xFFDC2626)),
-                      Builder(
-                        builder: (_) {
-                          final sitePayments = _customerPayments
-                              .where((p) => p.assignmentId == a.id || (a.customerId.isNotEmpty && p.customerId == a.customerId))
-                              .toList();
-                          if (sitePayments.isEmpty) return const SizedBox.shrink();
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Divider(height: 14),
-                              const Text(
-                                'CUSTOMER PAYMENT INSTALLMENTS',
-                                style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
-                              ),
-                              const SizedBox(height: 6),
-                              ...sitePayments.map((cp) => _buildCustomerPaymentMiniRow(cp)),
-                            ],
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-
-                // Material Items Issued/Returned Table
-                const Text('Material Tracking (Issued & Returned)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                const SizedBox(height: 8),
-                if (siteMats.isEmpty)
-                  const Text('No material transactions recorded yet for this site.', style: TextStyle(color: Colors.grey, fontSize: 12))
+                const Divider(),
+                if (_queries.isEmpty)
+                  const Padding(padding: EdgeInsets.all(12), child: Center(child: Text('No queries raised yet.')))
                 else
-                  ...siteMats.map((m) {
-                    final isReturn = m.isReturn;
-                    final isOutwardItem = m.id.startsWith('mo_item_');
-                    final matchingOutward = isOutwardItem
-                        ? _outwards.cast<SubVendorMaterialOutward?>().firstWhere(
-                              (o) => o != null && m.id.startsWith('mo_item_${o.id}'),
-                              orElse: () => null,
-                            )
-                        : null;
-                    return InkWell(
-                      borderRadius: BorderRadius.circular(6),
-                      onTap: () => _showMaterialDetailsSheet(
-                        UnifiedSubVendorMaterialEntry(
-                          id: m.id,
-                          vendorId: m.vendorId,
-                          vendorName: _vendor?.name ?? 'Sub-Vendor',
-                          assignmentId: m.assignmentId,
-                          customerId: m.customerId,
-                          customerName: displayName,
-                          transactionDate: m.transactionDate,
-                          sourceType: isReturn
-                              ? 'SITE_RETURN'
-                              : (isOutwardItem ? 'MATERIAL_OUTWARD' : 'SITE_ISSUE'),
-                          itemName: m.itemName,
-                          itemCategory: m.itemCategory,
-                          quantity: m.quantity,
-                          unit: m.unit,
-                          unitRate: m.unitRate,
-                          gstRate: m.gstRate,
-                          taxableAmount: m.taxableAmount,
-                          gstAmount: m.gstAmount,
-                          totalAmount: m.totalAmount,
-                          referenceNo: m.challanNumber ?? m.invoiceNumber,
-                          remarks: m.remarks,
-                          originalSiteMaterial: isOutwardItem ? null : m,
-                          originalOutward: matchingOutward,
-                        ),
-                      ),
-                      child: Container(
-                        margin: const EdgeInsets.only(bottom: 6),
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: isReturn
-                              ? const Color(0xFFFEF2F2)
-                              : Colors.white,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(
-                            color: isReturn
-                                ? const Color(0xFFFCA5A5)
-                                : const Color(0xFFE2E8F0),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  ..._queries.map((q) => Card(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        child: ExpansionTile(
+                          title: Text('${q.queryNumber} • ${q.subject}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                          subtitle: Text('${q.category} • ${q.status}${q.referenceNumber != null ? ' • Ref: ${q.referenceNumber}' : ''}'),
                           children: [
-                            Expanded(
+                            Padding(
+                              padding: const EdgeInsets.all(10),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Row(
-                                    children: [
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                        decoration: BoxDecoration(
-                                          color: isReturn ? Colors.red : Colors.blue.shade700,
-                                          borderRadius: BorderRadius.circular(4),
-                                        ),
-                                        child: Text(
-                                          isReturn ? 'RETURN' : 'ISSUE',
-                                          style: const TextStyle(color: Colors.white, fontSize: 8, fontWeight: FontWeight.bold),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Expanded(
-                                        child: Text(
-                                          m.itemName,
-                                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  Text(
-                                    'Qty: ${m.quantity} ${m.unit} @ ₹${m.unitRate.toStringAsFixed(0)} | GST: ${m.gstRate.toStringAsFixed(0)}%${m.challanNumber != null && m.challanNumber!.isNotEmpty ? " | Ref: ${m.challanNumber}" : ""}',
-                                    style: const TextStyle(fontSize: 10, color: Color(0xFF64748B)),
-                                  ),
+                                  Text(q.description),
+                                  if (q.adminResponse != null && q.adminResponse!.isNotEmpty) ...[
+                                    const Divider(),
+                                    Text('Admin Response: ${q.adminResponse}',
+                                        style: const TextStyle(fontWeight: FontWeight.bold, color: _green)),
+                                  ],
                                 ],
                               ),
                             ),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  '${isReturn ? "- " : "+ "}${_currency.format(m.totalAmount)}',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 12,
-                                    color: isReturn ? Colors.red : const Color(0xFF0F172A),
-                                  ),
-                                ),
-                                const SizedBox(width: 2),
-                                const Icon(Icons.chevron_right, size: 15, color: Color(0xFF94A3B8)),
-                              ],
-                            ),
                           ],
                         ),
-                      ),
-                    );
-                  }),
-
-                const SizedBox(height: 16),
-                // Action to advance status if not locked
-                if (!a.financialApproved && a.status != 'Completed' && a.status != 'Settled') ...[
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(backgroundColor: const Color(0xFF047857)),
-                    icon: const Icon(Icons.check_circle_outline),
-                    label: const Text('Mark Site Work as Completed'),
-                    onPressed: () async {
-                      Navigator.pop(ctx);
-                      await _updateSiteStatus(a.id, 'Completed');
-                    },
-                  ),
-                ],
-              ],
-            );
-          },
-        );
-      },
-    );
-  }
-
-  Widget _breakdownRow(String label, String value, {bool isBold = false, Color? color}) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2.5),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
-                color: const Color(0xFF475569),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              value,
-              textAlign: TextAlign.right,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: isBold ? FontWeight.bold : FontWeight.w600,
-                color: color ?? const Color(0xFF0F172A),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _updateSiteStatus(String assignmentId, String status) async {
-    try {
-      await SubVendorService.updateAssignmentStatus(assignmentId: assignmentId, status: status);
-      await _loadDashboardData();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Site status successfully updated to $status!')),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Status update error: $e')),
-        );
-      }
-    }
-  }
-
-  // ============================================================================
-  // TAB 2: DYNAMIC MATERIAL TRANSACTIONS (SITE ISSUES + OUTWARD DISPATCHES)
-  // ============================================================================
-
-  Widget _buildMaterialsTab(ColorScheme cs) {
-    final customerNameByAssign = {
-      for (final a in _assignments) a.id: a.customerName ?? 'Site',
-    };
-    final unified = UnifiedSubVendorMaterialBuilder.build(
-      siteMaterials: _materials,
-      materialOutwards: _outwards,
-      accountLedgerEntries: _ledgerEntries,
-      vendorNameById: {_vendor?.id ?? '': _vendor?.name ?? 'Sub-Vendor'},
-      customerNameByAssignmentId: customerNameByAssign,
-      vendorIdFilter: _vendor?.id,
-    );
-
-    if (unified.entries.isEmpty) {
-      return RefreshIndicator(
-        onRefresh: _loadDashboardData,
-        child: ListView(
-          padding: const EdgeInsets.all(32),
-          children: const [
-            Center(child: Text('No material transactions recorded yet.', style: TextStyle(color: Colors.grey))),
-          ],
-        ),
-      );
-    }
-
-    return RefreshIndicator(
-      onRefresh: _loadDashboardData,
-      child: ListView.builder(
-        padding: const EdgeInsets.all(12),
-        itemCount: unified.entries.length,
-        itemBuilder: (ctx, i) {
-          final e = unified.entries[i];
-          final isReturn = e.isReturn;
-          final isOutward = e.isOutward;
-          final hasLinkedSite =
-              (e.assignmentId != null && e.assignmentId!.isNotEmpty) ||
-              (e.customerName != null && e.customerName!.trim().isNotEmpty);
-          final isUnlinkedOutward = isOutward && !hasLinkedSite;
-          final isBos = e.itemCategory == 'BOS';
-
-          return Card(
-            elevation: 1,
-            margin: const EdgeInsets.only(bottom: 8),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
-              side: BorderSide(
-                color: isReturn
-                    ? Colors.red.shade200
-                    : (isUnlinkedOutward ? Colors.amber.shade200 : const Color(0xFFE2E8F0)),
-              ),
-            ),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(8),
-              onTap: () => _showMaterialDetailsSheet(e),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: isReturn
-                                      ? Colors.red
-                                      : (isUnlinkedOutward ? Colors.amber.shade800 : Colors.blue.shade800),
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                child: Text(
-                                  isReturn ? 'RETURN' : (isUnlinkedOutward ? 'OUTWARD' : 'ISSUE'),
-                                  style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  e.itemName,
-                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: isUnlinkedOutward
-                                ? const Color(0xFFFFFBEB)
-                                : (isBos ? const Color(0xFFFEF3C7) : const Color(0xFFE0F2FE)),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            isUnlinkedOutward
-                                ? 'Outward (${e.gstRate.toStringAsFixed(0)}% GST)'
-                                : '${e.gstRate.toStringAsFixed(0)}% GST (${isBos ? "Solar BOS" : "Panels/Inverters"})',
-                            style: TextStyle(
-                              fontSize: 9,
-                              fontWeight: FontWeight.bold,
-                              color: isUnlinkedOutward
-                                  ? const Color(0xFFB45309)
-                                  : (isBos ? const Color(0xFF92400E) : const Color(0xFF0369A1)),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Transaction Date: ${_dateFormat.format(e.transactionDate)}${e.customerName != null ? " | Site: ${e.customerName}" : ""}',
-                      style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
-                    ),
-                    if (e.referenceNo != null && e.referenceNo!.isNotEmpty)
-                      Text('Ref / Challan No: ${e.referenceNo}', style: const TextStyle(fontSize: 10, color: Color(0xFF94A3B8))),
-                    const Divider(height: 12),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Wrap(
-                            spacing: 8,
-                            runSpacing: 2,
-                            children: [
-                              Text('Qty: ${e.quantity} ${e.unit} @ ₹${e.unitRate.toStringAsFixed(0)}', style: const TextStyle(fontSize: 11)),
-                              Text('Taxable: ₹${e.taxableAmount.toStringAsFixed(2)}', style: const TextStyle(fontSize: 10, color: Color(0xFF64748B))),
-                              Text('GST: ₹${e.gstAmount.toStringAsFixed(2)}', style: const TextStyle(fontSize: 10, color: Color(0xFF64748B))),
-                            ],
-                          ),
-                        ),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              '${isReturn ? "- " : "+ "}${_currency.format(e.totalAmount)}',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 12,
-                                color: isReturn ? Colors.red : const Color(0xFF047857),
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            const Icon(Icons.chevron_right, size: 16, color: Color(0xFF94A3B8)),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  void _showMaterialDetailsSheet(UnifiedSubVendorMaterialEntry e) {
-    final outward = e.originalOutward;
-    final site = _assignments.cast<VendorSiteAssignment?>().firstWhere(
-          (a) => a?.id == e.assignmentId,
-          orElse: () => null,
-        );
-    final isReturn = e.isReturn;
-    final isOutward = e.isOutward;
-    final accentColor = isReturn
-        ? Colors.red
-        : (isOutward ? Colors.amber.shade800 : const Color(0xFF0D2B6F));
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
-      ),
-      builder: (ctx) {
-        return DraggableScrollableSheet(
-          initialChildSize: 0.72,
-          minChildSize: 0.45,
-          maxChildSize: 0.94,
-          expand: false,
-          builder: (_, scrollCtrl) {
-            return ListView(
-              controller: scrollCtrl,
-              padding: const EdgeInsets.all(16),
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    margin: const EdgeInsets.only(bottom: 14),
-                    decoration: BoxDecoration(
-                      color: Colors.grey.shade300,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: accentColor,
-                        borderRadius: BorderRadius.circular(5),
-                      ),
-                      child: Text(
-                        e.sourceLabel.toUpperCase(),
-                        style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                    const Spacer(),
-                    Text(
-                      _dateFormat.format(e.transactionDate),
-                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF64748B)),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  e.itemName,
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
-                ),
-                if (e.referenceNo != null && e.referenceNo!.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    'Reference / Challan No: ${e.referenceNo}',
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF475569)),
-                  ),
-                ],
-                const SizedBox(height: 14),
-
-                // Financial & Quantity Breakdown Card
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
-                  ),
-                  child: Column(
-                    children: [
-                      _breakdownRow('Transaction Type', e.sourceLabel, isBold: true),
-                      _breakdownRow('Category', e.itemCategory),
-                      _breakdownRow(
-                        'Customer Site',
-                        site != null
-                            ? '${site.customerName ?? e.customerName ?? 'Assigned Site'} (${site.consumerNo ?? 'CA'})'
-                            : (e.customerName ?? 'Unallocated Warehouse Stock'),
-                      ),
-                      const Divider(height: 12),
-                      _breakdownRow('Quantity', '${e.quantity} ${e.unit}'),
-                      _breakdownRow('Unit Rate', _currency.format(e.unitRate)),
-                      _breakdownRow('Taxable Amount', _currency.format(e.taxableAmount)),
-                      _breakdownRow('GST Rate', '${e.gstRate.toStringAsFixed(0)}%'),
-                      _breakdownRow('GST Amount', _currency.format(e.gstAmount)),
-                      const Divider(height: 12),
-                      _breakdownRow(
-                        'Total Material Value',
-                        '${isReturn ? "- " : ""}${_currency.format(e.totalAmount)}',
-                        isBold: true,
-                        color: isReturn ? Colors.red : const Color(0xFF047857),
-                      ),
-                      if (e.remarks != null && e.remarks!.trim().isNotEmpty) ...[
-                        const Divider(height: 12),
-                        _breakdownRow('Remarks', e.remarks!.trim()),
-                      ],
-                    ],
-                  ),
-                ),
-
-                if (outward != null && outward.items.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  Text(
-                    'Outward Dispatch Line Items (${outward.outwardNumber})',
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                  ),
-                  const SizedBox(height: 8),
-                  ...outward.items.map((item) {
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 6),
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(item.materialName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                                Text(
-                                  '${item.quantity} ${item.unit} @ ₹${item.unitRate.toStringAsFixed(2)} • ${item.gstPercentage.toStringAsFixed(0)}% GST',
-                                  style: const TextStyle(fontSize: 10.5, color: Color(0xFF64748B)),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Text(_currency.format(item.totalPrice), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                              Text(
-                                'Base ${_currency.format(item.baseAmount)} + GST ${_currency.format(item.gstAmount)}',
-                                style: const TextStyle(fontSize: 9.5, color: Color(0xFF64748B)),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    );
-                  }),
-                  const SizedBox(height: 6),
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFFFBEB),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: const Color(0xFFFDE68A)),
-                    ),
-                    child: Column(
-                      children: [
-                        _breakdownRow('Dispatch Subtotal', _currency.format(outward.subtotal)),
-                        _breakdownRow('Dispatch Total GST', _currency.format(outward.totalGst)),
-                        _breakdownRow('Dispatch Grand Total', _currency.format(outward.totalValue), isBold: true, color: const Color(0xFFB45309)),
-                      ],
-                    ),
-                  ),
-                ],
-              ],
-            );
-          },
-        );
-      },
-    );
-  }
-
-  Widget _buildCustomerPaymentMiniRow(VendorCustomerPayment cp) {
-    final isLoan = cp.isLoan;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 5),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '${isLoan ? "Bank Loan" : "Cash"} • ${cp.paymentMode}',
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.bold,
-                    color: isLoan ? const Color(0xFF047857) : const Color(0xFF0D2B6F),
-                  ),
-                ),
-                Text(
-                  '${_dateFormat.format(cp.paymentDate)}${cp.referenceNumber != null && cp.referenceNumber!.isNotEmpty ? " | UTR: ${cp.referenceNumber}" : ""}',
-                  style: const TextStyle(fontSize: 9.5, color: Color(0xFF64748B)),
-                ),
+                      )),
               ],
             ),
           ),
-          Text(
-            _currency.format(cp.amount),
-            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFF047857)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ============================================================================
-  // TAB 3: PASSBOOK LEDGER & CUSTOMER PAYMENTS
-  // ============================================================================
-
-  Widget _buildLedgerTab(ColorScheme cs) {
-    final v = _vendor;
-    if (v == null) return const SizedBox.shrink();
-
-    final ledger = SubVendorLedgerBuilder.buildLedger(
-      vendorId: v.id,
-      vendorName: v.name,
-      vendorCode: v.vendorCode,
-      assignments: _assignments,
-      materials: _materials,
-      payouts: _payouts,
-      customerPayments: _customerPayments,
-      materialOutwards: _outwards,
-      accountLedgerEntries: _ledgerEntries,
-    );
-
-    final siteById = {for (final a in _assignments) a.id: a};
-    final activeSites = _assignments.where((a) => a.status.toLowerCase() != 'cancelled').toList();
-
-    return RefreshIndicator(
-      onRefresh: _loadDashboardData,
-      child: ListView(
-        padding: const EdgeInsets.all(12),
-        children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              ChoiceChip(
-                label: const Text('Passbook Ledger', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                selected: _ledgerMode == 'all',
-                onSelected: (_) => setState(() => _ledgerMode = 'all'),
-                selectedColor: const Color(0xFF0D2B6F),
-                labelStyle: TextStyle(color: _ledgerMode == 'all' ? Colors.white : const Color(0xFF0F172A)),
-              ),
-              ChoiceChip(
-                label: const Text('Customer Payments', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                selected: _ledgerMode == 'payments',
-                onSelected: (_) => setState(() => _ledgerMode = 'payments'),
-                selectedColor: const Color(0xFF047857),
-                labelStyle: TextStyle(color: _ledgerMode == 'payments' ? Colors.white : const Color(0xFF0F172A)),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          if (_ledgerMode == 'payments')
-            ..._buildCustomerPaymentsView(activeSites, siteById)
-          else
-            ..._buildPassbookLedgerView(ledger),
-        ],
-      ),
-    );
-  }
-
-  List<Widget> _buildPassbookLedgerView(SubVendorLedgerSummary ledger) {
-    final entriesNewestFirst = ledger.entries.reversed.toList();
-    return [
-      Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: const Color(0xFF0D2B6F),
-          borderRadius: BorderRadius.circular(12),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('ACCOUNT PASSBOOK LEDGER', style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 8),
-            _whiteRow('+ Total Credits (Cr / जमा)', _currency.format(ledger.totalCredit), isGreen: true),
-            _whiteRow('- Total Debits (Dr / नावे)', _currency.format(ledger.totalDebit), isRed: true),
-            const Divider(color: Colors.white24, height: 14),
-            _whiteRow(
-              ledger.isPayable ? 'Closing Balance (Cr Payable)' : 'Closing Balance (Dr Recoverable)',
-              '${_currency.format(ledger.closingBalance.abs())} ${ledger.closingBalanceIndicator}',
-              isBold: true,
-              fontSize: 13,
-            ),
-          ],
-        ),
-      ),
-      const SizedBox(height: 12),
-      Text('Passbook Transactions (${entriesNewestFirst.length})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
-      const SizedBox(height: 8),
-      if (entriesNewestFirst.isEmpty)
-        Container(
-          padding: const EdgeInsets.all(24),
-          alignment: Alignment.center,
-          child: const Text('No ledger transactions recorded yet.', style: TextStyle(color: Colors.grey)),
-        )
-      else
-        ...entriesNewestFirst.map((entry) {
-          final isCr = entry.isCredit;
-          final amt = isCr ? entry.credit : entry.debit;
-          final accent = isCr ? const Color(0xFF047857) : const Color(0xFFDC2626);
-          return Card(
-            elevation: 1,
-            margin: const EdgeInsets.only(bottom: 8),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
-              side: BorderSide(color: isCr ? const Color(0xFFBBF7D0) : const Color(0xFFFECACA)),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(11),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: accent,
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              child: Text(
-                                isCr ? 'CR (+)' : 'DR (-)',
-                                style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
-                              ),
-                            ),
-                            Text(entry.voucherType, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                          ],
-                        ),
-                      ),
-                      Text(
-                        '${isCr ? "+" : "-"}${_currency.format(amt)}',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: accent),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(entry.particulars, style: const TextStyle(fontSize: 11.5, color: Color(0xFF1E293B))),
-                  const SizedBox(height: 4),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '${_dateFormat.format(entry.date)}${entry.referenceNo != null && entry.referenceNo != "-" && entry.referenceNo!.isNotEmpty ? " • Ref: ${entry.referenceNo}" : ""}',
-                          style: const TextStyle(fontSize: 10, color: Color(0xFF64748B)),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      Text(
-                        'Bal: ${_currency.format(entry.runningBalance.abs())} ${entry.balanceIndicator}',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.bold,
-                          color: entry.runningBalance >= 0 ? const Color(0xFF047857) : const Color(0xFFDC2626),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          );
-        }),
-    ];
-  }
-
-  List<Widget> _buildCustomerPaymentsView(
-    List<VendorSiteAssignment> activeSites,
-    Map<String, VendorSiteAssignment> siteById,
-  ) {
-    final s = _summary;
-    final totalCash = _customerPayments.isNotEmpty
-        ? SubVendorFinancialEngine.sumPaise(_customerPayments.where((p) => p.isApproved && !p.isLoan), (p) => p.amount)
-        : (s?.totalCashReceived ?? 0.0);
-    final totalLoan = _customerPayments.isNotEmpty
-        ? SubVendorFinancialEngine.sumPaise(_customerPayments.where((p) => p.isApproved && p.isLoan), (p) => p.amount)
-        : (s?.totalLoanCredited ?? 0.0);
-    final totalRecv = s?.effectiveTotalCollection ?? SubVendorFinancialEngine.round2(totalCash + totalLoan);
-
-    // Combine itemized customer payments + any site-level collections lacking itemized records
-    final paidByAssign = <String, double>{};
-    for (final p in _customerPayments.where((e) => e.isApproved)) {
-      paidByAssign[p.assignmentId] = (paidByAssign[p.assignmentId] ?? 0.0) + p.amount;
-    }
-    final siteSummariesOnly = activeSites.where((a) {
-      final rec = paidByAssign[a.id] ?? 0.0;
-      return a.effectiveReceivedAmount - rec > 1.0;
-    }).toList();
-
-    return [
-      Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: const Color(0xFF065F46),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('CUSTOMER PAYMENTS & BANK LOAN RECEIPTS', style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 8),
-            _whiteRow('Total Realized Collections', _currency.format(totalRecv), isBold: true, fontSize: 13),
-            _whiteRow('Cash Payments Received', _currency.format(totalCash)),
-            _whiteRow('Bank Loan Credited', _currency.format(totalLoan), isGreen: true),
-          ],
-        ),
-      ),
-      const SizedBox(height: 12),
-      Text(
-        'Customer Payment Transactions (${_customerPayments.length + siteSummariesOnly.length})',
-        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
-      ),
-      const SizedBox(height: 8),
-      if (_customerPayments.isEmpty && siteSummariesOnly.isEmpty)
-        Container(
-          padding: const EdgeInsets.all(24),
-          alignment: Alignment.center,
-          child: const Text('No customer payments recorded yet for your assigned sites.', style: TextStyle(color: Colors.grey)),
-        )
-      else ...[
-        ..._customerPayments.map((cp) {
-          final site = siteById[cp.assignmentId];
-          final custName = cp.customerName ?? site?.customerName ?? 'Customer';
-          final caNo = cp.consumerNo ?? site?.consumerNo ?? '-';
-          final isLoan = cp.isLoan;
-          return Card(
-            elevation: 1,
-            margin: const EdgeInsets.only(bottom: 8),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            child: Padding(
-              padding: const EdgeInsets.all(11),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: isLoan ? const Color(0xFF047857) : const Color(0xFF0D2B6F),
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              child: Text(
-                                isLoan ? 'BANK LOAN' : 'CASH',
-                                style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(custName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13), overflow: TextOverflow.ellipsis),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 3),
-                        Text('CA: $caNo • ${cp.paymentMode} • ${_dateFormat.format(cp.paymentDate)}', style: const TextStyle(fontSize: 11, color: Color(0xFF64748B))),
-                        if (cp.referenceNumber != null && cp.referenceNumber!.isNotEmpty)
-                          Text('UTR / Ref: ${cp.referenceNumber}', style: const TextStyle(fontSize: 10, color: Color(0xFF94A3B8))),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(_currency.format(cp.amount), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF047857))),
-                      Text(cp.status, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFF047857))),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          );
-        }),
-        ...siteSummariesOnly.map((a) {
-          final residual = a.effectiveReceivedAmount - (paidByAssign[a.id] ?? 0.0);
-          return Card(
-            elevation: 1,
-            margin: const EdgeInsets.only(bottom: 8),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            child: Padding(
-              padding: const EdgeInsets.all(11),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(a.customerName ?? 'Site Customer', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                        Text('CA: ${a.consumerNo ?? "-"} • ${a.paymentType}', style: const TextStyle(fontSize: 11, color: Color(0xFF64748B))),
-                      ],
-                    ),
-                  ),
-                  Text(_currency.format(residual), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF047857))),
-                ],
-              ),
-            ),
-          );
-        }),
       ],
-    ];
-  }
-
-  // ============================================================================
-  // TAB 4: PAYOUTS & DISBURSEMENTS
-  // ============================================================================
-
-  Widget _buildPayoutsTab(ColorScheme cs) {
-    final s = _summary;
-
-    return RefreshIndicator(
-      onRefresh: _loadDashboardData,
-      child: ListView(
-        padding: const EdgeInsets.all(12),
-        children: [
-          // Settlement Math Banner
-          if (s != null)
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: const Color(0xFF0D2B6F),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('SETTLEMENT CALCULATION SUMMARY', style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 8),
-                  _whiteRow('+ Customer Collections Realized', _currency.format(s.effectiveTotalCollection)),
-                  if (s.totalDirectVendorPayments > 0)
-                    _whiteRow('+ Direct Material Payments Paid', _currency.format(s.totalDirectVendorPayments)),
-                  if (s.totalDirectAdvanceRefunds > 0)
-                    _whiteRow('+ Advance / Deposit Refunds', _currency.format(s.totalDirectAdvanceRefunds)),
-                  _whiteRow('- Combined Material Cost (Site + Outward)', _currency.format(s.combinedMaterialCost), isRed: true),
-                  _whiteRow('- SIYA Vendor Charges (kW Basis)', _currency.format(s.totalVendorCharges), isRed: true),
-                  if (s.totalOtherExpenses > 0)
-                    _whiteRow('- Approved Other Expenses', _currency.format(s.totalOtherExpenses), isRed: true),
-                  if (s.totalNetGstLiability > 0)
-                    _whiteRow('- Net Statutory GST Liability', _currency.format(s.totalNetGstLiability), isRed: true),
-                  if (s.totalApprovedGstRecovery > 0)
-                    _whiteRow('- Approved GST Recovery', _currency.format(s.totalApprovedGstRecovery), isRed: true),
-                  const Divider(color: Colors.white24, height: 16),
-                  _whiteRow('= Net Vendor Entitlement', _currency.format(s.netVendorEntitlement), isBold: true),
-                  _whiteRow('- Disbursed Payouts & Advances Given', _currency.format(s.combinedPaidAndAdvances), isBold: true, isGreen: true),
-                  const Divider(color: Colors.white24, height: 16),
-                  _whiteRow(
-                    s.netSettlementPayable >= 0
-                        ? 'NET SETTLEMENT PAYABLE'
-                        : 'RECOVERABLE FROM VENDOR',
-                    _currency.format(s.netSettlementPayable.abs()),
-                    isBold: true,
-                    fontSize: 14,
-                  ),
-                ],
-              ),
-            ),
-          const SizedBox(height: 14),
-
-          const Text('Payout Disbursements & Advances History', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-          const SizedBox(height: 8),
-
-          ..._buildPayoutAndAdvanceHistoryWidgets(),
-        ],
-      ),
     );
   }
 
-  List<Widget> _buildPayoutAndAdvanceHistoryWidgets() {
-    final directEntries = SubVendorFinancialEngine.filterDirectLedgerEntries(
-      vendorIdFilter: _vendor?.id,
-      accountLedgerEntries: _ledgerEntries,
-      knownRawIds: {
-        ..._payouts.map((p) => p.id),
-        ..._materials.map((m) => m.id),
-        ..._outwards.map((o) => o.id),
-      },
-      outwardVendorKeys: _outwards
-          .where((o) => o.isActive && o.outwardNumber.trim().isNotEmpty)
-          .map((o) => '${o.vendorId}::${o.outwardNumber.trim().toUpperCase()}')
-          .toSet(),
-    );
-
-    final advanceEntries = directEntries
-        .where((e) => e.transactionType.toUpperCase() == 'ADVANCE_GIVEN')
-        .toList();
-    final directMaterialPaymentsAndRefunds = directEntries
-        .where((e) {
-          final t = e.transactionType.toUpperCase();
-          return t == 'MATERIAL_PAYMENT' || t == 'ADVANCE_REFUND';
-        })
-        .toList()
-      ..sort((a, b) => b.transactionDate.compareTo(a.transactionDate));
-
-    final List<({DateTime date, Widget card})> payoutAndAdvanceItems = [
-      ..._payouts.map((p) => (
-            date: p.payoutDate,
-            card: _buildLedgerOrPayoutCard(
-              title: p.paymentMode,
-              date: p.payoutDate,
-              subtitle: null,
-              reference: p.referenceNumber,
-              amount: p.amount,
-              badge: p.status,
-              icon: Icons.check_circle,
-              accentColor: const Color(0xFF047857),
-              badgeBg: const Color(0xFFECFDF5),
-            ),
-          )),
-      ...advanceEntries.map((le) => (
-            date: le.transactionDate,
-            card: _buildLedgerOrPayoutCard(
-              title: 'Advance Given • ${le.paymentMode}',
-              date: le.transactionDate,
-              subtitle: le.particulars,
-              reference: le.referenceNumber,
-              amount: le.debitAmount,
-              badge: 'ADVANCE',
-              icon: Icons.payments_outlined,
-              accentColor: const Color(0xFF0D2B6F),
-              badgeBg: const Color(0xFFEFF6FF),
-            ),
-          )),
-    ]..sort((a, b) => b.date.compareTo(a.date));
-
-    final widgets = <Widget>[];
-    if (payoutAndAdvanceItems.isEmpty) {
-      widgets.add(
-        Container(
-          padding: const EdgeInsets.all(24),
-          alignment: Alignment.center,
-          child: const Text('No payout or advance transactions recorded yet.', style: TextStyle(color: Colors.grey)),
-        ),
-      );
-    } else {
-      widgets.addAll(payoutAndAdvanceItems.map((item) => item.card));
-    }
-
-    if (directMaterialPaymentsAndRefunds.isNotEmpty) {
-      widgets.add(const SizedBox(height: 14));
-      widgets.add(
-        const Text(
-          'Direct Material Payments & Refunds',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-        ),
-      );
-      widgets.add(const SizedBox(height: 8));
-      widgets.addAll(
-        directMaterialPaymentsAndRefunds.map((le) {
-          final isRefund = le.transactionType.toUpperCase() == 'ADVANCE_REFUND';
-          return _buildLedgerOrPayoutCard(
-            title: '${isRefund ? 'Advance Refund' : 'Direct Material Payment'} • ${le.paymentMode}',
-            date: le.transactionDate,
-            subtitle: le.particulars,
-            reference: le.referenceNumber,
-            amount: le.creditAmount,
-            badge: isRefund ? 'REFUND' : 'PAID',
-            icon: Icons.receipt_long_outlined,
-            accentColor: const Color(0xFF047857),
-            badgeBg: const Color(0xFFECFDF5),
-          );
-        }),
-      );
-    }
-
-    return widgets;
-  }
-
-  Widget _buildLedgerOrPayoutCard({
-    required String title,
-    required DateTime date,
-    required String? subtitle,
-    required String? reference,
-    required double amount,
-    required String badge,
-    required IconData icon,
-    required Color accentColor,
-    required Color badgeBg,
-  }) {
-    final cleanRef = reference?.trim() ?? '';
-    final cleanSub = subtitle?.trim() ?? '';
-    return Card(
-      elevation: 1,
-      margin: const EdgeInsets.only(bottom: 8),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(icon, size: 16, color: accentColor),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 3),
-                  Text('Date: ${_dateFormat.format(date)}', style: const TextStyle(fontSize: 11, color: Color(0xFF64748B))),
-                  if (cleanSub.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Text(cleanSub, style: const TextStyle(fontSize: 11, color: Color(0xFF334155))),
-                    ),
-                  if (cleanRef.isNotEmpty)
-                    Text('UTR / Ref: $cleanRef', style: const TextStyle(fontSize: 10, color: Color(0xFF94A3B8))),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(_currency.format(amount), style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: accentColor)),
-                const SizedBox(height: 2),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: badgeBg,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(badge, style: TextStyle(color: accentColor, fontSize: 9, fontWeight: FontWeight.bold)),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _whiteRow(String label, String value, {bool isBold = false, bool isRed = false, bool isGreen = false, double fontSize = 11}) {
-    Color valColor = Colors.white;
-    if (isRed) valColor = const Color(0xFFFCA5A5);
-    if (isGreen) valColor = const Color(0xFF6EE7B7);
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              style: TextStyle(color: Colors.white70, fontSize: fontSize, fontWeight: isBold ? FontWeight.bold : FontWeight.normal),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(value, style: TextStyle(color: valColor, fontSize: fontSize, fontWeight: isBold ? FontWeight.bold : FontWeight.w600)),
-        ],
-      ),
-    );
-  }
-
-  // ============================================================================
-  // TAB 4: VENDOR PROFILE & BANK ACCOUNT
-  // ============================================================================
-
-  Widget _buildProfileTab(ColorScheme cs) {
-    final v = _vendor;
-    if (v == null) return const SizedBox.shrink();
-
-    return RefreshIndicator(
-      onRefresh: _loadDashboardData,
-      child: ListView(
-        padding: const EdgeInsets.all(14),
-        children: [
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(v.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: v.isActive ? const Color(0xFFECFDF5) : Colors.red.shade50,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        v.status,
-                        style: TextStyle(color: v.isActive ? const Color(0xFF047857) : Colors.red, fontWeight: FontWeight.bold, fontSize: 11),
-                      ),
-                    ),
-                  ],
-                ),
-                Text('Vendor ID: ${v.vendorCode}', style: const TextStyle(color: Color(0xFF64748B), fontSize: 12)),
-                const Divider(height: 20),
-                _profileDetail('Contact Person', v.contactPerson ?? '—'),
-                _profileDetail('Mobile / Login', v.mobile),
-                _profileDetail('Email', v.email),
-                _profileDetail('Address', v.address ?? 'Betawad / Shindkheda / Dhule'),
-                _profileDetail('Default Rate per kW', '₹${v.defaultRatePerKw.toStringAsFixed(0)} / kW'),
-                if (v.panNumber != null && v.panNumber!.isNotEmpty) _profileDetail('PAN Number', v.panNumber!),
-                if (v.gstNumber != null && v.gstNumber!.isNotEmpty) _profileDetail('GST Number', v.gstNumber!),
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
-
-          // Bank Details
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Row(
-                  children: [
-                    Icon(Icons.account_balance, color: Color(0xFF0D2B6F), size: 18),
-                    SizedBox(width: 8),
-                    Text('Bank Account for Direct Payouts', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                  ],
-                ),
-                const Divider(height: 16),
-                _profileDetail('Bank Name', v.bankName ?? 'Not Configured'),
-                _profileDetail('Account Number', v.accountNumber ?? 'Not Configured'),
-                _profileDetail('IFSC Code', v.ifscCode ?? 'Not Configured'),
-                if (v.upiId != null && v.upiId!.isNotEmpty) _profileDetail('UPI ID', v.upiId!),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _profileDetail(String label, String value) {
+  Widget _kv(String k, String v) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
-          Text(value, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
+          SizedBox(width: 120, child: Text(k, style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)))),
+          Expanded(child: Text(v, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold))),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showRaiseQueryDialog() async {
+    String cat = 'MATERIAL';
+    final refCtrl = TextEditingController();
+    final subjCtrl = TextEditingController();
+    final descCtrl = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: Text(_s.raiseQuery),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  value: cat,
+                  decoration: const InputDecoration(labelText: 'Category', border: OutlineInputBorder()),
+                  items: const [
+                    DropdownMenuItem(value: 'SITE', child: Text('Site Assignment')),
+                    DropdownMenuItem(value: 'MATERIAL', child: Text('Material Outward')),
+                    DropdownMenuItem(value: 'GST', child: Text('GST Calculation')),
+                    DropdownMenuItem(value: 'PAYMENT', child: Text('Payment Entry')),
+                    DropdownMenuItem(value: 'LEDGER', child: Text('Ledger Balance')),
+                    DropdownMenuItem(value: 'OTHER', child: Text('Other / Contact Admin')),
+                  ],
+                  onChanged: (v) => setDlgState(() => cat = v ?? 'MATERIAL'),
+                ),
+                const SizedBox(height: 8),
+                TextField(controller: refCtrl, decoration: const InputDecoration(labelText: 'Reference No (Optional)', border: OutlineInputBorder())),
+                const SizedBox(height: 8),
+                TextField(controller: subjCtrl, decoration: const InputDecoration(labelText: 'Subject *', border: OutlineInputBorder())),
+                const SizedBox(height: 8),
+                TextField(controller: descCtrl, maxLines: 3, decoration: const InputDecoration(labelText: 'Description *', border: OutlineInputBorder())),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: () async {
+                if (subjCtrl.text.trim().isEmpty || descCtrl.text.trim().isEmpty) return;
+                Navigator.pop(ctx);
+                try {
+                  await SubVendorService.submitQuery(
+                    category: cat,
+                    subject: subjCtrl.text.trim(),
+                    description: descCtrl.text.trim(),
+                    referenceNumber: refCtrl.text.trim().isNotEmpty ? refCtrl.text.trim() : null,
+                  );
+                  await _loadDashboardData(silent: true);
+                } catch (e) {
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed: $e'), backgroundColor: _red));
+                  }
+                }
+              },
+              child: const Text('Submit'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showChangePasswordDialog() async {
+    final p1 = TextEditingController();
+    final p2 = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(_s.changePassword),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: p1, obscureText: true, decoration: const InputDecoration(labelText: 'New Password (min 6 chars)', border: OutlineInputBorder())),
+            const SizedBox(height: 8),
+            TextField(controller: p2, obscureText: true, decoration: const InputDecoration(labelText: 'Confirm Password', border: OutlineInputBorder())),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          ElevatedButton(
+            onPressed: () async {
+              if (p1.text.length < 6 || p1.text != p2.text) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Passwords must match and be at least 6 characters.'), backgroundColor: _red),
+                );
+                return;
+              }
+              Navigator.pop(ctx);
+              try {
+                await SupabaseService.client.auth.updateUser(UserAttributes(password: p1.text));
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Password changed successfully!'), backgroundColor: _green),
+                  );
+                }
+              } catch (e) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Error: $e'), backgroundColor: _red),
+                  );
+                }
+              }
+            },
+            child: const Text('Update Password'),
+          ),
         ],
       ),
     );

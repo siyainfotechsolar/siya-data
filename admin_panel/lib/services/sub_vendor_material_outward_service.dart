@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:siya_shared/siya_shared.dart';
 import 'sub_vendor_service.dart';
 import 'sub_vendor_account_ledger_service.dart';
+import 'sub_vendor_portal_service.dart';
 import 'supabase_service.dart';
 
 /// Database & State Service for Sub-Vendor Material Outward Tracking & Inventory Stock Management.
@@ -285,6 +286,9 @@ class SubVendorMaterialOutwardService {
     String? customerId,
     String? customerName,
     String? consumerNo,
+    String taxSupplyType = 'INTRA_STATE',
+    String gstMode = 'EXCLUSIVE',
+    bool gstInvoiceIssued = false,
   }) async {
     await _ensureLocalInitialized();
 
@@ -302,13 +306,23 @@ class SubVendorMaterialOutwardService {
       }
     }
 
+    final normSupply = taxSupplyType.trim().toUpperCase() == 'INTER_STATE' ? 'INTER_STATE' : 'INTRA_STATE';
+    final normMode = gstMode.trim().toUpperCase() == 'INCLUSIVE' ? 'INCLUSIVE' : 'EXCLUSIVE';
+    final preparedWithGstMeta = items.map((i) => i.copyWith(
+      gstMode: i.gstMode != 'EXCLUSIVE' ? i.gstMode : normMode,
+      taxSupplyType: normSupply,
+    )).toList();
+
     final masterList = await fetchMaterialMaster();
     final masterMap = {for (var m in masterList) m.id: m};
-    final normalizedItems = _normalizeItemsPricing(items, '', masterMap);
+    final normalizedItems = _normalizeItemsPricing(preparedWithGstMeta, '', masterMap);
 
     final totals = SubVendorFinancialEngine.calculateOutwardTotals(normalizedItems);
     final double totalQty = totals.totalQuantity;
     final double subtotal = totals.subtotal;
+    final double totalCgst = totals.totalCgst;
+    final double totalSgst = totals.totalSgst;
+    final double totalIgst = totals.totalIgst;
     final double totalGst = totals.totalGst;
     final double grandTotal = totals.grandTotal;
 
@@ -323,19 +337,30 @@ class SubVendorMaterialOutwardService {
         'unit': i.unit,
         'quantity': i.quantity,
         'unit_rate': i.unitRate,
+        'gst_mode': i.gstMode,
+        'tax_supply_type': i.taxSupplyType,
+        'tax_category': i.taxCategory,
         'base_amount': i.baseAmount,
         'gst_percentage': i.gstPercentage,
         'gst_amount': i.gstAmount,
+        'cgst_percentage': i.cgstPercentage,
+        'cgst_amount': i.cgstAmount,
+        'sgst_percentage': i.sgstPercentage,
+        'sgst_amount': i.sgstAmount,
+        'igst_percentage': i.igstPercentage,
+        'igst_amount': i.igstAmount,
         'total_price': i.totalPrice,
       }).toList();
 
-      // Try with p_assignment_id (available after SQL migration 0054)
       Map<String, dynamic> rpcParams = {
         'p_vendor_id': vendorId,
         'p_outward_date': outwardDate.toIso8601String().split('T').first,
         'p_remarks': remarks,
         'p_items': itemsPayload,
         'p_created_by': currentUser?.id,
+        'p_tax_supply_type': normSupply,
+        'p_gst_mode': normMode,
+        'p_gst_invoice_issued': gstInvoiceIssued,
       };
       if (assignmentId != null && assignmentId.isNotEmpty) {
         rpcParams['p_assignment_id'] = assignmentId;
@@ -346,11 +371,16 @@ class SubVendorMaterialOutwardService {
         rpcRes = await client.rpc('record_sub_vendor_material_outward', params: rpcParams);
       } catch (rpcErr) {
         final msg = rpcErr.toString();
-        // Pre-migration fallback: retry without p_assignment_id
-        if ((msg.contains('PGRST202') || msg.contains('Could not find the function') || msg.contains('does not exist')) &&
-            rpcParams.containsKey('p_assignment_id')) {
-          rpcParams.remove('p_assignment_id');
-          rpcRes = await client.rpc('record_sub_vendor_material_outward', params: rpcParams);
+        if (msg.contains('PGRST202') || msg.contains('Could not find the function') || msg.contains('does not exist')) {
+          rpcParams.remove('p_tax_supply_type');
+          rpcParams.remove('p_gst_mode');
+          rpcParams.remove('p_gst_invoice_issued');
+          try {
+            rpcRes = await client.rpc('record_sub_vendor_material_outward', params: rpcParams);
+          } catch (_) {
+            rpcParams.remove('p_assignment_id');
+            rpcRes = await client.rpc('record_sub_vendor_material_outward', params: rpcParams);
+          }
         } else {
           rethrow;
         }
@@ -359,7 +389,6 @@ class SubVendorMaterialOutwardService {
       if (rpcRes != null && rpcRes['success'] == true) {
         final outwardId = rpcRes['id'].toString();
         final outwardNumber = rpcRes['outward_number'].toString();
-        // RPC may return resolved customer metadata when assignment_id was passed
         final resolvedCustName = rpcRes['customer_name'] as String? ?? customerName;
         final resolvedCustId = rpcRes['customer_id'] as String? ?? customerId;
         final resolvedConsNo = rpcRes['consumer_no'] as String? ?? consumerNo;
@@ -370,11 +399,17 @@ class SubVendorMaterialOutwardService {
           vendorId: vendorId,
           vendorName: vendorName,
           outwardDate: SubVendorFinancialEngine.normalizeDate(outwardDate),
+          taxSupplyType: normSupply,
+          gstMode: normMode,
           totalItems: normalizedItems.length,
           totalQuantity: totalQty,
           subtotal: subtotal,
+          totalCgst: totalCgst,
+          totalSgst: totalSgst,
+          totalIgst: totalIgst,
           totalGst: totalGst,
           totalValue: grandTotal,
+          gstInvoiceIssued: gstInvoiceIssued,
           remarks: remarks,
           status: 'Active',
           items: normalizedItems.map((i) => i.copyWith(outwardId: outwardId)).toList(),
@@ -387,8 +422,6 @@ class SubVendorMaterialOutwardService {
 
         _inMemoryOutwards.insert(0, createdOutward);
         await _saveOutwardsToCache(_inMemoryOutwards);
-        // NOTE: v_sub_vendor_unified_ledger reads Active rows directly from
-        // sub_vendor_material_outwards (mo_ branch) — do NOT insert a duplicate row into sub_vendor_account_ledger.
         return createdOutward;
       }
     } catch (e) {
@@ -409,11 +442,17 @@ class SubVendorMaterialOutwardService {
       vendorId: vendorId,
       vendorName: vendorName,
       outwardDate: SubVendorFinancialEngine.normalizeDate(outwardDate),
+      taxSupplyType: normSupply,
+      gstMode: normMode,
       totalItems: processedItems.length,
       totalQuantity: totalQty,
       subtotal: subtotal,
+      totalCgst: totalCgst,
+      totalSgst: totalSgst,
+      totalIgst: totalIgst,
       totalGst: totalGst,
       totalValue: grandTotal,
+      gstInvoiceIssued: gstInvoiceIssued,
       remarks: remarks,
       status: 'Active',
       items: processedItems,
@@ -433,6 +472,17 @@ class SubVendorMaterialOutwardService {
       description: 'Created outward entry with ${processedItems.length} materials, total qty: $totalQty, grand total: $grandTotal',
       details: createdOutward.toJson(),
     );
+    SubVendorPortalService.recordLocalAudit(SubVendorTransactionAudit(
+      id: 'audit-${DateTime.now().microsecondsSinceEpoch}',
+      vendorId: vendorId,
+      entityType: 'MATERIAL_OUTWARD',
+      entityId: outwardId,
+      referenceNumber: outwardNumber,
+      action: 'CREATE',
+      reason: 'Recorded Material Outward',
+      newValues: createdOutward.toJson(),
+      createdAt: DateTime.now(),
+    ));
 
     await _saveOutwardsToCache(_inMemoryOutwards);
 
@@ -456,7 +506,7 @@ class SubVendorMaterialOutwardService {
   }
 
   // ---------------------------------------------------------------------------
-  // 4. UPDATE OUTWARD ENTRY (WITH RATE & GST, ATOMIC LEDGER SYNC)
+  // 4. UPDATE OUTWARD ENTRY (WITH RATE & GST, MANDATORY REASON, AUDIT SNAPSHOT)
   // ---------------------------------------------------------------------------
   static Future<SubVendorMaterialOutward> updateOutward({
     required String outwardId,
@@ -465,15 +515,21 @@ class SubVendorMaterialOutwardService {
     required DateTime outwardDate,
     String? remarks,
     required List<SubVendorMaterialOutwardItem> items,
-    // Optional site link — pass null to keep existing link, clearSiteLink: true to unlink
     String? assignmentId,
     String? customerId,
     String? customerName,
     String? consumerNo,
     bool clearSiteLink = false,
+    String? taxSupplyType,
+    String? gstMode,
+    bool? gstInvoiceIssued,
+    String editReason = 'Updated by Admin',
   }) async {
     await _ensureLocalInitialized();
 
+    if (editReason.trim().isEmpty) {
+      throw ArgumentError('An edit reason is required when modifying a Material Outward.');
+    }
     if (items.isEmpty) {
       throw ArgumentError('Material Outward entry must contain at least one material row.');
     }
@@ -503,19 +559,29 @@ class SubVendorMaterialOutwardService {
       throw StateError('Cannot edit a Cancelled Material Outward record.');
     }
 
-    // Resolve final site fields (keep existing if not explicitly changing)
     final String? finalAssignmentId = clearSiteLink ? null : (assignmentId ?? existing.assignmentId);
     final String? finalCustomerId = clearSiteLink ? null : (customerId ?? existing.customerId);
     final String? finalCustomerName = clearSiteLink ? null : (customerName ?? existing.customerName);
     final String? finalConsumerNo = clearSiteLink ? null : (consumerNo ?? existing.consumerNo);
+    final normSupply = (taxSupplyType ?? existing.taxSupplyType).toUpperCase() == 'INTER_STATE' ? 'INTER_STATE' : 'INTRA_STATE';
+    final normMode = (gstMode ?? existing.gstMode).toUpperCase() == 'INCLUSIVE' ? 'INCLUSIVE' : 'EXCLUSIVE';
+    final invIssued = gstInvoiceIssued ?? existing.gstInvoiceIssued;
+
+    final preparedItems = items.map((i) => i.copyWith(
+      gstMode: i.gstMode != 'EXCLUSIVE' ? i.gstMode : normMode,
+      taxSupplyType: normSupply,
+    )).toList();
 
     final masterList = await fetchMaterialMaster();
     final masterMap = {for (var m in masterList) m.id: m};
-    final processedItems = _normalizeItemsPricing(items, outwardId, masterMap);
+    final processedItems = _normalizeItemsPricing(preparedItems, outwardId, masterMap);
 
     final totals = SubVendorFinancialEngine.calculateOutwardTotals(processedItems);
     final double totalQty = totals.totalQuantity;
     final double subtotal = totals.subtotal;
+    final double totalCgst = totals.totalCgst;
+    final double totalSgst = totals.totalSgst;
+    final double totalIgst = totals.totalIgst;
     final double totalGst = totals.totalGst;
     final double grandTotal = totals.grandTotal;
 
@@ -530,9 +596,18 @@ class SubVendorMaterialOutwardService {
         'unit': i.unit,
         'quantity': i.quantity,
         'unit_rate': i.unitRate,
+        'gst_mode': i.gstMode,
+        'tax_supply_type': i.taxSupplyType,
+        'tax_category': i.taxCategory,
         'base_amount': i.baseAmount,
         'gst_percentage': i.gstPercentage,
         'gst_amount': i.gstAmount,
+        'cgst_percentage': i.cgstPercentage,
+        'cgst_amount': i.cgstAmount,
+        'sgst_percentage': i.sgstPercentage,
+        'sgst_amount': i.sgstAmount,
+        'igst_percentage': i.igstPercentage,
+        'igst_amount': i.igstAmount,
         'total_price': i.totalPrice,
       }).toList();
 
@@ -543,8 +618,11 @@ class SubVendorMaterialOutwardService {
         'p_remarks': remarks,
         'p_items': itemsPayload,
         'p_updated_by': currentUser?.id,
+        'p_tax_supply_type': normSupply,
+        'p_gst_mode': normMode,
+        'p_gst_invoice_issued': invIssued,
+        'p_edit_reason': editReason.trim(),
       };
-      // Include assignment_id only after migration 0054; fall back without it on PGRST202
       if (finalAssignmentId != null || clearSiteLink) {
         rpcParams['p_assignment_id'] = finalAssignmentId;
       }
@@ -554,10 +632,17 @@ class SubVendorMaterialOutwardService {
         rpcRes = await client.rpc('update_sub_vendor_material_outward', params: rpcParams);
       } catch (rpcErr) {
         final msg = rpcErr.toString();
-        if ((msg.contains('PGRST202') || msg.contains('Could not find the function') || msg.contains('does not exist')) &&
-            rpcParams.containsKey('p_assignment_id')) {
-          rpcParams.remove('p_assignment_id');
-          rpcRes = await client.rpc('update_sub_vendor_material_outward', params: rpcParams);
+        if (msg.contains('PGRST202') || msg.contains('Could not find the function') || msg.contains('does not exist')) {
+          rpcParams.remove('p_tax_supply_type');
+          rpcParams.remove('p_gst_mode');
+          rpcParams.remove('p_gst_invoice_issued');
+          rpcParams.remove('p_edit_reason');
+          try {
+            rpcRes = await client.rpc('update_sub_vendor_material_outward', params: rpcParams);
+          } catch (_) {
+            rpcParams.remove('p_assignment_id');
+            rpcRes = await client.rpc('update_sub_vendor_material_outward', params: rpcParams);
+          }
         } else {
           rethrow;
         }
@@ -568,11 +653,19 @@ class SubVendorMaterialOutwardService {
           vendorId: vendorId,
           vendorName: vendorName,
           outwardDate: SubVendorFinancialEngine.normalizeDate(outwardDate),
+          taxSupplyType: normSupply,
+          gstMode: normMode,
+          gstInvoiceIssued: invIssued,
+          editReason: editReason.trim(),
+          editedAt: DateTime.now(),
           remarks: remarks,
           items: processedItems,
           totalItems: processedItems.length,
           totalQuantity: totalQty,
           subtotal: subtotal,
+          totalCgst: totalCgst,
+          totalSgst: totalSgst,
+          totalIgst: totalIgst,
           totalGst: totalGst,
           totalValue: grandTotal,
           updatedAt: DateTime.now(),
@@ -608,11 +701,19 @@ class SubVendorMaterialOutwardService {
       vendorId: vendorId,
       vendorName: vendorName,
       outwardDate: SubVendorFinancialEngine.normalizeDate(outwardDate),
+      taxSupplyType: normSupply,
+      gstMode: normMode,
+      gstInvoiceIssued: invIssued,
+      editReason: editReason.trim(),
+      editedAt: DateTime.now(),
       remarks: remarks,
       items: processedItems,
       totalItems: processedItems.length,
       totalQuantity: totalQty,
       subtotal: subtotal,
+      totalCgst: totalCgst,
+      totalSgst: totalSgst,
+      totalIgst: totalIgst,
       totalGst: totalGst,
       totalValue: grandTotal,
       updatedAt: DateTime.now(),
@@ -628,9 +729,25 @@ class SubVendorMaterialOutwardService {
       outwardId: outwardId,
       outwardNumber: existing.outwardNumber,
       action: 'UPDATE',
-      description: 'Updated outward entry. New Total Qty: $totalQty, Grand Total: $grandTotal',
-      details: updated.toJson(),
+      description: 'Updated outward entry (${editReason.trim()}). New Total Qty: $totalQty, Grand Total: $grandTotal',
+      details: {
+        'reason': editReason.trim(),
+        'previous_values': existing.toJson(),
+        'new_values': updated.toJson(),
+      },
     );
+    SubVendorPortalService.recordLocalAudit(SubVendorTransactionAudit(
+      id: 'audit-${DateTime.now().microsecondsSinceEpoch}',
+      vendorId: vendorId,
+      entityType: 'MATERIAL_OUTWARD',
+      entityId: outwardId,
+      referenceNumber: existing.outwardNumber,
+      action: 'UPDATE',
+      reason: editReason.trim(),
+      previousValues: existing.toJson(),
+      newValues: updated.toJson(),
+      createdAt: DateTime.now(),
+    ));
 
     await _saveOutwardsToCache(_inMemoryOutwards);
 
@@ -842,7 +959,23 @@ class SubVendorMaterialOutwardService {
   // ---------------------------------------------------------------------------
   static Future<List<SubVendorMaterialOutwardAudit>> fetchAudits(String outwardId) async {
     await _ensureLocalInitialized();
-    return _inMemoryAudits.where((a) => a.outwardId == outwardId).toList();
+    final local = _inMemoryAudits.where((a) => a.outwardId == outwardId).toList();
+    if (_uuidPattern.hasMatch(outwardId)) {
+      try {
+        final rows = await SupabaseService.client
+            .from(_auditTable)
+            .select()
+            .eq('outward_id', outwardId)
+            .order('created_at', ascending: false);
+        final remote = (rows as List<dynamic>)
+            .map((e) => SubVendorMaterialOutwardAudit.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList();
+        if (remote.isNotEmpty) return remote;
+      } catch (e) {
+        debugPrint('Notice: fetchAudits remote fallback ($e)');
+      }
+    }
+    return local;
   }
 
   static void _logAudit({

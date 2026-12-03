@@ -33,15 +33,18 @@ export 'models/sub_vendor_ledger_entry.dart';
 export 'models/solar_site_cost_models.dart';
 export 'models/sub_vendor_account_ledger.dart';
 export 'models/sub_vendor_material_outward.dart';
+export 'models/sub_vendor_portal_models.dart';
 export 'models/unified_sub_vendor_material.dart';
 export 'models/work_completion_report_data.dart';
 
 // Services
 export 'services/master_data_hub.dart';
 export 'services/sub_vendor_financial_engine.dart';
+export 'services/sub_vendor_statement_builder.dart';
 export 'services/workflow_engine.dart';
 
 // Utils
+export 'i18n/sub_vendor_strings.dart';
 export 'utils/consumer_no_utils.dart';
 export 'utils/number_to_words_utils.dart';
 export 'utils/solar_quotation_calculations.dart';

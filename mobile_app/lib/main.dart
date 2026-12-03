@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'screens/login_screen.dart';
 import 'screens/home_screen.dart';
+import 'screens/sub_vendor_dashboard_screen.dart';
 import 'screens/create_task_screen.dart';
+import 'services/record_service.dart';
 import 'services/supabase_service.dart';
 import 'services/share_intent_service.dart';
 import 'services/offline_task_sync_service.dart';
@@ -237,8 +239,54 @@ class _SiyaMobileAppState extends State<SiyaMobileApp> {
       ),
       themeMode: ThemeMode.system,
       home: SupabaseService.isAuthenticated
-          ? const MobileHomeScreen()
+          ? const _AuthenticatedRoleRouter()
           : const MobileLoginScreen(),
     );
+  }
+}
+
+class _AuthenticatedRoleRouter extends StatefulWidget {
+  const _AuthenticatedRoleRouter();
+
+  @override
+  State<_AuthenticatedRoleRouter> createState() => _AuthenticatedRoleRouterState();
+}
+
+class _AuthenticatedRoleRouterState extends State<_AuthenticatedRoleRouter> {
+  String? _resolvedRole;
+
+  @override
+  void initState() {
+    super.initState();
+    _resolve();
+  }
+
+  Future<void> _resolve() async {
+    try {
+      final profile = await MobileRecordService.getCurrentStaffProfile();
+      final role = (profile?['role'] ?? SupabaseService.currentUser?.userMetadata?['role'])
+          ?.toString()
+          .toLowerCase();
+      if (mounted) {
+        setState(() => _resolvedRole = role ?? 'staff');
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _resolvedRole = 'staff');
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_resolvedRole == null) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (_resolvedRole == 'sub_vendor' || _resolvedRole == 'vendor') {
+      return const SubVendorMobileDashboardScreen();
+    }
+    return const MobileHomeScreen();
   }
 }

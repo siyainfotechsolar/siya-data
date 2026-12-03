@@ -85,9 +85,18 @@ class SubVendorMaterialOutwardItem {
   final String unit;
   final double quantity;
   final double unitRate;
+  final String gstMode; // 'EXCLUSIVE' | 'INCLUSIVE'
+  final String taxSupplyType; // 'INTRA_STATE' | 'INTER_STATE'
+  final String taxCategory; // 'TAXABLE' | 'EXEMPT' | 'NIL_RATED'
   final double baseAmount;
   final double gstPercentage;
   final double gstAmount;
+  final double cgstPercentage;
+  final double cgstAmount;
+  final double sgstPercentage;
+  final double sgstAmount;
+  final double igstPercentage;
+  final double igstAmount;
   final double totalPrice;
   final DateTime? createdAt;
 
@@ -99,9 +108,18 @@ class SubVendorMaterialOutwardItem {
     this.unit = 'NOS',
     required this.quantity,
     this.unitRate = 0.0,
+    this.gstMode = 'EXCLUSIVE',
+    this.taxSupplyType = 'INTRA_STATE',
+    this.taxCategory = 'TAXABLE',
     this.baseAmount = 0.0,
     this.gstPercentage = 0.0,
     this.gstAmount = 0.0,
+    this.cgstPercentage = 0.0,
+    this.cgstAmount = 0.0,
+    this.sgstPercentage = 0.0,
+    this.sgstAmount = 0.0,
+    this.igstPercentage = 0.0,
+    this.igstAmount = 0.0,
     this.totalPrice = 0.0,
     this.createdAt,
   });
@@ -110,10 +128,16 @@ class SubVendorMaterialOutwardItem {
     final qty = (json['quantity'] as num?)?.toDouble() ?? 0.0;
     final rate = (json['unit_rate'] as num?)?.toDouble() ?? 0.0;
     final gstPct = (json['gst_percentage'] as num?)?.toDouble() ?? 0.0;
+    final mode = (json['gst_mode']?.toString() ?? 'EXCLUSIVE').toUpperCase();
+    final supply = (json['tax_supply_type']?.toString() ?? 'INTRA_STATE').toUpperCase();
+    final taxCat = (json['tax_category']?.toString() ?? 'TAXABLE').toUpperCase();
     final rowCalc = SubVendorFinancialEngine.calculateOutwardRow(
       quantity: qty,
       ratePerUnit: rate,
       gstPercentage: gstPct,
+      gstMode: mode,
+      taxSupplyType: supply,
+      taxCategory: taxCat,
     );
     final base = json['base_amount'] != null
         ? SubVendorFinancialEngine.round2((json['base_amount'] as num).toDouble())
@@ -125,6 +149,19 @@ class SubVendorMaterialOutwardItem {
         ? SubVendorFinancialEngine.round2((json['total_price'] as num).toDouble())
         : rowCalc.finalAmount;
 
+    final hasExplicitSplit = (json['cgst_amount'] as num?)?.toDouble() != null ||
+        (json['sgst_amount'] as num?)?.toDouble() != null ||
+        (json['igst_amount'] as num?)?.toDouble() != null;
+    final cgstAmt = hasExplicitSplit
+        ? SubVendorFinancialEngine.round2((json['cgst_amount'] as num?)?.toDouble() ?? 0.0)
+        : rowCalc.cgstAmount;
+    final sgstAmt = hasExplicitSplit
+        ? SubVendorFinancialEngine.round2((json['sgst_amount'] as num?)?.toDouble() ?? 0.0)
+        : rowCalc.sgstAmount;
+    final igstAmt = hasExplicitSplit
+        ? SubVendorFinancialEngine.round2((json['igst_amount'] as num?)?.toDouble() ?? 0.0)
+        : rowCalc.igstAmount;
+
     return SubVendorMaterialOutwardItem(
       id: json['id']?.toString() ?? '',
       outwardId: json['outward_id']?.toString() ?? '',
@@ -133,9 +170,18 @@ class SubVendorMaterialOutwardItem {
       unit: (json['unit']?.toString() ?? 'NOS').toUpperCase(),
       quantity: qty,
       unitRate: rate,
+      gstMode: mode,
+      taxSupplyType: supply,
+      taxCategory: taxCat,
       baseAmount: base,
       gstPercentage: gstPct,
       gstAmount: gstAmt,
+      cgstPercentage: (json['cgst_percentage'] as num?)?.toDouble() ?? rowCalc.cgstPercentage,
+      cgstAmount: cgstAmt,
+      sgstPercentage: (json['sgst_percentage'] as num?)?.toDouble() ?? rowCalc.sgstPercentage,
+      sgstAmount: sgstAmt,
+      igstPercentage: (json['igst_percentage'] as num?)?.toDouble() ?? rowCalc.igstPercentage,
+      igstAmount: igstAmt,
       totalPrice: price,
       createdAt: json['created_at'] != null ? DateTime.tryParse(json['created_at'].toString()) : null,
     );
@@ -149,9 +195,18 @@ class SubVendorMaterialOutwardItem {
         'unit': unit,
         'quantity': quantity,
         'unit_rate': unitRate,
+        'gst_mode': gstMode,
+        'tax_supply_type': taxSupplyType,
+        'tax_category': taxCategory,
         'base_amount': baseAmount,
         'gst_percentage': gstPercentage,
         'gst_amount': gstAmount,
+        'cgst_percentage': cgstPercentage,
+        'cgst_amount': cgstAmount,
+        'sgst_percentage': sgstPercentage,
+        'sgst_amount': sgstAmount,
+        'igst_percentage': igstPercentage,
+        'igst_amount': igstAmount,
         'total_price': totalPrice,
         if (createdAt != null) 'created_at': createdAt!.toIso8601String(),
       };
@@ -164,9 +219,18 @@ class SubVendorMaterialOutwardItem {
     String? unit,
     double? quantity,
     double? unitRate,
+    String? gstMode,
+    String? taxSupplyType,
+    String? taxCategory,
     double? baseAmount,
     double? gstPercentage,
     double? gstAmount,
+    double? cgstPercentage,
+    double? cgstAmount,
+    double? sgstPercentage,
+    double? sgstAmount,
+    double? igstPercentage,
+    double? igstAmount,
     double? totalPrice,
     DateTime? createdAt,
   }) {
@@ -178,9 +242,18 @@ class SubVendorMaterialOutwardItem {
       unit: unit ?? this.unit,
       quantity: quantity ?? this.quantity,
       unitRate: unitRate ?? this.unitRate,
+      gstMode: gstMode ?? this.gstMode,
+      taxSupplyType: taxSupplyType ?? this.taxSupplyType,
+      taxCategory: taxCategory ?? this.taxCategory,
       baseAmount: baseAmount ?? this.baseAmount,
       gstPercentage: gstPercentage ?? this.gstPercentage,
       gstAmount: gstAmount ?? this.gstAmount,
+      cgstPercentage: cgstPercentage ?? this.cgstPercentage,
+      cgstAmount: cgstAmount ?? this.cgstAmount,
+      sgstPercentage: sgstPercentage ?? this.sgstPercentage,
+      sgstAmount: sgstAmount ?? this.sgstAmount,
+      igstPercentage: igstPercentage ?? this.igstPercentage,
+      igstAmount: igstAmount ?? this.igstAmount,
       totalPrice: totalPrice ?? this.totalPrice,
       createdAt: createdAt ?? this.createdAt,
     );
@@ -198,16 +271,25 @@ class SubVendorMaterialOutward {
   final String? customerName;
   final String? consumerNo;
   final DateTime outwardDate;
+  final String taxSupplyType; // 'INTRA_STATE' | 'INTER_STATE'
+  final String gstMode; // 'EXCLUSIVE' | 'INCLUSIVE'
   final int totalItems;
   final double totalQuantity;
   final double subtotal;
+  final double totalCgst;
+  final double totalSgst;
+  final double totalIgst;
   final double totalGst;
   final double totalValue;
+  final bool gstInvoiceIssued;
   final String? remarks;
   final String status; // 'Active', 'Cancelled'
   final DateTime? cancelledAt;
   final String? cancelledBy;
   final String? cancellationReason;
+  final String? editReason;
+  final String? editedBy;
+  final DateTime? editedAt;
   final List<SubVendorMaterialOutwardItem> items;
   final DateTime? createdAt;
   final DateTime? updatedAt;
@@ -223,16 +305,25 @@ class SubVendorMaterialOutward {
     this.customerName,
     this.consumerNo,
     required this.outwardDate,
+    this.taxSupplyType = 'INTRA_STATE',
+    this.gstMode = 'EXCLUSIVE',
     this.totalItems = 0,
     this.totalQuantity = 0.0,
     this.subtotal = 0.0,
+    this.totalCgst = 0.0,
+    this.totalSgst = 0.0,
+    this.totalIgst = 0.0,
     this.totalGst = 0.0,
     this.totalValue = 0.0,
+    this.gstInvoiceIssued = false,
     this.remarks,
     this.status = 'Active',
     this.cancelledAt,
     this.cancelledBy,
     this.cancellationReason,
+    this.editReason,
+    this.editedBy,
+    this.editedAt,
     this.items = const [],
     this.createdAt,
     this.updatedAt,
@@ -242,6 +333,8 @@ class SubVendorMaterialOutward {
   bool get isActive => status.toUpperCase() == 'ACTIVE';
   bool get isCancelled => status.toUpperCase() == 'CANCELLED';
   bool get isSiteAllocated => assignmentId != null && assignmentId!.isNotEmpty;
+  bool get isInterState => taxSupplyType.toUpperCase() == 'INTER_STATE';
+  bool get isInclusiveGst => gstMode.toUpperCase() == 'INCLUSIVE';
 
   factory SubVendorMaterialOutward.fromJson(Map<String, dynamic> json) {
     List<SubVendorMaterialOutwardItem> parsedItems = [];
@@ -269,6 +362,29 @@ class SubVendorMaterialOutward {
     final double totalValue = json['total_value'] != null
         ? SubVendorFinancialEngine.round2((json['total_value'] as num).toDouble())
         : totals.grandTotal;
+    final supply = (json['tax_supply_type']?.toString() ?? 'INTRA_STATE').toUpperCase();
+    final mode = (json['gst_mode']?.toString() ?? 'EXCLUSIVE').toUpperCase();
+
+    final hasExplicitHeaderGstSplit = json['total_cgst'] != null ||
+        json['total_sgst'] != null ||
+        json['total_igst'] != null;
+    final double totalCgst = hasExplicitHeaderGstSplit
+        ? SubVendorFinancialEngine.round2((json['total_cgst'] as num?)?.toDouble() ?? 0.0)
+        : (parsedItems.isNotEmpty
+            ? totals.totalCgst
+            : (supply == 'INTER_STATE' ? 0.0 : SubVendorFinancialEngine.round2(totalGst / 2.0)));
+    final double totalSgst = hasExplicitHeaderGstSplit
+        ? SubVendorFinancialEngine.round2((json['total_sgst'] as num?)?.toDouble() ?? 0.0)
+        : (parsedItems.isNotEmpty
+            ? totals.totalSgst
+            : (supply == 'INTER_STATE'
+                ? 0.0
+                : SubVendorFinancialEngine.round2(totalGst - totalCgst)));
+    final double totalIgst = hasExplicitHeaderGstSplit
+        ? SubVendorFinancialEngine.round2((json['total_igst'] as num?)?.toDouble() ?? 0.0)
+        : (parsedItems.isNotEmpty
+            ? totals.totalIgst
+            : (supply == 'INTER_STATE' ? totalGst : 0.0));
 
     final nestedAssign = json['vendor_site_assignments'] is Map
         ? Map<String, dynamic>.from(json['vendor_site_assignments'] as Map)
@@ -287,16 +403,25 @@ class SubVendorMaterialOutward {
       customerName: json['customer_name']?.toString() ?? nestedCust?['name']?.toString(),
       consumerNo: json['consumer_no']?.toString() ?? nestedCust?['consumer_no']?.toString(),
       outwardDate: SubVendorFinancialEngine.parseCalendarDate(json['outward_date']),
+      taxSupplyType: supply,
+      gstMode: mode,
       totalItems: totalItems,
       totalQuantity: totalQuantity,
       subtotal: subtotal,
+      totalCgst: totalCgst,
+      totalSgst: totalSgst,
+      totalIgst: totalIgst,
       totalGst: totalGst,
       totalValue: totalValue,
+      gstInvoiceIssued: json['gst_invoice_issued'] as bool? ?? false,
       remarks: json['remarks']?.toString(),
       status: json['status']?.toString() ?? 'Active',
       cancelledAt: json['cancelled_at'] != null ? DateTime.tryParse(json['cancelled_at'].toString()) : null,
       cancelledBy: json['cancelled_by']?.toString(),
       cancellationReason: json['cancellation_reason']?.toString(),
+      editReason: json['edit_reason']?.toString(),
+      editedBy: json['edited_by']?.toString(),
+      editedAt: json['edited_at'] != null ? DateTime.tryParse(json['edited_at'].toString()) : null,
       items: parsedItems,
       createdAt: json['created_at'] != null ? DateTime.tryParse(json['created_at'].toString()) : null,
       updatedAt: json['updated_at'] != null ? DateTime.tryParse(json['updated_at'].toString()) : null,
@@ -314,16 +439,25 @@ class SubVendorMaterialOutward {
         if (customerName != null) 'customer_name': customerName,
         if (consumerNo != null) 'consumer_no': consumerNo,
         'outward_date': outwardDate.toIso8601String().split('T').first,
+        'tax_supply_type': taxSupplyType,
+        'gst_mode': gstMode,
         'total_items': totalItems,
         'total_quantity': totalQuantity,
         'subtotal': subtotal,
+        'total_cgst': totalCgst,
+        'total_sgst': totalSgst,
+        'total_igst': totalIgst,
         'total_gst': totalGst,
         'total_value': totalValue,
+        'gst_invoice_issued': gstInvoiceIssued,
         if (remarks != null) 'remarks': remarks,
         'status': status,
         if (cancelledAt != null) 'cancelled_at': cancelledAt!.toIso8601String(),
         if (cancelledBy != null) 'cancelled_by': cancelledBy,
         if (cancellationReason != null) 'cancellation_reason': cancellationReason,
+        if (editReason != null) 'edit_reason': editReason,
+        if (editedBy != null) 'edited_by': editedBy,
+        if (editedAt != null) 'edited_at': editedAt!.toIso8601String(),
         'items': items.map((i) => i.toJson()).toList(),
         if (createdAt != null) 'created_at': createdAt!.toIso8601String(),
         if (updatedAt != null) 'updated_at': updatedAt!.toIso8601String(),
@@ -341,16 +475,25 @@ class SubVendorMaterialOutward {
     String? consumerNo,
     bool clearSiteLink = false,
     DateTime? outwardDate,
+    String? taxSupplyType,
+    String? gstMode,
     int? totalItems,
     double? totalQuantity,
     double? subtotal,
+    double? totalCgst,
+    double? totalSgst,
+    double? totalIgst,
     double? totalGst,
     double? totalValue,
+    bool? gstInvoiceIssued,
     String? remarks,
     String? status,
     DateTime? cancelledAt,
     String? cancelledBy,
     String? cancellationReason,
+    String? editReason,
+    String? editedBy,
+    DateTime? editedAt,
     List<SubVendorMaterialOutwardItem>? items,
     DateTime? createdAt,
     DateTime? updatedAt,
@@ -361,6 +504,9 @@ class SubVendorMaterialOutward {
     final effTotalItems = totalItems ?? effectiveItems.length;
     final double effTotalQty = totalQuantity ?? totals.totalQuantity;
     final double effSubtotal = subtotal ?? totals.subtotal;
+    final double effTotalCgst = totalCgst ?? totals.totalCgst;
+    final double effTotalSgst = totalSgst ?? totals.totalSgst;
+    final double effTotalIgst = totalIgst ?? totals.totalIgst;
     final double effTotalGst = totalGst ?? totals.totalGst;
     final double effTotalVal = totalValue ?? totals.grandTotal;
 
@@ -374,16 +520,25 @@ class SubVendorMaterialOutward {
       customerName: clearSiteLink ? null : (customerName ?? this.customerName),
       consumerNo: clearSiteLink ? null : (consumerNo ?? this.consumerNo),
       outwardDate: outwardDate ?? this.outwardDate,
+      taxSupplyType: taxSupplyType ?? this.taxSupplyType,
+      gstMode: gstMode ?? this.gstMode,
       totalItems: effTotalItems,
       totalQuantity: effTotalQty,
       subtotal: effSubtotal,
+      totalCgst: effTotalCgst,
+      totalSgst: effTotalSgst,
+      totalIgst: effTotalIgst,
       totalGst: effTotalGst,
       totalValue: effTotalVal,
+      gstInvoiceIssued: gstInvoiceIssued ?? this.gstInvoiceIssued,
       remarks: remarks ?? this.remarks,
       status: status ?? this.status,
       cancelledAt: cancelledAt ?? this.cancelledAt,
       cancelledBy: cancelledBy ?? this.cancelledBy,
       cancellationReason: cancellationReason ?? this.cancellationReason,
+      editReason: editReason ?? this.editReason,
+      editedBy: editedBy ?? this.editedBy,
+      editedAt: editedAt ?? this.editedAt,
       items: effectiveItems,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,

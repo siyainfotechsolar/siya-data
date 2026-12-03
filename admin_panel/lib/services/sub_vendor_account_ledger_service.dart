@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:siya_shared/siya_shared.dart';
 import 'sub_vendor_service.dart';
+import 'sub_vendor_portal_service.dart';
 import 'supabase_service.dart';
 
 /// Database & Real-time State Service for Sub-Vendor Account Dashboard & Credit / Debit Ledger.
@@ -27,6 +28,8 @@ class SubVendorAccountLedgerService {
     String paymentMode = 'Bank Transfer',
     required String particulars,
     String? remarks,
+    String? attachmentUrl,
+    String? attachmentName,
   }) async {
     await _ensureLocalInitialized();
 
@@ -79,7 +82,7 @@ class SubVendorAccountLedgerService {
       final client = SupabaseService.client;
       final currentUser = SupabaseService.currentUser;
 
-      final rpcRes = await client.rpc('record_sub_vendor_ledger_entry', params: {
+      final Map<String, dynamic> rpcParams = {
         'p_vendor_id': vendorId,
         'p_transaction_date': normDate.toIso8601String().split('T').first,
         'p_transaction_type': type,
@@ -90,7 +93,23 @@ class SubVendorAccountLedgerService {
         'p_remarks': remarks,
         'p_reference_id': referenceId,
         'p_created_by': currentUser?.id,
-      });
+        if (attachmentUrl != null) 'p_attachment_url': attachmentUrl,
+        if (attachmentName != null) 'p_attachment_name': attachmentName,
+      };
+
+      dynamic rpcRes;
+      try {
+        rpcRes = await client.rpc('record_sub_vendor_ledger_entry', params: rpcParams);
+      } catch (rpcErr) {
+        final msg = rpcErr.toString();
+        if (msg.contains('PGRST202') || msg.contains('Could not find the function')) {
+          rpcParams.remove('p_attachment_url');
+          rpcParams.remove('p_attachment_name');
+          rpcRes = await client.rpc('record_sub_vendor_ledger_entry', params: rpcParams);
+        } else {
+          rethrow;
+        }
+      }
 
       if (rpcRes != null && rpcRes['success'] == true) {
         final entryId = rpcRes['id'].toString();
@@ -109,6 +128,8 @@ class SubVendorAccountLedgerService {
           paymentMode: paymentMode,
           particulars: particulars,
           remarks: remarks,
+          attachmentUrl: attachmentUrl,
+          attachmentName: attachmentName,
           status: 'Active',
           createdAt: DateTime.now(),
         );
@@ -139,6 +160,8 @@ class SubVendorAccountLedgerService {
       paymentMode: paymentMode,
       particulars: particulars,
       remarks: remarks,
+      attachmentUrl: attachmentUrl,
+      attachmentName: attachmentName,
       status: 'Active',
       createdAt: DateTime.now(),
       updatedAt: DateTime.now(),
@@ -146,8 +169,117 @@ class SubVendorAccountLedgerService {
 
     _inMemoryLedger.add(entry);
     _recalculateLocalRunningBalances(vendorId);
+    SubVendorPortalService.recordLocalAudit(SubVendorTransactionAudit(
+      id: 'audit-${DateTime.now().microsecondsSinceEpoch}',
+      vendorId: vendorId,
+      entityType: 'LEDGER_ENTRY',
+      entityId: entryId,
+      referenceNumber: cleanRef,
+      action: 'CREATE',
+      reason: 'Recorded ledger entry',
+      newValues: entry.toJson(),
+      createdAt: DateTime.now(),
+    ));
     await _saveLedgerToCache(_inMemoryLedger);
     return entry;
+  }
+
+  /// Edits a manual ledger entry while preserving previous snapshot & mandatory edit reason.
+  static Future<SubVendorAccountLedgerEntry> updateTransaction({
+    required String entryId,
+    required DateTime transactionDate,
+    required String transactionType,
+    required double amount,
+    required String referenceNumber,
+    required String paymentMode,
+    required String particulars,
+    String? remarks,
+    String? attachmentUrl,
+    String? attachmentName,
+    required String editReason,
+  }) async {
+    await _ensureLocalInitialized();
+
+    final trimmedReason = editReason.trim();
+    if (trimmedReason.isEmpty) {
+      throw ArgumentError('An edit reason is required when modifying a transaction.');
+    }
+    final normalizedAmt = SubVendorFinancialEngine.round2(amount);
+    if (normalizedAmt <= 0) {
+      throw ArgumentError('Transaction amount must be greater than zero.');
+    }
+
+    final idx = _inMemoryLedger.indexWhere((e) => e.id == entryId);
+    if (idx < 0) {
+      throw StateError('Ledger entry "$entryId" not found.');
+    }
+    final existing = _inMemoryLedger[idx];
+    if (existing.isCancelled) {
+      throw StateError('Cannot edit a Cancelled transaction.');
+    }
+    if (entryId.startsWith('mo_') || entryId.startsWith('cp_') || entryId.startsWith('cpt_') || entryId.startsWith('a_coll_') || entryId.startsWith('vp_')) {
+      throw Exception('Please edit synced entries from their source module.');
+    }
+
+    final String type = transactionType.toUpperCase();
+    final String category = (type == 'MATERIAL_OUTWARD' || type == 'MATERIAL_PAYMENT') ? 'MATERIAL' : 'ADVANCE';
+    final double credit = (type == 'MATERIAL_PAYMENT' || type == 'ADVANCE_REFUND') ? normalizedAmt : 0.0;
+    final double debit = (type == 'MATERIAL_OUTWARD' || type == 'ADVANCE_GIVEN') ? normalizedAmt : 0.0;
+    final String cleanRef = referenceNumber.trim().isEmpty ? existing.referenceNumber : referenceNumber.trim();
+    final DateTime normDate = SubVendorFinancialEngine.normalizeDate(transactionDate);
+
+    try {
+      final client = SupabaseService.client;
+      await client.rpc('update_sub_vendor_ledger_entry', params: {
+        'p_entry_id': entryId,
+        'p_transaction_date': normDate.toIso8601String().split('T').first,
+        'p_transaction_type': type,
+        'p_amount': normalizedAmt,
+        'p_reference_number': cleanRef,
+        'p_payment_mode': paymentMode,
+        'p_particulars': particulars,
+        'p_remarks': remarks,
+        if (attachmentUrl != null) 'p_attachment_url': attachmentUrl,
+        if (attachmentName != null) 'p_attachment_name': attachmentName,
+        'p_edit_reason': trimmedReason,
+        'p_updated_by': SupabaseService.currentUser?.id,
+      });
+    } catch (e) {
+      debugPrint('Notice: Supabase update_sub_vendor_ledger_entry ($e). Applying local audit update.');
+    }
+
+    final updated = existing.copyWith(
+      transactionDate: normDate,
+      transactionType: type,
+      category: category,
+      creditAmount: credit,
+      debitAmount: debit,
+      referenceNumber: cleanRef,
+      paymentMode: paymentMode,
+      particulars: particulars,
+      remarks: remarks,
+      attachmentUrl: attachmentUrl ?? existing.attachmentUrl,
+      attachmentName: attachmentName ?? existing.attachmentName,
+      editReason: trimmedReason,
+      editedAt: DateTime.now(),
+      updatedAt: DateTime.now(),
+    );
+    _inMemoryLedger[idx] = updated;
+    _recalculateLocalRunningBalances(existing.vendorId);
+    SubVendorPortalService.recordLocalAudit(SubVendorTransactionAudit(
+      id: 'audit-${DateTime.now().microsecondsSinceEpoch}',
+      vendorId: existing.vendorId,
+      entityType: 'LEDGER_ENTRY',
+      entityId: entryId,
+      referenceNumber: cleanRef,
+      action: 'UPDATE',
+      reason: trimmedReason,
+      previousValues: existing.toJson(),
+      newValues: updated.toJson(),
+      createdAt: DateTime.now(),
+    ));
+    await _saveLedgerToCache(_inMemoryLedger);
+    return updated;
   }
 
   // ---------------------------------------------------------------------------
@@ -379,8 +511,13 @@ class SubVendorAccountLedgerService {
     await _saveLedgerToCache(_inMemoryLedger);
   }
 
-  static Future<SubVendorAccountLedgerEntry> cancelTransaction(String entryId, {String reason = 'Cancelled by Admin'}) async {
+  static Future<SubVendorAccountLedgerEntry> cancelTransaction(String entryId, {required String reason}) async {
     await _ensureLocalInitialized();
+
+    final trimmedReason = reason.trim();
+    if (trimmedReason.isEmpty) {
+      throw ArgumentError('Cancellation reason is required.');
+    }
 
     final idx = _inMemoryLedger.indexWhere((e) => e.id == entryId);
     if (idx < 0) {
@@ -404,22 +541,35 @@ class SubVendorAccountLedgerService {
       if (entryId.startsWith('cp_')) {
         await client.from('vendor_customer_payments').update({
           'status': 'Rejected',
-          'remarks': '${existing.remarks ?? ""} [Cancelled: $reason]'.trim(),
+          'remarks': '${existing.remarks ?? ""} [Cancelled: $trimmedReason]'.trim(),
           'updated_at': nowIso,
         }).eq('id', entryId.substring(3));
       } else if (entryId.startsWith('vp_')) {
         await client.from('vendor_payouts').update({
           'status': 'Rejected',
-          'remarks': '${existing.remarks ?? ""} [Cancelled: $reason]'.trim(),
+          'remarks': '${existing.remarks ?? ""} [Cancelled: $trimmedReason]'.trim(),
         }).eq('id', entryId.substring(3));
       } else if (!entryId.startsWith('vmt_')) {
-        await client.from(_ledgerTable).update({
-          'status': 'Cancelled',
-          'cancelled_at': nowIso,
-          'cancellation_reason': reason,
-          'updated_at': nowIso,
-        }).eq('id', entryId);
-        await client.rpc('recalculate_sub_vendor_ledger_balances', params: {'p_vendor_id': existing.vendorId});
+        try {
+          await client.rpc('cancel_sub_vendor_ledger_entry', params: {
+            'p_entry_id': entryId,
+            'p_reason': trimmedReason,
+            'p_cancelled_by': SupabaseService.currentUser?.id,
+          });
+        } catch (rpcErr) {
+          final msg = rpcErr.toString();
+          if (msg.contains('PGRST202') || msg.contains('Could not find the function')) {
+            await client.from(_ledgerTable).update({
+              'status': 'Cancelled',
+              'cancelled_at': nowIso,
+              'cancellation_reason': trimmedReason,
+              'updated_at': nowIso,
+            }).eq('id', entryId);
+            await client.rpc('recalculate_sub_vendor_ledger_balances', params: {'p_vendor_id': existing.vendorId});
+          } else {
+            rethrow;
+          }
+        }
       }
     } catch (e) {
       debugPrint('Notice: Supabase cancel ledger entry ($e). Applying local soft cancellation.');
@@ -428,59 +578,31 @@ class SubVendorAccountLedgerService {
     final cancelled = existing.copyWith(
       status: 'Cancelled',
       cancelledAt: DateTime.now(),
-      cancellationReason: reason,
+      cancellationReason: trimmedReason,
       updatedAt: DateTime.now(),
     );
 
     _inMemoryLedger[idx] = cancelled;
     _recalculateLocalRunningBalances(existing.vendorId);
+    SubVendorPortalService.recordLocalAudit(SubVendorTransactionAudit(
+      id: 'audit-${DateTime.now().microsecondsSinceEpoch}',
+      vendorId: existing.vendorId,
+      entityType: 'LEDGER_ENTRY',
+      entityId: entryId,
+      referenceNumber: existing.referenceNumber,
+      action: 'CANCEL',
+      reason: trimmedReason,
+      previousValues: existing.toJson(),
+      newValues: cancelled.toJson(),
+      createdAt: DateTime.now(),
+    ));
     await _saveLedgerToCache(_inMemoryLedger);
     return cancelled;
   }
 
-  /// Permanently removes a manual ledger entry from Supabase & local cache and recalculates running balances.
-  static Future<void> deleteTransaction(String entryId) async {
-    await _ensureLocalInitialized();
-
-    final idx = _inMemoryLedger.indexWhere((e) => e.id == entryId);
-    final vendorId = idx >= 0 ? _inMemoryLedger[idx].vendorId : null;
-
-    if (entryId.startsWith('mo_')) {
-      throw Exception(
-        'Material Outward entries (OUT-...) must be cancelled from the "Material Outward" tab so outward audit logs remain intact.',
-      );
-    } else if (entryId.startsWith('cpt_')) {
-      throw Exception(
-        'CRM Customer Payments cannot be deleted from here. Manage them inside the Customer Payment Module.',
-      );
-    } else if (entryId.startsWith('a_coll_')) {
-      throw Exception(
-        'Auto-synced Site Collection entries reflect Customer Paid / Bank Loan amounts and cannot be manually deleted here.',
-      );
-    }
-
-    try {
-      final client = SupabaseService.client;
-      if (entryId.startsWith('cp_')) {
-        await client.from('vendor_customer_payments').delete().eq('id', entryId.substring(3));
-      } else if (entryId.startsWith('vp_')) {
-        await client.from('vendor_payouts').delete().eq('id', entryId.substring(3));
-      } else if (entryId.startsWith('vmt_')) {
-        await client.from('vendor_material_transactions').delete().eq('id', entryId.substring(4));
-      } else {
-        await client.from(_ledgerTable).delete().eq('id', entryId);
-      }
-    } catch (e) {
-      debugPrint('Notice: Supabase delete ledger entry ($e). Removing locally.');
-    }
-
-    if (idx >= 0) {
-      _inMemoryLedger.removeAt(idx);
-      if (vendorId != null) {
-        _recalculateLocalRunningBalances(vendorId);
-      }
-      await _saveLedgerToCache(_inMemoryLedger);
-    }
+  /// Financial history is never physically destroyed; soft-cancels instead with mandatory reason.
+  static Future<void> deleteTransaction(String entryId, {String reason = 'Cancelled by Admin'}) async {
+    await cancelTransaction(entryId, reason: reason);
   }
 
   // ---------------------------------------------------------------------------

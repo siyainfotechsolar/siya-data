@@ -5,6 +5,7 @@ import 'package:printing/printing.dart';
 import 'package:siya_shared/siya_shared.dart';
 import '../services/sub_vendor_material_outward_pdf_service.dart';
 import '../services/sub_vendor_material_outward_service.dart';
+import '../services/sub_vendor_portal_service.dart';
 import '../widgets/searchable_material_picker_dialog.dart';
 import '../widgets/sub_vendor_dialogs.dart';
 
@@ -34,6 +35,15 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
   List<MaterialMasterItem> _materials = [];
   List<SubVendorMaterialOutward> _allOutwards = [];
   List<VendorSiteAssignment> _assignments = [];
+  List<SubVendorGstSlab> _gstSlabs = const [
+    SubVendorGstSlab(id: 's0', rate: 0, label: '0% GST'),
+    SubVendorGstSlab(id: 's5', rate: 5, label: '5% GST', isDefault: true),
+    SubVendorGstSlab(id: 's12', rate: 12, label: '12% GST'),
+    SubVendorGstSlab(id: 's18', rate: 18, label: '18% GST'),
+    SubVendorGstSlab(id: 's28', rate: 28, label: '28% GST'),
+    SubVendorGstSlab(id: 's-ex', rate: 0, label: 'Exempt', taxCategory: 'EXEMPT'),
+    SubVendorGstSlab(id: 's-nil', rate: 0, label: 'Nil-Rated', taxCategory: 'NIL_RATED'),
+  ];
 
   bool _isLoading = true;
   String? _errorMessage;
@@ -42,6 +52,9 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
   DateTime _entryDate = DateTime.now();
   SubVendor? _selectedVendor;
   VendorSiteAssignment? _selectedAssignment; // null = Warehouse/Unallocated
+  String _entrySupplyType = 'INTRA_STATE'; // 'INTRA_STATE' | 'INTER_STATE'
+  String _entryGstMode = 'EXCLUSIVE'; // 'EXCLUSIVE' | 'INCLUSIVE'
+  bool _entryGstInvoiceIssued = false;
   final TextEditingController _remarksCtrl = TextEditingController();
   final List<_OutwardRowState> _entryRows = [];
   bool _isSavingEntry = false;
@@ -96,6 +109,7 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
       final materials = await SubVendorMaterialOutwardService.fetchMaterialMaster();
       final outwards = await SubVendorMaterialOutwardService.fetchOutwards();
       final assignments = await SubVendorMaterialOutwardService.fetchActiveSiteAssignments();
+      final slabs = await SubVendorPortalService.fetchGstSlabs();
 
       if (mounted) {
         setState(() {
@@ -103,6 +117,7 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
           _materials = materials;
           _allOutwards = outwards;
           _assignments = assignments;
+          if (slabs.isNotEmpty) _gstSlabs = slabs;
           _isLoading = false;
 
           // Initialize with 1 empty row if entry form is empty
@@ -140,8 +155,17 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
           text: mat != null && mat.defaultRate > 0 ? mat.defaultRate.toStringAsFixed(2) : '0',
         ),
         gstPercentage: 0.0,
+        gstMode: _entryGstMode,
+        taxSupplyType: _entrySupplyType,
       ));
     });
+  }
+
+  void _syncEntryRowsGstMeta() {
+    for (final r in _entryRows) {
+      r.gstMode = _entryGstMode;
+      r.taxSupplyType = _entrySupplyType;
+    }
   }
 
   void _removeMaterialRow(int index) {
@@ -161,6 +185,12 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
       SubVendorFinancialEngine.sumPaise(_entryRows, (r) => r.quantity);
   double get _currentSubtotal =>
       SubVendorFinancialEngine.sumPaise(_entryRows, (r) => r.baseAmount);
+  double get _currentTotalCgst =>
+      SubVendorFinancialEngine.sumPaise(_entryRows, (r) => r.cgstAmount);
+  double get _currentTotalSgst =>
+      SubVendorFinancialEngine.sumPaise(_entryRows, (r) => r.sgstAmount);
+  double get _currentTotalIgst =>
+      SubVendorFinancialEngine.sumPaise(_entryRows, (r) => r.igstAmount);
   double get _currentTotalGst =>
       SubVendorFinancialEngine.sumPaise(_entryRows, (r) => r.gstAmount);
   double get _currentGrandTotal =>
@@ -330,6 +360,75 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
                   // Site Selector (optional — Warehouse/Unallocated if not selected)
                   _buildSiteSelectorField(),
                   const SizedBox(height: 14),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 10,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      SizedBox(
+                        width: 220,
+                        child: DropdownButtonFormField<String>(
+                          value: _entrySupplyType,
+                          decoration: InputDecoration(
+                            labelText: 'Tax Supply Type',
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          ),
+                          items: const [
+                            DropdownMenuItem(value: 'INTRA_STATE', child: Text('Intra-State (CGST + SGST)')),
+                            DropdownMenuItem(value: 'INTER_STATE', child: Text('Inter-State (IGST)')),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) {
+                              setState(() {
+                                _entrySupplyType = v;
+                                _syncEntryRowsGstMeta();
+                              });
+                            }
+                          },
+                        ),
+                      ),
+                      SizedBox(
+                        width: 210,
+                        child: DropdownButtonFormField<String>(
+                          value: _entryGstMode,
+                          decoration: InputDecoration(
+                            labelText: 'GST Pricing Mode',
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          ),
+                          items: const [
+                            DropdownMenuItem(value: 'EXCLUSIVE', child: Text('GST Exclusive (+ GST)')),
+                            DropdownMenuItem(value: 'INCLUSIVE', child: Text('GST Inclusive (Incl.)')),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) {
+                              setState(() {
+                                _entryGstMode = v;
+                                _syncEntryRowsGstMeta();
+                              });
+                            }
+                          },
+                        ),
+                      ),
+                      FilterChip(
+                        label: const Text('GST Tax Invoice Issued'),
+                        selected: _entryGstInvoiceIssued,
+                        onSelected: (v) => setState(() => _entryGstInvoiceIssued = v),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _showManageGstSlabsDialog,
+                        icon: const Icon(Icons.tune, size: 16),
+                        label: const Text('GST Slabs'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Note: Recording GST breakup preserves a historical calculation snapshot and does not automatically issue a GST tax invoice.',
+                    style: TextStyle(fontSize: 11, color: Color(0xFF64748B), fontStyle: FontStyle.italic),
+                  ),
+                  const SizedBox(height: 14),
                   TextField(
                     controller: _remarksCtrl,
                     decoration: InputDecoration(
@@ -416,8 +515,14 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
                   children: [
                     _buildSummaryKpi('Total Materials', '${_entryRows.length} Items', Icons.layers_outlined, navyColor),
                     _buildSummaryKpi('Total Quantity', _currentTotalQty.toStringAsFixed(2), Icons.numbers, amberColor),
-                    _buildSummaryKpi('Subtotal', _currencyFormat.format(_currentSubtotal), Icons.receipt_long_outlined, const Color(0xFF334155)),
-                    _buildSummaryKpi('Total GST', _currencyFormat.format(_currentTotalGst), Icons.percent_rounded, const Color(0xFF0284C7)),
+                    _buildSummaryKpi('Taxable Value', _currencyFormat.format(_currentSubtotal), Icons.receipt_long_outlined, const Color(0xFF334155)),
+                    if (_entrySupplyType == 'INTER_STATE')
+                      _buildSummaryKpi('IGST', _currencyFormat.format(_currentTotalIgst), Icons.percent_rounded, const Color(0xFF0284C7))
+                    else ...[
+                      _buildSummaryKpi('CGST', _currencyFormat.format(_currentTotalCgst), Icons.percent_rounded, const Color(0xFF0284C7)),
+                      _buildSummaryKpi('SGST', _currencyFormat.format(_currentTotalSgst), Icons.percent_rounded, const Color(0xFF0284C7)),
+                    ],
+                    _buildSummaryKpi('Total GST', _currencyFormat.format(_currentTotalGst), Icons.calculate_outlined, const Color(0xFF0284C7)),
                     _buildSummaryKpi('Grand Total', _currencyFormat.format(_currentGrandTotal), Icons.currency_rupee_rounded, greenColor),
                   ],
                 );
@@ -554,21 +659,34 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
       onChanged: (_) => onChanged(),
     );
 
-    final gstField = DropdownButtonFormField<double>(
-      value: _gstOptions.contains(row.gstPercentage) ? row.gstPercentage : 0.0,
+    final slabItems = _gstSlabs.isNotEmpty
+        ? _gstSlabs
+        : _gstOptions.map((g) => SubVendorGstSlab(id: 'g-$g', rate: g, label: '${g.toInt()}%')).toList();
+    String selectedSlabKey = '${row.gstPercentage.toStringAsFixed(2)}::${row.taxCategory}';
+    if (!slabItems.any((s) => '${s.rate.toStringAsFixed(2)}::${s.taxCategory}' == selectedSlabKey)) {
+      selectedSlabKey = '${slabItems.first.rate.toStringAsFixed(2)}::${slabItems.first.taxCategory}';
+    }
+
+    final gstField = DropdownButtonFormField<String>(
+      value: selectedSlabKey,
       isExpanded: true,
       decoration: const InputDecoration(
-        labelText: 'GST %',
+        labelText: 'GST Slab',
         contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
         border: OutlineInputBorder(),
       ),
-      items: _gstOptions.map((g) => DropdownMenuItem(
-        value: g,
-        child: Text('${g.toInt()}%', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-      )).toList(),
+      items: slabItems.map((s) {
+        final key = '${s.rate.toStringAsFixed(2)}::${s.taxCategory}';
+        return DropdownMenuItem(
+          value: key,
+          child: Text(s.label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600), overflow: TextOverflow.ellipsis),
+        );
+      }).toList(),
       onChanged: (val) {
         if (val != null) {
-          row.gstPercentage = val;
+          final parts = val.split('::');
+          row.gstPercentage = double.tryParse(parts[0]) ?? 0.0;
+          row.taxCategory = parts.length > 1 ? parts[1] : 'TAXABLE';
           onChanged();
         }
       },
@@ -901,9 +1019,18 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
         unit: r.selectedUnit,
         quantity: q,
         unitRate: r.rate,
+        gstMode: _entryGstMode,
+        taxSupplyType: _entrySupplyType,
+        taxCategory: r.taxCategory,
         baseAmount: r.baseAmount,
         gstPercentage: r.gstPercentage,
         gstAmount: r.gstAmount,
+        cgstPercentage: r.calc.cgstPercentage,
+        cgstAmount: r.cgstAmount,
+        sgstPercentage: r.calc.sgstPercentage,
+        sgstAmount: r.sgstAmount,
+        igstPercentage: r.calc.igstPercentage,
+        igstAmount: r.igstAmount,
         totalPrice: r.finalPrice,
       ));
     }
@@ -921,6 +1048,9 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
         customerId: _selectedAssignment?.customerId,
         customerName: _selectedAssignment?.customerName,
         consumerNo: _selectedAssignment?.consumerNo,
+        taxSupplyType: _entrySupplyType,
+        gstMode: _entryGstMode,
+        gstInvoiceIssued: _entryGstInvoiceIssued,
       );
 
       // Refresh outwards list
@@ -1723,6 +1853,14 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
                   _dialogInfoRow('Sub-Vendor:', outward.vendorName),
                   _dialogInfoRow('Dispatch Date:', _dateFormat.format(outward.outwardDate)),
                   _dialogInfoRow('Status:', outward.status, color: outward.isActive ? greenColor : redColor),
+                  _dialogInfoRow('Supply & GST Mode:', '${outward.isInterState ? 'Inter-State (IGST)' : 'Intra-State (CGST+SGST)'} • ${outward.isInclusiveGst ? 'GST Inclusive' : 'GST Exclusive'}'),
+                  _dialogInfoRow('Tax Invoice Issued:', outward.gstInvoiceIssued ? 'Yes' : 'No (Calculation Snapshot Only)'),
+                  if (outward.createdAt != null) _dialogInfoRow('Created At:', DateFormat('dd-MM-yyyy hh:mm a').format(outward.createdAt!.toLocal())),
+                  if (outward.updatedAt != null) _dialogInfoRow('Updated At:', DateFormat('dd-MM-yyyy hh:mm a').format(outward.updatedAt!.toLocal())),
+                  if (outward.editReason != null && outward.editReason!.isNotEmpty)
+                    _dialogInfoRow('Last Edit Reason:', outward.editReason!, color: amberColor),
+                  if (outward.isCancelled && outward.cancellationReason != null)
+                    _dialogInfoRow('Cancel Reason:', outward.cancellationReason!, color: redColor),
                   if (outward.isSiteAllocated) ...[
                     _dialogInfoRow('Customer Site:', outward.customerName ?? 'Linked', color: const Color(0xFF0284C7)),
                     if (outward.consumerNo != null) _dialogInfoRow('Consumer No:', outward.consumerNo!),
@@ -1730,44 +1868,52 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
                     _dialogInfoRow('Destination:', '🏭 Warehouse (Unallocated)'),
                   if (outward.remarks != null) _dialogInfoRow('Remarks:', outward.remarks!),
                   const SizedBox(height: 16),
-                  const Text('Issued Materials:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: navyColor)),
+                  const Text('Issued Materials & GST Breakup:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: navyColor)),
                   const SizedBox(height: 8),
                   Table(
                     border: TableBorder.all(color: const Color(0xFFE2E8F0)),
                     columnWidths: const {
-                      0: FixedColumnWidth(32),
-                      1: FlexColumnWidth(3),
-                      2: FixedColumnWidth(55),
-                      3: FixedColumnWidth(65),
-                      4: FixedColumnWidth(85),
-                      5: FixedColumnWidth(55),
-                      6: FixedColumnWidth(95),
+                      0: FixedColumnWidth(28),
+                      1: FlexColumnWidth(2.6),
+                      2: FixedColumnWidth(48),
+                      3: FixedColumnWidth(52),
+                      4: FixedColumnWidth(76),
+                      5: FixedColumnWidth(68),
+                      6: FixedColumnWidth(68),
+                      7: FixedColumnWidth(84),
                     },
                     children: [
                       const TableRow(
                         decoration: BoxDecoration(color: Color(0xFFF1F5F9)),
                         children: [
-                          Padding(padding: EdgeInsets.all(6), child: Text('#', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
-                          Padding(padding: EdgeInsets.all(6), child: Text('Material Name', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
-                          Padding(padding: EdgeInsets.all(6), child: Text('Unit', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
-                          Padding(padding: EdgeInsets.all(6), child: Text('Qty', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
-                          Padding(padding: EdgeInsets.all(6), child: Text('Rate', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
-                          Padding(padding: EdgeInsets.all(6), child: Text('GST %', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
-                          Padding(padding: EdgeInsets.all(6), child: Text('Final Price', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
+                          Padding(padding: EdgeInsets.all(5), child: Text('#', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
+                          Padding(padding: EdgeInsets.all(5), child: Text('Material Name', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
+                          Padding(padding: EdgeInsets.all(5), child: Text('Qty', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
+                          Padding(padding: EdgeInsets.all(5), child: Text('Unit', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
+                          Padding(padding: EdgeInsets.all(5), child: Text('Basic (₹)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
+                          Padding(padding: EdgeInsets.all(5), child: Text('GST', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
+                          Padding(padding: EdgeInsets.all(5), child: Text('Breakup', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
+                          Padding(padding: EdgeInsets.all(5), child: Text('Final (₹)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
                         ],
                       ),
                       ...outward.items.asMap().entries.map((entry) {
                         final idx = entry.key + 1;
                         final item = entry.value;
+                        final taxText = item.taxCategory != 'TAXABLE'
+                            ? item.taxCategory
+                            : (outward.isInterState
+                                ? 'IGST ${_currencyFormat.format(item.igstAmount)}'
+                                : 'C:${item.cgstAmount.toStringAsFixed(0)} S:${item.sgstAmount.toStringAsFixed(0)}');
                         return TableRow(
                           children: [
-                            Padding(padding: const EdgeInsets.all(6), child: Text('$idx', style: const TextStyle(fontSize: 11))),
-                            Padding(padding: const EdgeInsets.all(6), child: Text(item.materialName, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600))),
-                            Padding(padding: const EdgeInsets.all(6), child: Text(item.unit, style: const TextStyle(fontSize: 11))),
-                            Padding(padding: const EdgeInsets.all(6), child: Text(item.quantity.toStringAsFixed(2), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold))),
-                            Padding(padding: const EdgeInsets.all(6), child: Text(_currencyFormat.format(item.unitRate), style: const TextStyle(fontSize: 11))),
-                            Padding(padding: const EdgeInsets.all(6), child: Text('${item.gstPercentage.toStringAsFixed(0)}%', style: const TextStyle(fontSize: 11))),
-                            Padding(padding: const EdgeInsets.all(6), child: Text(_currencyFormat.format(item.totalPrice), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: greenColor))),
+                            Padding(padding: const EdgeInsets.all(5), child: Text('$idx', style: const TextStyle(fontSize: 11))),
+                            Padding(padding: const EdgeInsets.all(5), child: Text('${item.materialName}\n@ ${_currencyFormat.format(item.unitRate)}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600))),
+                            Padding(padding: const EdgeInsets.all(5), child: Text(item.quantity.toStringAsFixed(2), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold))),
+                            Padding(padding: const EdgeInsets.all(5), child: Text(item.unit, style: const TextStyle(fontSize: 11))),
+                            Padding(padding: const EdgeInsets.all(5), child: Text(_currencyFormat.format(item.baseAmount), style: const TextStyle(fontSize: 11))),
+                            Padding(padding: const EdgeInsets.all(5), child: Text('${item.gstPercentage.toStringAsFixed(0)}%\n${_currencyFormat.format(item.gstAmount)}', style: const TextStyle(fontSize: 10))),
+                            Padding(padding: const EdgeInsets.all(5), child: Text(taxText, style: const TextStyle(fontSize: 10))),
+                            Padding(padding: const EdgeInsets.all(5), child: Text(_currencyFormat.format(item.totalPrice), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: greenColor))),
                           ],
                         );
                       }),
@@ -1777,14 +1923,70 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
                   Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(color: const Color(0xFFF8FAFC), borderRadius: BorderRadius.circular(8), border: Border.all(color: const Color(0xFFE2E8F0))),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    child: Wrap(
+                      spacing: 16,
+                      runSpacing: 6,
                       children: [
-                        Text('Subtotal: ${_currencyFormat.format(outward.subtotal)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                        Text('Taxable: ${_currencyFormat.format(outward.subtotal)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                        if (outward.isInterState)
+                          Text('IGST: ${_currencyFormat.format(outward.totalIgst)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600))
+                        else ...[
+                          Text('CGST: ${_currencyFormat.format(outward.totalCgst)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                          Text('SGST: ${_currencyFormat.format(outward.totalSgst)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                        ],
                         Text('Total GST: ${_currencyFormat.format(outward.totalGst)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF0284C7))),
                         Text('Grand Total: ${_currencyFormat.format(outward.totalValue)}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: greenColor)),
                       ],
                     ),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text('Audit History:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: navyColor)),
+                  const SizedBox(height: 6),
+                  FutureBuilder<List<SubVendorMaterialOutwardAudit>>(
+                    future: SubVendorMaterialOutwardService.fetchAudits(outward.id),
+                    builder: (context, snap) {
+                      if (snap.connectionState == ConnectionState.waiting) {
+                        return const Padding(padding: EdgeInsets.all(8), child: LinearProgressIndicator());
+                      }
+                      final logs = snap.data ?? [];
+                      if (logs.isEmpty) {
+                        return const Text('No audit history logs available.', style: TextStyle(fontSize: 12, color: Color(0xFF64748B)));
+                      }
+                      return Column(
+                        children: logs.map((a) => Container(
+                          margin: const EdgeInsets.only(bottom: 6),
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: a.action == 'CANCEL' ? redColor.withOpacity(0.1) : amberColor.withOpacity(0.12),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(a.action, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: a.action == 'CANCEL' ? redColor : amberColor)),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(a.description, style: const TextStyle(fontSize: 12)),
+                                    Text(DateFormat('dd-MM-yyyy hh:mm a').format(a.createdAt.toLocal()), style: const TextStyle(fontSize: 10, color: Color(0xFF64748B))),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        )).toList(),
+                      );
+                    },
                   ),
                 ],
               ),
@@ -1901,7 +2103,11 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
   void _showEditOutwardDialog(SubVendorMaterialOutward outward) {
     DateTime editDate = outward.outwardDate;
     SubVendor? editVendor = _vendors.firstWhere((v) => v.id == outward.vendorId, orElse: () => _vendors.first);
+    String editSupplyType = outward.taxSupplyType;
+    String editGstMode = outward.gstMode;
+    bool editGstInvoiceIssued = outward.gstInvoiceIssued;
     final editRemarksCtrl = TextEditingController(text: outward.remarks ?? '');
+    final editReasonCtrl = TextEditingController();
     final List<_OutwardRowState> editRows = outward.items.map((i) {
       final matchedMat = _materials.firstWhere(
         (m) => m.id == i.materialId || m.itemName.toLowerCase() == i.materialName.toLowerCase(),
@@ -1912,7 +2118,10 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
         selectedUnit: _normalizeUnit(i.unit),
         quantityCtrl: TextEditingController(text: i.quantity.toString()),
         rateCtrl: TextEditingController(text: i.unitRate.toStringAsFixed(2)),
-        gstPercentage: _gstOptions.contains(i.gstPercentage) ? i.gstPercentage : 0.0,
+        gstPercentage: i.gstPercentage,
+        gstMode: i.gstMode,
+        taxSupplyType: i.taxSupplyType,
+        taxCategory: i.taxCategory,
       );
     }).toList();
 
@@ -1978,9 +2187,64 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
                         ],
                       ),
                       const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              value: editSupplyType,
+                              decoration: const InputDecoration(labelText: 'Tax Supply Type', border: OutlineInputBorder()),
+                              items: const [
+                                DropdownMenuItem(value: 'INTRA_STATE', child: Text('Intra-State (CGST+SGST)')),
+                                DropdownMenuItem(value: 'INTER_STATE', child: Text('Inter-State (IGST)')),
+                              ],
+                              onChanged: (v) {
+                                if (v != null) {
+                                  setDialogState(() {
+                                    editSupplyType = v;
+                                    for (final r in editRows) {
+                                      r.taxSupplyType = v;
+                                    }
+                                  });
+                                }
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              value: editGstMode,
+                              decoration: const InputDecoration(labelText: 'GST Mode', border: OutlineInputBorder()),
+                              items: const [
+                                DropdownMenuItem(value: 'EXCLUSIVE', child: Text('GST Exclusive')),
+                                DropdownMenuItem(value: 'INCLUSIVE', child: Text('GST Inclusive')),
+                              ],
+                              onChanged: (v) {
+                                if (v != null) {
+                                  setDialogState(() {
+                                    editGstMode = v;
+                                    for (final r in editRows) {
+                                      r.gstMode = v;
+                                    }
+                                  });
+                                }
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
                       TextField(
                         controller: editRemarksCtrl,
                         decoration: const InputDecoration(labelText: 'Remarks', border: OutlineInputBorder()),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: editReasonCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Reason for Edit * (Saved in Audit History)',
+                          hintText: 'e.g. Corrected panel rate or GST percentage',
+                          border: OutlineInputBorder(),
+                        ),
                       ),
                       const SizedBox(height: 16),
                       Row(
@@ -2064,6 +2328,12 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
                     }
 
                     if (updatedItems.isEmpty) return;
+                    if (editReasonCtrl.text.trim().isEmpty) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Edit reason is required to preserve audit history.'), backgroundColor: redColor),
+                      );
+                      return;
+                    }
 
                     Navigator.pop(ctx);
                     try {
@@ -2074,11 +2344,14 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
                         outwardDate: editDate,
                         remarks: editRemarksCtrl.text.trim().isNotEmpty ? editRemarksCtrl.text.trim() : null,
                         items: updatedItems,
-                        // Preserve existing site link (not modified in edit dialog — use Link Site button)
                         assignmentId: outward.assignmentId,
                         customerId: outward.customerId,
                         customerName: outward.customerName,
                         consumerNo: outward.consumerNo,
+                        taxSupplyType: editSupplyType,
+                        gstMode: editGstMode,
+                        gstInvoiceIssued: editGstInvoiceIssued,
+                        editReason: editReasonCtrl.text.trim(),
                       );
                       await _loadInitialData();
                       if (mounted) {
@@ -2108,9 +2381,110 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(
         children: [
-          SizedBox(width: 120, child: Text(label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Color(0xFF64748B)))),
+          SizedBox(width: 140, child: Text(label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Color(0xFF64748B)))),
           Expanded(child: Text(value, style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: color ?? const Color(0xFF1E293B)))),
         ],
+      ),
+    );
+  }
+
+  Future<void> _showManageGstSlabsDialog() async {
+    final rateCtrl = TextEditingController();
+    final labelCtrl = TextEditingController();
+    String category = 'TAXABLE';
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: const Text('Configurable GST Rates & Slabs'),
+          content: SizedBox(
+            width: 460,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ..._gstSlabs.map((s) => ListTile(
+                        dense: true,
+                        title: Text(s.label, style: const TextStyle(fontWeight: FontWeight.bold)),
+                        subtitle: Text('${s.taxCategory} • ${s.rate.toStringAsFixed(2)}%'),
+                        trailing: Switch(
+                          value: s.isActive,
+                          onChanged: (v) async {
+                            try {
+                              await SubVendorPortalService.toggleGstSlab(s.id, v);
+                              final fresh = await SubVendorPortalService.fetchGstSlabs(activeOnly: false);
+                              if (mounted) {
+                                setState(() => _gstSlabs = fresh.where((e) => e.isActive).toList());
+                                setDlgState(() {});
+                              }
+                            } catch (e) {
+                              if (mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Slab update error: $e')));
+                              }
+                            }
+                          },
+                        ),
+                      )),
+                  const Divider(),
+                  const Text('Add / Update Custom GST Rate', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: rateCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: const InputDecoration(labelText: 'Rate %', border: OutlineInputBorder()),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: labelCtrl,
+                          decoration: const InputDecoration(labelText: 'Display Label', hintText: 'e.g. 12% GST', border: OutlineInputBorder()),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    value: category,
+                    decoration: const InputDecoration(labelText: 'Tax Category', border: OutlineInputBorder()),
+                    items: const [
+                      DropdownMenuItem(value: 'TAXABLE', child: Text('TAXABLE')),
+                      DropdownMenuItem(value: 'EXEMPT', child: Text('EXEMPT')),
+                      DropdownMenuItem(value: 'NIL_RATED', child: Text('NIL_RATED')),
+                    ],
+                    onChanged: (v) => setDlgState(() => category = v ?? 'TAXABLE'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+            ElevatedButton(
+              onPressed: () async {
+                final rate = double.tryParse(rateCtrl.text.trim()) ?? 0.0;
+                final lbl = labelCtrl.text.trim().isNotEmpty ? labelCtrl.text.trim() : '${rate.toStringAsFixed(0)}% GST';
+                try {
+                  await SubVendorPortalService.saveGstSlab(rate: rate, label: lbl, taxCategory: category);
+                  final fresh = await SubVendorPortalService.fetchGstSlabs();
+                  if (mounted) {
+                    setState(() => _gstSlabs = fresh);
+                    Navigator.pop(ctx);
+                  }
+                } catch (e) {
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed to save slab: $e'), backgroundColor: redColor));
+                  }
+                }
+              },
+              child: const Text('Save Slab'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -2123,6 +2497,9 @@ class _OutwardRowState {
   final TextEditingController quantityCtrl;
   final TextEditingController rateCtrl;
   double gstPercentage;
+  String gstMode;
+  String taxSupplyType;
+  String taxCategory;
 
   _OutwardRowState({
     required this.selectedMaterial,
@@ -2130,16 +2507,27 @@ class _OutwardRowState {
     required this.quantityCtrl,
     required this.rateCtrl,
     this.gstPercentage = 0.0,
+    this.gstMode = 'EXCLUSIVE',
+    this.taxSupplyType = 'INTRA_STATE',
+    this.taxCategory = 'TAXABLE',
   });
 
   double get quantity => double.tryParse(quantityCtrl.text.trim()) ?? 0.0;
   double get rate => double.tryParse(rateCtrl.text.trim()) ?? 0.0;
-  double get baseAmount => SubVendorFinancialEngine.calculateOutwardRow(
-      quantity: quantity, ratePerUnit: rate, gstPercentage: gstPercentage).baseAmount;
-  double get gstAmount => SubVendorFinancialEngine.calculateOutwardRow(
-      quantity: quantity, ratePerUnit: rate, gstPercentage: gstPercentage).gstAmount;
-  double get finalPrice => SubVendorFinancialEngine.calculateOutwardRow(
-      quantity: quantity, ratePerUnit: rate, gstPercentage: gstPercentage).finalAmount;
+  MaterialOutwardRowCalculation get calc => SubVendorFinancialEngine.calculateOutwardRow(
+        quantity: quantity,
+        ratePerUnit: rate,
+        gstPercentage: gstPercentage,
+        gstMode: gstMode,
+        taxSupplyType: taxSupplyType,
+        taxCategory: taxCategory,
+      );
+  double get baseAmount => calc.baseAmount;
+  double get cgstAmount => calc.cgstAmount;
+  double get sgstAmount => calc.sgstAmount;
+  double get igstAmount => calc.igstAmount;
+  double get gstAmount => calc.gstAmount;
+  double get finalPrice => calc.finalAmount;
 
   void dispose() {
     quantityCtrl.dispose();

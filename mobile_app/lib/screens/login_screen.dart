@@ -126,6 +126,9 @@ class _MobileLoginScreenState extends State<MobileLoginScreen> {
             ?.toString()
             .toLowerCase();
         if (role == 'sub_vendor' || role == 'vendor') {
+          try {
+            await SupabaseService.client.rpc('record_sub_vendor_login');
+          } catch (_) {}
           if (mounted) {
             Navigator.of(context).pushReplacement(
               MaterialPageRoute(builder: (_) => const SubVendorMobileDashboardScreen()),
@@ -157,10 +160,10 @@ class _MobileLoginScreenState extends State<MobileLoginScreen> {
   }
 
   Future<void> _handleForgotPassword() async {
-    final emailFromInput = _emailController.text.trim();
-    final emailTextController = TextEditingController(text: emailFromInput);
+    final identifierFromInput = _emailController.text.trim();
+    final idController = TextEditingController(text: identifierFromInput);
 
-    final emailToReset = await showDialog<String>(
+    final submittedId = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Reset Password'),
@@ -169,17 +172,17 @@ class _MobileLoginScreenState extends State<MobileLoginScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Enter your registered staff email address to receive a password reset link.',
-              style: TextStyle(fontSize: 14),
+              'Enter your registered Mobile Number, Vendor ID (e.g. SIYA-VND), or Email address.',
+              style: TextStyle(fontSize: 13.5),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             TextField(
-              controller: emailTextController,
+              controller: idController,
               keyboardType: TextInputType.emailAddress,
               autofocus: true,
               decoration: const InputDecoration(
-                labelText: 'Email Address',
-                prefixIcon: Icon(Icons.email_outlined),
+                labelText: 'Mobile / Vendor ID / Email',
+                prefixIcon: Icon(Icons.person_outline),
                 border: OutlineInputBorder(),
               ),
             ),
@@ -192,25 +195,39 @@ class _MobileLoginScreenState extends State<MobileLoginScreen> {
           ),
           FilledButton(
             onPressed: () {
-              final val = emailTextController.text.trim();
-              if (val.isNotEmpty && val.contains('@')) {
+              final val = idController.text.trim();
+              if (val.isNotEmpty) {
                 Navigator.of(ctx).pop(val);
               }
             },
-            child: const Text('Send Link'),
+            child: const Text('Submit Reset Request'),
           ),
         ],
       ),
     );
 
-    if (emailToReset == null || emailToReset.isEmpty) return;
+    if (submittedId == null || submittedId.isEmpty) return;
 
     try {
-      await SupabaseService.resetPassword(emailToReset);
+      bool sentEmail = false;
+      if (submittedId.contains('@') && !submittedId.toLowerCase().endsWith('@vendor.siyasolar.com')) {
+        await SupabaseService.resetPassword(submittedId);
+        sentEmail = true;
+      }
+      try {
+        await SupabaseService.client.rpc('request_sub_vendor_password_reset', params: {
+          'p_identifier': submittedId,
+        });
+      } catch (_) {}
+
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Password reset link sent to $emailToReset. Check your inbox.'),
+            content: Text(
+              sentEmail
+                  ? 'Password reset email sent to $submittedId and Admin notified.'
+                  : 'Password reset request notified to SIYA ONE Admin. Admin will share your new password.',
+            ),
             backgroundColor: const Color(0xFF059669),
           ),
         );
@@ -219,12 +236,39 @@ class _MobileLoginScreenState extends State<MobileLoginScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to send reset link: ${e.toString().replaceAll('Exception: ', '')}'),
+            content: Text('Reset failed: ${e.toString().replaceAll('Exception: ', '')}'),
             backgroundColor: Theme.of(context).colorScheme.error,
           ),
         );
       }
     }
+  }
+
+  void _handleContactAdmin() {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.support_agent, color: Color(0xFF0D2B6F)),
+            SizedBox(width: 8),
+            Text('Contact SIYA ONE Admin'),
+          ],
+        ),
+        content: const Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('SIYA INFOTECH & SOLAR ENERGY', style: TextStyle(fontWeight: FontWeight.bold)),
+            SizedBox(height: 8),
+            Text('For Sub-Vendor Login Activation, Password Reset, or Account Support, please contact your SIYA ONE Administrator or submit a Reset Request via Forgot Password.'),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+        ],
+      ),
+    );
   }
 
   void _bypassForDevDemo() {
@@ -456,6 +500,12 @@ class _MobileLoginScreenState extends State<MobileLoginScreen> {
                                     ),
                                   )
                                 : const Text('Sign In', style: TextStyle(fontSize: 16)),
+                          ),
+                          const SizedBox(height: 8),
+                          OutlinedButton.icon(
+                            onPressed: _isLoading ? null : _handleContactAdmin,
+                            icon: const Icon(Icons.support_agent, size: 18),
+                            label: const Text('Contact Admin'),
                           ),
                         ],
                       ),

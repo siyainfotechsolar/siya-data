@@ -18,6 +18,7 @@ class SubVendor {
   final bool isActive;
   final String status; // 'Active', 'Inactive', 'Blocked'
   final String? notes;
+  final DateTime? lastLoginAt;
   final DateTime? createdAt;
   final DateTime? updatedAt;
   final String? createdBy;
@@ -42,6 +43,7 @@ class SubVendor {
     this.isActive = true,
     this.status = 'Active',
     this.notes,
+    this.lastLoginAt,
     this.createdAt,
     this.updatedAt,
     this.createdBy,
@@ -70,6 +72,7 @@ class SubVendor {
       isActive: json['is_active'] as bool? ?? true,
       status: json['status'] as String? ?? 'Active',
       notes: json['notes'] as String?,
+      lastLoginAt: json['last_login_at'] != null ? DateTime.tryParse(json['last_login_at'].toString()) : null,
       createdAt: json['created_at'] != null ? DateTime.tryParse(json['created_at'] as String) : null,
       updatedAt: json['updated_at'] != null ? DateTime.tryParse(json['updated_at'] as String) : null,
       createdBy: json['created_by'] as String?,
@@ -97,6 +100,7 @@ class SubVendor {
       'is_active': isActive,
       'status': status,
       if (notes != null) 'notes': notes,
+      if (lastLoginAt != null) 'last_login_at': lastLoginAt!.toIso8601String(),
       if (createdAt != null) 'created_at': createdAt!.toIso8601String(),
       if (updatedAt != null) 'updated_at': updatedAt!.toIso8601String(),
       if (createdBy != null) 'created_by': createdBy,
@@ -123,6 +127,7 @@ class SubVendor {
     bool? isActive,
     String? status,
     String? notes,
+    DateTime? lastLoginAt,
     DateTime? createdAt,
     DateTime? updatedAt,
     String? createdBy,
@@ -147,6 +152,7 @@ class SubVendor {
       isActive: isActive ?? this.isActive,
       status: status ?? this.status,
       notes: notes ?? this.notes,
+      lastLoginAt: lastLoginAt ?? this.lastLoginAt,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       createdBy: createdBy ?? this.createdBy,

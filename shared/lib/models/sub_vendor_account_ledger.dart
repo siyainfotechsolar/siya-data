@@ -25,9 +25,19 @@ class SubVendorAccountLedgerEntry {
   final String paymentMode; // 'Bank Transfer', 'NEFT/RTGS', 'UPI', 'Cheque', 'Cash', 'Inventory'
   final String particulars;
   final String? remarks;
+  final double taxableAmount;
+  final double gstAmount;
+  final double cgstAmount;
+  final double sgstAmount;
+  final double igstAmount;
+  final String? attachmentUrl;
+  final String? attachmentName;
   final String status; // 'Active', 'Cancelled'
   final DateTime? cancelledAt;
   final String? cancellationReason;
+  final String? editReason;
+  final String? editedBy;
+  final DateTime? editedAt;
   final DateTime? createdAt;
   final DateTime? updatedAt;
   final String? createdBy;
@@ -47,9 +57,19 @@ class SubVendorAccountLedgerEntry {
     this.paymentMode = 'Bank Transfer',
     required this.particulars,
     this.remarks,
+    this.taxableAmount = 0.0,
+    this.gstAmount = 0.0,
+    this.cgstAmount = 0.0,
+    this.sgstAmount = 0.0,
+    this.igstAmount = 0.0,
+    this.attachmentUrl,
+    this.attachmentName,
     this.status = 'Active',
     this.cancelledAt,
     this.cancellationReason,
+    this.editReason,
+    this.editedBy,
+    this.editedAt,
     this.createdAt,
     this.updatedAt,
     this.createdBy,
@@ -109,9 +129,19 @@ class SubVendorAccountLedgerEntry {
       paymentMode: json['payment_mode']?.toString() ?? 'Bank Transfer',
       particulars: json['particulars']?.toString() ?? '',
       remarks: json['remarks']?.toString(),
+      taxableAmount: (json['taxable_amount'] as num?)?.toDouble() ?? 0.0,
+      gstAmount: (json['gst_amount'] as num?)?.toDouble() ?? 0.0,
+      cgstAmount: (json['cgst_amount'] as num?)?.toDouble() ?? 0.0,
+      sgstAmount: (json['sgst_amount'] as num?)?.toDouble() ?? 0.0,
+      igstAmount: (json['igst_amount'] as num?)?.toDouble() ?? 0.0,
+      attachmentUrl: json['attachment_url']?.toString(),
+      attachmentName: json['attachment_name']?.toString(),
       status: json['status']?.toString() ?? 'Active',
       cancelledAt: json['cancelled_at'] != null ? DateTime.tryParse(json['cancelled_at'].toString()) : null,
       cancellationReason: json['cancellation_reason']?.toString(),
+      editReason: json['edit_reason']?.toString(),
+      editedBy: json['edited_by']?.toString(),
+      editedAt: json['edited_at'] != null ? DateTime.tryParse(json['edited_at'].toString()) : null,
       createdAt: json['created_at'] != null ? DateTime.tryParse(json['created_at'].toString()) : null,
       updatedAt: json['updated_at'] != null ? DateTime.tryParse(json['updated_at'].toString()) : null,
       createdBy: json['created_by']?.toString(),
@@ -133,9 +163,19 @@ class SubVendorAccountLedgerEntry {
         'payment_mode': paymentMode,
         'particulars': particulars,
         if (remarks != null) 'remarks': remarks,
+        'taxable_amount': taxableAmount,
+        'gst_amount': gstAmount,
+        'cgst_amount': cgstAmount,
+        'sgst_amount': sgstAmount,
+        'igst_amount': igstAmount,
+        if (attachmentUrl != null) 'attachment_url': attachmentUrl,
+        if (attachmentName != null) 'attachment_name': attachmentName,
         'status': status,
         if (cancelledAt != null) 'cancelled_at': cancelledAt!.toIso8601String(),
         if (cancellationReason != null) 'cancellation_reason': cancellationReason,
+        if (editReason != null) 'edit_reason': editReason,
+        if (editedBy != null) 'edited_by': editedBy,
+        if (editedAt != null) 'edited_at': editedAt!.toIso8601String(),
         if (createdAt != null) 'created_at': createdAt!.toIso8601String(),
         if (updatedAt != null) 'updated_at': updatedAt!.toIso8601String(),
         if (createdBy != null) 'created_by': createdBy,
@@ -156,9 +196,19 @@ class SubVendorAccountLedgerEntry {
     String? paymentMode,
     String? particulars,
     String? remarks,
+    double? taxableAmount,
+    double? gstAmount,
+    double? cgstAmount,
+    double? sgstAmount,
+    double? igstAmount,
+    String? attachmentUrl,
+    String? attachmentName,
     String? status,
     DateTime? cancelledAt,
     String? cancellationReason,
+    String? editReason,
+    String? editedBy,
+    DateTime? editedAt,
     DateTime? createdAt,
     DateTime? updatedAt,
     String? createdBy,
@@ -178,9 +228,19 @@ class SubVendorAccountLedgerEntry {
       paymentMode: paymentMode ?? this.paymentMode,
       particulars: particulars ?? this.particulars,
       remarks: remarks ?? this.remarks,
+      taxableAmount: taxableAmount ?? this.taxableAmount,
+      gstAmount: gstAmount ?? this.gstAmount,
+      cgstAmount: cgstAmount ?? this.cgstAmount,
+      sgstAmount: sgstAmount ?? this.sgstAmount,
+      igstAmount: igstAmount ?? this.igstAmount,
+      attachmentUrl: attachmentUrl ?? this.attachmentUrl,
+      attachmentName: attachmentName ?? this.attachmentName,
       status: status ?? this.status,
       cancelledAt: cancelledAt ?? this.cancelledAt,
       cancellationReason: cancellationReason ?? this.cancellationReason,
+      editReason: editReason ?? this.editReason,
+      editedBy: editedBy ?? this.editedBy,
+      editedAt: editedAt ?? this.editedAt,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       createdBy: createdBy ?? this.createdBy,

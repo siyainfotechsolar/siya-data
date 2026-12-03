@@ -158,7 +158,7 @@ class SubVendorService {
     }
   }
 
-  /// Fetch active Material Outward Dispatches (with line items) for this sub-vendor
+  /// Fetch Material Outward Dispatches (both Active and Cancelled for Spec 15 audit transparency)
   static Future<List<SubVendorMaterialOutward>> fetchVendorMaterialOutwards(String vendorId) async {
     final client = _client;
     if (client == null) return [];
@@ -167,7 +167,6 @@ class SubVendorService {
           .from('sub_vendor_material_outwards')
           .select('*, sub_vendor_material_outward_items(*)')
           .eq('vendor_id', vendorId)
-          .eq('status', 'Active')
           .order('outward_date', ascending: false);
 
       final List<dynamic> data = response as List<dynamic>;
@@ -211,8 +210,12 @@ class SubVendorService {
     }
   }
 
-  /// Fetch active passbook ledger entries (Advances, Direct Material Payments, Refunds)
-  static Future<List<SubVendorAccountLedgerEntry>> fetchVendorLedgerEntries(String vendorId) async {
+  /// Fetch passbook ledger entries (Active + Cancelled for Spec 15 & Sync parity),
+  /// merging non-mirrored Active outwards cleanly without double-counting.
+  static Future<List<SubVendorAccountLedgerEntry>> fetchVendorLedgerEntries(
+    String vendorId, {
+    List<SubVendorMaterialOutward>? preloadedOutwards,
+  }) async {
     final client = _client;
     if (client == null) return [];
     try {
@@ -220,13 +223,71 @@ class SubVendorService {
           .from('sub_vendor_account_ledger')
           .select('*')
           .eq('vendor_id', vendorId)
-          .eq('status', 'Active')
-          .order('transaction_date', ascending: false)
-          .order('created_at', ascending: false);
+          .order('transaction_date', ascending: true)
+          .order('created_at', ascending: true);
       final List<dynamic> data = response as List<dynamic>;
-      return data
-          .map((e) => SubVendorAccountLedgerEntry.fromJson(Map<String, dynamic>.from(e as Map)))
+      final directRows = data
+          .map((e) => SubVendorFinancialEngine.normalizeLedgerEntryPolarity(
+                SubVendorAccountLedgerEntry.fromJson(Map<String, dynamic>.from(e as Map)),
+              ))
           .toList();
+
+      final outwards = preloadedOutwards ?? await fetchVendorMaterialOutwards(vendorId);
+      final Set<String> mirroredRefIds = {
+        for (final e in directRows)
+          if (e.referenceId != null && e.referenceId!.isNotEmpty) e.referenceId!,
+      };
+      final Set<String> mirroredRefNos = {
+        for (final e in directRows)
+          if (e.transactionType.toUpperCase() == 'MATERIAL_OUTWARD' && e.referenceNumber.trim().isNotEmpty)
+            e.referenceNumber.trim().toUpperCase(),
+      };
+
+      final List<SubVendorAccountLedgerEntry> combined = List.from(directRows);
+      for (final o in outwards) {
+        if (!o.isActive) continue;
+        final refUp = o.outwardNumber.trim().toUpperCase();
+        if (mirroredRefIds.contains(o.id) || (refUp.isNotEmpty && mirroredRefNos.contains(refUp))) {
+          continue;
+        }
+        if (o.totalValue <= 0) continue;
+        combined.add(SubVendorAccountLedgerEntry(
+          id: 'mo_${o.id}',
+          vendorId: o.vendorId,
+          vendorName: o.vendorName,
+          transactionDate: o.outwardDate,
+          transactionType: 'MATERIAL_OUTWARD',
+          category: 'MATERIAL',
+          debitAmount: o.totalValue,
+          referenceNumber: o.outwardNumber,
+          referenceId: o.id,
+          paymentMode: 'Inventory',
+          particulars: 'Material Outward Dispatch (${o.totalItems} items, Qty: ${o.totalQuantity})',
+          remarks: o.remarks,
+          status: o.status,
+          createdAt: o.createdAt ?? o.outwardDate,
+          updatedAt: o.updatedAt,
+        ));
+      }
+
+      combined.sort((a, b) {
+        final dCmp = SubVendorFinancialEngine.normalizeDate(a.transactionDate)
+            .compareTo(SubVendorFinancialEngine.normalizeDate(b.transactionDate));
+        if (dCmp != 0) return dCmp;
+        return (a.createdAt ?? a.transactionDate).compareTo(b.createdAt ?? b.transactionDate);
+      });
+
+      int runningPaise = 0;
+      for (var i = 0; i < combined.length; i++) {
+        final e = combined[i];
+        if (e.isActive) {
+          runningPaise += SubVendorFinancialEngine.toPaise(e.creditAmount) -
+              SubVendorFinancialEngine.toPaise(e.debitAmount);
+        }
+        combined[i] = e.copyWith(runningBalance: SubVendorFinancialEngine.fromPaise(runningPaise));
+      }
+
+      return combined;
     } catch (e) {
       debugPrint('Notice: fetchVendorLedgerEntries check ($e)');
       return [];
@@ -483,5 +544,137 @@ class SubVendorService {
       debugPrint('Error in SubVendorService.fetchSiteSettlement: $e');
       return null;
     }
+  }
+
+  // ============================================================================
+  // 8. SUB VENDOR PORTAL: LAST LOGIN, NOTIFICATIONS, QUERIES, AUDIT, ATTACHMENTS
+  // ============================================================================
+  static Future<void> recordLastLogin() async {
+    final client = _client;
+    if (client == null) return;
+    try {
+      await client.rpc('record_sub_vendor_login');
+    } catch (_) {}
+  }
+
+  static Future<List<SubVendorNotification>> fetchNotifications(String vendorId) async {
+    final client = _client;
+    if (client == null) return [];
+    try {
+      final res = await client
+          .from('sub_vendor_notifications')
+          .select('*')
+          .eq('vendor_id', vendorId)
+          .order('created_at', ascending: false)
+          .limit(150);
+      return (res as List<dynamic>)
+          .map((e) => SubVendorNotification.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+    } catch (e) {
+      debugPrint('Notice: fetchNotifications ($e)');
+      return [];
+    }
+  }
+
+  static Future<void> markNotificationRead(String notificationId) async {
+    final client = _client;
+    if (client == null) return;
+    try {
+      await client.from('sub_vendor_notifications').update({
+        'is_read': true,
+        'read_at': DateTime.now().toUtc().toIso8601String(),
+      }).eq('id', notificationId);
+    } catch (_) {}
+  }
+
+  static Future<void> markAllNotificationsRead(String vendorId) async {
+    final client = _client;
+    if (client == null) return;
+    try {
+      await client
+          .from('sub_vendor_notifications')
+          .update({'is_read': true, 'read_at': DateTime.now().toUtc().toIso8601String()})
+          .eq('vendor_id', vendorId)
+          .eq('is_read', false);
+    } catch (_) {}
+  }
+
+  static Future<List<SubVendorQuery>> fetchQueries(String vendorId) async {
+    final client = _client;
+    if (client == null) return [];
+    try {
+      final res = await client
+          .from('sub_vendor_queries')
+          .select('*, sub_vendor_query_messages(*)')
+          .eq('vendor_id', vendorId)
+          .order('updated_at', ascending: false);
+      return (res as List<dynamic>)
+          .map((e) => SubVendorQuery.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+    } catch (e) {
+      debugPrint('Notice: fetchQueries ($e)');
+      return [];
+    }
+  }
+
+  static Future<void> submitQuery({
+    required String category,
+    required String subject,
+    required String description,
+    String? referenceNumber,
+  }) async {
+    final client = _client;
+    if (client == null) throw StateError('Not connected');
+    await client.rpc('submit_sub_vendor_query', params: {
+      'p_category': category,
+      'p_subject': subject,
+      'p_description': description,
+      if (referenceNumber != null && referenceNumber.trim().isNotEmpty)
+        'p_reference_number': referenceNumber.trim(),
+    });
+  }
+
+  static Future<void> addQueryMessage({
+    required String queryId,
+    required String vendorId,
+    required String vendorName,
+    required String message,
+  }) async {
+    final client = _client;
+    if (client == null) return;
+    await client.from('sub_vendor_query_messages').insert({
+      'query_id': queryId,
+      'vendor_id': vendorId,
+      'sender_role': 'sub_vendor',
+      'sender_id': SupabaseService.currentUser?.id,
+      'sender_name': vendorName,
+      'message': message.trim(),
+    });
+  }
+
+  static Future<List<SubVendorTransactionAudit>> fetchTransactionAudits(String vendorId) async {
+    final client = _client;
+    if (client == null) return [];
+    try {
+      final res = await client
+          .from('sub_vendor_transaction_audit')
+          .select('*')
+          .eq('vendor_id', vendorId)
+          .order('created_at', ascending: false)
+          .limit(200);
+      return (res as List<dynamic>)
+          .map((e) => SubVendorTransactionAudit.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+    } catch (e) {
+      debugPrint('Notice: fetchTransactionAudits ($e)');
+      return [];
+    }
+  }
+
+  static Future<String?> getSignedAttachmentUrl(String storagePath) async {
+    final client = _client;
+    if (client == null) return null;
+    if (storagePath.startsWith('http')) return storagePath;
+    return await client.storage.from('sub-vendor-documents').createSignedUrl(storagePath, 3600);
   }
 }

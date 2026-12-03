@@ -345,20 +345,25 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          home: SubVendorMobileDashboardScreen(preloadedVendor: testVendor),
+          home: SubVendorMobileDashboardScreen(
+            preloadedVendor: testVendor,
+            preloadedAssignments: const [],
+          ),
         ),
       );
-      await tester.pump();
+      await tester.pumpAndSettle();
 
       // Verify Header & Vendor details
       expect(find.text('Omkar Solar Tech'), findsOneWidget);
       expect(find.textContaining('SIYA-VND-088'), findsOneWidget);
 
-      // Verify 4 Mobile Tabs
-      expect(find.text('Sites'), findsOneWidget);
-      expect(find.text('Materials'), findsOneWidget);
-      expect(find.text('Payouts'), findsOneWidget);
-      expect(find.text('Profile'), findsOneWidget);
+      // Verify Spec Mobile Portal Tabs & KPIs
+      expect(find.descendant(of: find.byType(TabBar), matching: find.text('Dashboard')), findsOneWidget);
+      expect(find.descendant(of: find.byType(TabBar), matching: find.text('My Sites (0)')), findsOneWidget);
+      expect(find.descendant(of: find.byType(TabBar), matching: find.text('Material Outward')), findsOneWidget);
+      expect(find.text('Total Assigned Sites'), findsOneWidget);
+      expect(find.text('Material Receivable Balance'), findsOneWidget);
+      expect(find.text('Advance / Deposit Balance'), findsOneWidget);
     });
 
     // -------------------------------------------------------------------------
@@ -543,24 +548,15 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.ensureVisible(find.text('Payouts'));
-      await tester.tap(find.text('Payouts'));
+      final paymentsTab = find.descendant(of: find.byType(TabBar), matching: find.text('Payments'));
+      await tester.ensureVisible(paymentsTab);
+      await tester.tap(paymentsTab);
       await tester.pumpAndSettle();
 
-      expect(find.text('No payout or advance transactions recorded yet.'), findsNothing);
-      await tester.scrollUntilVisible(
-        find.textContaining('Working Capital Advance'),
-        200.0,
-        scrollable: find.byType(Scrollable).last,
-      );
-      expect(find.textContaining('Working Capital Advance'), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.textContaining('Direct Material Settlement Payment'),
-        200.0,
-        scrollable: find.byType(Scrollable).last,
-      );
-      expect(find.textContaining('Direct Material Settlement Payment'), findsOneWidget);
-      expect(find.textContaining('Mirrored payout'), findsNothing);
+      expect(find.text('No payment records yet.'), findsNothing);
+      expect(find.textContaining('UTR-ADV-150'), findsOneWidget);
+      expect(find.textContaining('UTR-MAT-200'), findsOneWidget);
+      expect(find.textContaining('MIRROR-99'), findsNothing);
     });
 
     test('9. VendorSiteAssignment parses loan sites under customer or consumer_records join without defaulting to Cash', () {
@@ -587,7 +583,7 @@ void main() {
       expect(loanSiteFromMobileJoin.effectiveSiteAmount, equals(210000.0));
     });
 
-    testWidgets('10. Tapping material card on Materials tab opens detailed breakdown bottom sheet', (WidgetTester tester) async {
+    testWidgets('10. Material Outward tab expands GST breakup and preserves Cancelled status visibility', (WidgetTester tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() => tester.view.resetPhysicalSize());
@@ -609,9 +605,13 @@ void main() {
         vendorId: vid,
         vendorName: 'Dhanshree solar',
         outwardDate: DateTime(2026, 11, 27),
+        taxSupplyType: 'INTRA_STATE',
+        gstMode: 'EXCLUSIVE',
         totalItems: 1,
         totalQuantity: 6.0,
         subtotal: 90294.0,
+        totalCgst: 2257.35,
+        totalSgst: 2257.35,
         totalGst: 4514.70,
         totalValue: 94808.70,
         status: 'Active',
@@ -625,39 +625,58 @@ void main() {
             unitRate: 15049.0,
             baseAmount: 90294.0,
             gstPercentage: 5.0,
+            cgstPercentage: 2.5,
+            cgstAmount: 2257.35,
+            sgstPercentage: 2.5,
+            sgstAmount: 2257.35,
             gstAmount: 4514.70,
             totalPrice: 94808.70,
           ),
         ],
       );
 
+      final cancelledOutward = SubVendorMaterialOutward(
+        id: 'out-2',
+        outwardNumber: 'OUT-20261128-0002',
+        vendorId: vid,
+        vendorName: 'Dhanshree solar',
+        outwardDate: DateTime(2026, 11, 28),
+        totalItems: 1,
+        totalQuantity: 1.0,
+        subtotal: 1000.0,
+        totalGst: 50.0,
+        totalValue: 1050.0,
+        status: 'Cancelled',
+        cancellationReason: 'Wrong dispatch quantity',
+      );
+
       await tester.pumpWidget(
         MaterialApp(
           home: SubVendorMobileDashboardScreen(
             preloadedVendor: testVendor,
-            preloadedOutwards: [outward],
+            preloadedOutwards: [outward, cancelledOutward],
           ),
         ),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Materials'));
+      final matTab = find.descendant(of: find.byType(TabBar), matching: find.text('Material Outward'));
+      await tester.ensureVisible(matTab);
+      await tester.tap(matTab);
+      await tester.pumpAndSettle();
+
+      expect(find.text('OUT-20261127-0001'), findsOneWidget);
+      expect(find.text('OUT-20261128-0002'), findsOneWidget);
+      expect(find.textContaining('Wrong dispatch quantity'), findsOneWidget);
+
+      await tester.tap(find.text('OUT-20261127-0001'));
       await tester.pumpAndSettle();
 
       expect(find.text('waree 585w panel'), findsOneWidget);
-      await tester.tap(find.text('waree 585w panel'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Outward Dispatch Line Items (OUT-20261127-0001)'), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.text('Dispatch Grand Total'),
-        200.0,
-        scrollable: find.byType(Scrollable).last,
-      );
-      expect(find.text('Dispatch Grand Total'), findsOneWidget);
+      expect(find.textContaining('CGST'), findsWidgets);
     });
 
-    testWidgets('11. Site detail sheet shows outward-linked site materials just like direct site issues', (WidgetTester tester) async {
+    testWidgets('11. My Sites renders flat read-only list ONLY with zero Site Details Screen or Installation Tracking', (WidgetTester tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() => tester.view.resetPhysicalSize());
@@ -673,7 +692,7 @@ void main() {
         status: 'Active',
       );
       final assignment = VendorSiteAssignment(
-        id: 'asg-vipula',
+        id: 'asg-vipula-1234',
         vendorId: vid,
         customerId: 'cust-vipula',
         assignedDate: DateTime(2026, 12, 1),
@@ -682,37 +701,8 @@ void main() {
         vendorCharges: 3000.0,
         customerName: 'vipula khairnar',
         consumerNo: '0902731273',
+        customerAddress: 'Chimthane, Dhule',
         status: 'Assigned',
-      );
-      final outwardLinked = SubVendorMaterialOutward(
-        id: 'out-vipula-1',
-        outwardNumber: 'OUT-20261127-0001',
-        vendorId: vid,
-        vendorName: 'Dhanshree solar',
-        assignmentId: 'asg-vipula',
-        customerId: 'cust-vipula',
-        customerName: 'vipula khairnar',
-        outwardDate: DateTime(2026, 11, 27),
-        totalItems: 1,
-        totalQuantity: 6.0,
-        subtotal: 90294.0,
-        totalGst: 4514.70,
-        totalValue: 94808.70,
-        status: 'Active',
-        items: [
-          SubVendorMaterialOutwardItem(
-            id: 'oi-vipula-1',
-            outwardId: 'out-vipula-1',
-            materialName: 'waree 585w panel',
-            unit: 'NOS',
-            quantity: 6,
-            unitRate: 15049.0,
-            baseAmount: 90294.0,
-            gstPercentage: 5.0,
-            gstAmount: 4514.70,
-            totalPrice: 94808.70,
-          ),
-        ],
       );
 
       await tester.pumpWidget(
@@ -720,25 +710,29 @@ void main() {
           home: SubVendorMobileDashboardScreen(
             preloadedVendor: testVendor,
             preloadedAssignments: [assignment],
-            preloadedOutwards: [outwardLinked],
           ),
         ),
       );
       await tester.pumpAndSettle();
 
+      await tester.ensureVisible(find.textContaining('My Sites'));
+      await tester.tap(find.textContaining('My Sites'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('vipula khairnar'), findsOneWidget);
+      expect(find.textContaining('0902731273'), findsOneWidget);
+      expect(find.textContaining('3.0 kW'), findsOneWidget);
+      expect(find.textContaining('Chimthane, Dhule'), findsOneWidget);
+
+      // Tapping a site card must NOT open a Site Details sheet or installation actions
       await tester.tap(find.text('vipula khairnar'));
       await tester.pumpAndSettle();
 
-      await tester.scrollUntilVisible(
-        find.text('waree 585w panel'),
-        200.0,
-        scrollable: find.byType(Scrollable).last,
-      );
-      expect(find.text('waree 585w panel'), findsOneWidget);
-      expect(find.text('No material transactions recorded yet for this site.'), findsNothing);
+      expect(find.text('Mark Site Work as Completed'), findsNothing);
+      expect(find.text('Site Details'), findsNothing);
     });
 
-    testWidgets('12. Ledger tab shows Passbook Ledger entries and Customer Payments list', (WidgetTester tester) async {
+    testWidgets('12. Ledger shows separated A/B/C accounts and excludes CRM customer cash collections', (WidgetTester tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() => tester.view.resetPhysicalSize());
@@ -753,58 +747,84 @@ void main() {
         defaultRatePerKw: 1000.0,
         status: 'Active',
       );
-      final assignment = VendorSiteAssignment(
-        id: 'asg-vipula-l',
-        vendorId: vid,
-        customerId: 'cust-vipula-l',
-        assignedDate: DateTime(2026, 12, 1),
-        siteCapacityKw: 3.0,
-        ratePerKw: 1000.0,
-        vendorCharges: 3000.0,
-        paymentType: 'Bank Loan Customer',
-        customerName: 'vipula khairnar',
-        consumerNo: '0902731273',
-        status: 'Assigned',
-      );
-      final customerPayment = VendorCustomerPayment(
-        id: 'cp-1',
-        assignmentId: 'asg-vipula-l',
-        vendorId: vid,
-        customerId: 'cust-vipula-l',
-        paymentType: 'BANK_LOAN',
-        paymentStage: 'LOAN_CREDIT',
-        amount: 120000.0,
-        paymentDate: DateTime(2026, 11, 29),
-        paymentMode: 'NEFT',
-        referenceNumber: 'UTR-LOAN-120',
-        customerName: 'vipula khairnar',
-        consumerNo: '0902731273',
-        status: 'Approved',
-      );
+      final ledger = [
+        SubVendorAccountLedgerEntry(
+          id: 'l-out-1',
+          vendorId: vid,
+          vendorName: 'Dhanshree solar',
+          transactionDate: DateTime(2026, 11, 20),
+          transactionType: 'MATERIAL_OUTWARD',
+          category: 'MATERIAL',
+          debitAmount: 100000.0,
+          referenceNumber: 'OUT-20261120-0001',
+          particulars: 'Material Outward Dispatch',
+        ),
+        SubVendorAccountLedgerEntry(
+          id: 'l-pay-1',
+          vendorId: vid,
+          vendorName: 'Dhanshree solar',
+          transactionDate: DateTime(2026, 11, 21),
+          transactionType: 'MATERIAL_PAYMENT',
+          category: 'MATERIAL',
+          creditAmount: 40000.0,
+          referenceNumber: 'UTR-PAY-40',
+          particulars: 'Material Payment Received',
+        ),
+        SubVendorAccountLedgerEntry(
+          id: 'l-adv-1',
+          vendorId: vid,
+          vendorName: 'Dhanshree solar',
+          transactionDate: DateTime(2026, 11, 22),
+          transactionType: 'ADVANCE_GIVEN',
+          category: 'ADVANCE',
+          debitAmount: 25000.0,
+          referenceNumber: 'UTR-ADV-25',
+          particulars: 'Advance Given',
+        ),
+        SubVendorAccountLedgerEntry(
+          id: 'l-ref-1',
+          vendorId: vid,
+          vendorName: 'Dhanshree solar',
+          transactionDate: DateTime(2026, 11, 23),
+          transactionType: 'ADVANCE_REFUND',
+          category: 'ADVANCE',
+          creditAmount: 5000.0,
+          referenceNumber: 'UTR-REF-05',
+          particulars: 'Advance / Deposit Refund Received',
+        ),
+        // Customer payment mirror entry excluded from pure vendor portal view
+        SubVendorAccountLedgerEntry(
+          id: 'cp_cust_1',
+          vendorId: vid,
+          vendorName: 'Dhanshree solar',
+          transactionDate: DateTime(2026, 11, 29),
+          transactionType: 'MATERIAL_PAYMENT',
+          category: 'MATERIAL',
+          creditAmount: 120000.0,
+          referenceNumber: 'UTR-LOAN-120',
+          particulars: 'Bank Loan Credited - vipula khairnar',
+        ),
+      ];
 
       await tester.pumpWidget(
         MaterialApp(
           home: SubVendorMobileDashboardScreen(
             preloadedVendor: testVendor,
-            preloadedAssignments: [assignment],
-            preloadedCustomerPayments: [customerPayment],
+            preloadedLedgerEntries: ledger,
           ),
         ),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Ledger'));
+      final ledgerTab = find.descendant(of: find.byType(TabBar), matching: find.text('Account Ledger'));
+      await tester.ensureVisible(ledgerTab);
+      await tester.tap(ledgerTab);
       await tester.pumpAndSettle();
 
-      expect(find.text('ACCOUNT PASSBOOK LEDGER'), findsOneWidget);
-      expect(find.textContaining('Bank Loan Credited - vipula khairnar'), findsOneWidget);
-
-      await tester.tap(find.text('Customer Payments'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('CUSTOMER PAYMENTS & BANK LOAN RECEIPTS'), findsOneWidget);
-      expect(find.text('vipula khairnar'), findsOneWidget);
-      expect(find.textContaining('UTR-LOAN-120'), findsOneWidget);
+      expect(find.text('A. Material Account'), findsOneWidget);
+      expect(find.text('B. Advance / Deposit Account'), findsOneWidget);
+      expect(find.text('C. Net Outstanding'), findsOneWidget);
+      expect(find.textContaining('UTR-LOAN-120'), findsNothing);
     });
   });
 }

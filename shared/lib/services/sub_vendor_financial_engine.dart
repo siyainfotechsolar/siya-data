@@ -12,16 +12,34 @@ class MaterialOutwardRowCalculation {
   final double quantity;
   final double ratePerUnit;
   final double gstPercentage;
+  final String gstMode; // 'EXCLUSIVE' | 'INCLUSIVE'
+  final String taxSupplyType; // 'INTRA_STATE' | 'INTER_STATE'
+  final String taxCategory; // 'TAXABLE' | 'EXEMPT' | 'NIL_RATED'
   final double baseAmount;
   final double gstAmount;
+  final double cgstPercentage;
+  final double cgstAmount;
+  final double sgstPercentage;
+  final double sgstAmount;
+  final double igstPercentage;
+  final double igstAmount;
   final double finalAmount;
 
   const MaterialOutwardRowCalculation({
     required this.quantity,
     required this.ratePerUnit,
     required this.gstPercentage,
+    this.gstMode = 'EXCLUSIVE',
+    this.taxSupplyType = 'INTRA_STATE',
+    this.taxCategory = 'TAXABLE',
     required this.baseAmount,
     required this.gstAmount,
+    this.cgstPercentage = 0.0,
+    this.cgstAmount = 0.0,
+    this.sgstPercentage = 0.0,
+    this.sgstAmount = 0.0,
+    this.igstPercentage = 0.0,
+    this.igstAmount = 0.0,
     required this.finalAmount,
   });
 }
@@ -31,6 +49,9 @@ class MaterialOutwardTotalsCalculation {
   final int totalItems;
   final double totalQuantity;
   final double subtotal;
+  final double totalCgst;
+  final double totalSgst;
+  final double totalIgst;
   final double totalGst;
   final double grandTotal;
   final Map<double, double> gstByRate;
@@ -39,6 +60,9 @@ class MaterialOutwardTotalsCalculation {
     required this.totalItems,
     required this.totalQuantity,
     required this.subtotal,
+    this.totalCgst = 0.0,
+    this.totalSgst = 0.0,
+    this.totalIgst = 0.0,
     required this.totalGst,
     required this.grandTotal,
     this.gstByRate = const {},
@@ -142,22 +166,26 @@ class SubVendorSeparatedBalances {
   final double totalDebit;
   final double netBalance; // Opening + Credit - Debit (+ Cr = Payable, - Dr = Receivable)
 
+  final double openingMaterialReceivable;
   final double totalMaterialOutward;
   final double totalMaterialPaymentsReceived;
-  final double materialReceivableBalance; // Outward - Payments Received (+ = Receivable from Vendor)
+  final double materialReceivableBalance; // Closing Material Receivable (+ = Receivable from Vendor)
 
+  final double openingAdvanceBalance;
   final double totalAdvanceGiven;
   final double totalAdvanceRefundReceived;
-  final double advanceBalance; // Advance Given - Advance Refund (+ = Advance lying with Vendor)
+  final double advanceBalance; // Closing Advance Balance (+ = Advance lying with Vendor)
 
   const SubVendorSeparatedBalances({
     this.openingBalance = 0.0,
     required this.totalCredit,
     required this.totalDebit,
     required this.netBalance,
+    this.openingMaterialReceivable = 0.0,
     required this.totalMaterialOutward,
     required this.totalMaterialPaymentsReceived,
     required this.materialReceivableBalance,
+    this.openingAdvanceBalance = 0.0,
     required this.totalAdvanceGiven,
     required this.totalAdvanceRefundReceived,
     required this.advanceBalance,
@@ -165,6 +193,62 @@ class SubVendorSeparatedBalances {
 
   bool get isPayable => netBalance > 0.001;
   bool get isReceivable => netBalance < -0.001;
+  double get closingMaterialReceivable => materialReceivableBalance;
+  double get closingAdvanceBalance => advanceBalance;
+}
+
+/// Monthly Account Statement data calculated deterministically from the centralized engine.
+class SubVendorMonthlyStatement {
+  final int year;
+  final int month;
+  final String monthLabel;
+  final double openingMaterialReceivable;
+  final double openingAdvanceBalance;
+  final double openingNetBalance;
+  final int outwardCount;
+  final double totalTaxableAmount;
+  final double totalCgst;
+  final double totalSgst;
+  final double totalIgst;
+  final double totalGst;
+  final double totalMaterialValue;
+  final double totalMaterialPaymentReceived;
+  final double totalAdvanceGiven;
+  final double totalAdvanceRefundReceived;
+  final double closingMaterialReceivable;
+  final double closingAdvanceBalance;
+  final double closingNetBalance;
+  final Map<double, double> gstByRate;
+  final List<SubVendorMaterialOutward> outwards;
+  final List<SubVendorAccountLedgerEntry> ledgerEntries;
+
+  const SubVendorMonthlyStatement({
+    required this.year,
+    required this.month,
+    required this.monthLabel,
+    required this.openingMaterialReceivable,
+    required this.openingAdvanceBalance,
+    required this.openingNetBalance,
+    required this.outwardCount,
+    required this.totalTaxableAmount,
+    required this.totalCgst,
+    required this.totalSgst,
+    required this.totalIgst,
+    required this.totalGst,
+    required this.totalMaterialValue,
+    required this.totalMaterialPaymentReceived,
+    required this.totalAdvanceGiven,
+    required this.totalAdvanceRefundReceived,
+    required this.closingMaterialReceivable,
+    required this.closingAdvanceBalance,
+    required this.closingNetBalance,
+    this.gstByRate = const {},
+    this.outwards = const [],
+    this.ledgerEntries = const [],
+  });
+
+  bool get isNetReceivable => closingNetBalance < -0.001;
+  bool get isNetPayable => closingNetBalance > 0.001;
 }
 
 /// Centralized, decimal-safe Calculation & Reconciliation Engine for the entire
@@ -285,33 +369,79 @@ class SubVendorFinancialEngine {
   // ---------------------------------------------------------------------------
 
   /// Calculates a single Material Outward row with exact 2-decimal rounding:
-  /// Base = round2(Qty * Rate)
-  /// GST = round2(Base * GST% / 100)
-  /// Final = round2(Base + GST)
+  /// - Exempt / Nil-rated forces 0% GST.
+  /// - EXCLUSIVE: Base = round2(Qty * Rate), GST = round2(Base * GST% / 100), Final = round2(Base + GST)
+  /// - INCLUSIVE: Final = round2(Qty * Rate), Base = round2(Final / (1 + GST% / 100)), GST = round2(Final - Base)
+  /// - INTRA_STATE: CGST = round2(GST / 2), SGST = round2(GST - CGST), IGST = 0
+  /// - INTER_STATE: IGST = GST, CGST = 0, SGST = 0
   static MaterialOutwardRowCalculation calculateOutwardRow({
     required double quantity,
     required double ratePerUnit,
     double gstPercentage = 0.0,
+    String gstMode = 'EXCLUSIVE',
+    String taxSupplyType = 'INTRA_STATE',
+    String taxCategory = 'TAXABLE',
   }) {
     final safeQty = quantity < 0 ? 0.0 : quantity;
     final safeRate = ratePerUnit < 0 ? 0.0 : ratePerUnit;
-    final safeGstPct = gstPercentage < 0 ? 0.0 : gstPercentage;
+    final mode = gstMode.trim().toUpperCase() == 'INCLUSIVE' ? 'INCLUSIVE' : 'EXCLUSIVE';
+    final supply = taxSupplyType.trim().toUpperCase() == 'INTER_STATE' ? 'INTER_STATE' : 'INTRA_STATE';
+    final cat = taxCategory.trim().toUpperCase();
+    final effectiveCat = (cat == 'EXEMPT' || cat == 'NIL_RATED') ? cat : 'TAXABLE';
+    final safeGstPct = effectiveCat == 'TAXABLE' ? (gstPercentage < 0 ? 0.0 : round2(gstPercentage)) : 0.0;
 
-    final base = round2(safeQty * safeRate);
-    final gstAmt = safeGstPct == 0.0 ? 0.0 : round2(base * (safeGstPct / 100.0));
-    final finalAmt = round2(base + gstAmt);
+    late final double base;
+    late final double gstAmt;
+    late final double finalAmt;
+
+    if (mode == 'INCLUSIVE' && safeGstPct > 0.0) {
+      final gross = round2(safeQty * safeRate);
+      base = round2(gross / (1.0 + (safeGstPct / 100.0)));
+      gstAmt = round2(gross - base);
+      finalAmt = gross;
+    } else {
+      base = round2(safeQty * safeRate);
+      gstAmt = safeGstPct == 0.0 ? 0.0 : round2(base * (safeGstPct / 100.0));
+      finalAmt = round2(base + gstAmt);
+    }
+
+    late final double cgstPct, cgstAmt, sgstPct, sgstAmt, igstPct, igstAmt;
+    if (supply == 'INTER_STATE') {
+      igstPct = safeGstPct;
+      igstAmt = gstAmt;
+      cgstPct = 0.0;
+      cgstAmt = 0.0;
+      sgstPct = 0.0;
+      sgstAmt = 0.0;
+    } else {
+      cgstPct = round2(safeGstPct / 2.0);
+      sgstPct = round2(safeGstPct - cgstPct);
+      cgstAmt = round2(gstAmt / 2.0);
+      sgstAmt = round2(gstAmt - cgstAmt);
+      igstPct = 0.0;
+      igstAmt = 0.0;
+    }
 
     return MaterialOutwardRowCalculation(
       quantity: round2(safeQty),
       ratePerUnit: round2(safeRate),
-      gstPercentage: round2(safeGstPct),
+      gstPercentage: safeGstPct,
+      gstMode: mode,
+      taxSupplyType: supply,
+      taxCategory: effectiveCat,
       baseAmount: base,
       gstAmount: gstAmt,
+      cgstPercentage: cgstPct,
+      cgstAmount: cgstAmt,
+      sgstPercentage: sgstPct,
+      sgstAmount: sgstAmt,
+      igstPercentage: igstPct,
+      igstAmount: igstAmt,
       finalAmount: finalAmt,
     );
   }
 
-  /// Normalizes every outward line item so stored base/gst/total match exact formula.
+  /// Normalizes every outward line item so stored base/gst/cgst/sgst/igst/total match exact formula.
   static List<SubVendorMaterialOutwardItem> normalizeOutwardItems(
     List<SubVendorMaterialOutwardItem> items, {
     String? outwardId,
@@ -321,14 +451,26 @@ class SubVendorFinancialEngine {
         quantity: item.quantity,
         ratePerUnit: item.unitRate,
         gstPercentage: item.gstPercentage,
+        gstMode: item.gstMode,
+        taxSupplyType: item.taxSupplyType,
+        taxCategory: item.taxCategory,
       );
       return item.copyWith(
         outwardId: outwardId ?? item.outwardId,
         quantity: item.quantity,
         unitRate: calc.ratePerUnit,
+        gstMode: calc.gstMode,
+        taxSupplyType: calc.taxSupplyType,
+        taxCategory: calc.taxCategory,
         baseAmount: calc.baseAmount,
         gstPercentage: calc.gstPercentage,
         gstAmount: calc.gstAmount,
+        cgstPercentage: calc.cgstPercentage,
+        cgstAmount: calc.cgstAmount,
+        sgstPercentage: calc.sgstPercentage,
+        sgstAmount: calc.sgstAmount,
+        igstPercentage: calc.igstPercentage,
+        igstAmount: calc.igstAmount,
         totalPrice: calc.finalAmount,
       );
     }).toList();
@@ -342,6 +484,9 @@ class SubVendorFinancialEngine {
   ) {
     int qtyPaise = 0;
     int subPaise = 0;
+    int cgstPaise = 0;
+    int sgstPaise = 0;
+    int igstPaise = 0;
     int gstPaise = 0;
     final Map<double, int> gstBucketsPaise = {};
 
@@ -350,9 +495,15 @@ class SubVendorFinancialEngine {
         quantity: item.quantity,
         ratePerUnit: item.unitRate,
         gstPercentage: item.gstPercentage,
+        gstMode: item.gstMode,
+        taxSupplyType: item.taxSupplyType,
+        taxCategory: item.taxCategory,
       );
       qtyPaise += toPaise(item.quantity);
       subPaise += toPaise(row.baseAmount);
+      cgstPaise += toPaise(row.cgstAmount);
+      sgstPaise += toPaise(row.sgstAmount);
+      igstPaise += toPaise(row.igstAmount);
       final rowGstP = toPaise(row.gstAmount);
       gstPaise += rowGstP;
       gstBucketsPaise[row.gstPercentage] =
@@ -363,6 +514,9 @@ class SubVendorFinancialEngine {
       totalItems: items.length,
       totalQuantity: fromPaise(qtyPaise),
       subtotal: fromPaise(subPaise),
+      totalCgst: fromPaise(cgstPaise),
+      totalSgst: fromPaise(sgstPaise),
+      totalIgst: fromPaise(igstPaise),
       totalGst: fromPaise(gstPaise),
       grandTotal: fromPaise(subPaise + gstPaise),
       gstByRate: {
@@ -695,8 +849,33 @@ class SubVendorFinancialEngine {
     );
   }
 
+  /// Filters ledger entries strictly to pure Sub-Vendor Portal Material + Advance
+  /// accounts (excluding CRM customer collection / loan mirror prefixes cp_, cpt_, a_coll_,
+  /// and legacy mirrored payout prefix vp_).
+  static List<SubVendorAccountLedgerEntry> filterPureVendorPortalEntries(
+    List<SubVendorAccountLedgerEntry> allEntries, {
+    String? vendorId,
+    bool includeCancelled = true,
+  }) {
+    return allEntries
+        .map(normalizeLedgerEntryPolarity)
+        .where((e) {
+          if (vendorId != null && vendorId != 'All' && e.vendorId != vendorId) return false;
+          if (!includeCancelled && !e.isActive) return false;
+          if (e.id.startsWith('cp_') ||
+              e.id.startsWith('cpt_') ||
+              e.id.startsWith('a_coll_') ||
+              e.id.startsWith('vp_')) {
+            return false;
+          }
+          return true;
+        })
+        .toList();
+  }
+
   /// Compute Passbook opening/period/closing & separated Material vs Advance
-  /// balances for any ledger entry list (supports arbitrary date boundaries).
+  /// balances for any ledger entry list (supports arbitrary date boundaries without
+  /// losing prior-period Material Receivable or Advance opening balances).
   static SubVendorSeparatedBalances calculatePassbookBalances(
     List<SubVendorAccountLedgerEntry> allEntries, {
     String? vendorId,
@@ -720,6 +899,8 @@ class SubVendorFinancialEngine {
       });
 
     int openP = 0;
+    int openMatP = 0;
+    int openAdvP = 0;
     int periodCrP = 0;
     int periodDrP = 0;
     int matOutP = 0;
@@ -734,9 +915,24 @@ class SubVendorFinancialEngine {
       final d = normalizeDate(e.transactionDate);
       final crP = toPaise(e.creditAmount);
       final drP = toPaise(e.debitAmount);
+      final tType = e.transactionType.toUpperCase();
 
       if (normFrom != null && d.isBefore(normFrom)) {
         openP += (crP - drP);
+        switch (tType) {
+          case 'MATERIAL_OUTWARD':
+            openMatP += drP;
+            break;
+          case 'MATERIAL_PAYMENT':
+            openMatP -= crP;
+            break;
+          case 'ADVANCE_GIVEN':
+            openAdvP += drP;
+            break;
+          case 'ADVANCE_REFUND':
+            openAdvP -= crP;
+            break;
+        }
         continue;
       }
       if (normTo != null && d.isAfter(normTo)) {
@@ -746,7 +942,7 @@ class SubVendorFinancialEngine {
       periodCrP += crP;
       periodDrP += drP;
 
-      switch (e.transactionType.toUpperCase()) {
+      switch (tType) {
         case 'MATERIAL_OUTWARD':
           matOutP += drP;
           break;
@@ -762,17 +958,120 @@ class SubVendorFinancialEngine {
       }
     }
 
+    final closingMatP = openMatP + matOutP - matPayP;
+    final closingAdvP = openAdvP + advGivenP - advRefundP;
+
     return SubVendorSeparatedBalances(
       openingBalance: fromPaise(openP),
       totalCredit: fromPaise(periodCrP),
       totalDebit: fromPaise(periodDrP),
       netBalance: fromPaise(openP + periodCrP - periodDrP),
+      openingMaterialReceivable: fromPaise(openMatP),
       totalMaterialOutward: fromPaise(matOutP),
       totalMaterialPaymentsReceived: fromPaise(matPayP),
-      materialReceivableBalance: fromPaise(matOutP - matPayP),
+      materialReceivableBalance: fromPaise(closingMatP),
+      openingAdvanceBalance: fromPaise(openAdvP),
       totalAdvanceGiven: fromPaise(advGivenP),
       totalAdvanceRefundReceived: fromPaise(advRefundP),
-      advanceBalance: fromPaise(advGivenP - advRefundP),
+      advanceBalance: fromPaise(closingAdvP),
+    );
+  }
+
+  /// Calculates a complete Monthly Statement for a Sub-Vendor covering Opening
+  /// Material & Advance balances, Material Outwards + GST breakdown (CGST/SGST/IGST),
+  /// Payments, Advances/Refunds, and Closing balances.
+  static SubVendorMonthlyStatement calculateMonthlyStatement({
+    required int year,
+    required int month,
+    String? vendorId,
+    required List<SubVendorMaterialOutward> outwards,
+    required List<SubVendorAccountLedgerEntry> ledgerEntries,
+  }) {
+    final start = DateTime(year, month, 1);
+    final end = DateTime(year, month + 1, 0);
+
+    final filteredLedger = filterPureVendorPortalEntries(
+      ledgerEntries,
+      vendorId: vendorId,
+      includeCancelled: true,
+    );
+
+    final balances = calculatePassbookBalances(
+      filteredLedger,
+      vendorId: vendorId,
+      fromDate: start,
+      toDate: end,
+    );
+
+    final monthOutwards = outwards.where((o) {
+      if (vendorId != null && vendorId != 'All' && o.vendorId != vendorId) return false;
+      if (!o.isActive) return false;
+      return isWithinDateRange(o.outwardDate, fromDate: start, toDate: end);
+    }).toList()
+      ..sort((a, b) => a.outwardDate.compareTo(b.outwardDate));
+
+    int subP = 0, cgstP = 0, sgstP = 0, igstP = 0, gstP = 0, totP = 0;
+    final Map<double, int> gstBuckets = {};
+
+    for (final o in monthOutwards) {
+      if (o.items.isNotEmpty) {
+        final calc = calculateOutwardTotals(o.items);
+        subP += toPaise(calc.subtotal);
+        cgstP += toPaise(calc.totalCgst);
+        sgstP += toPaise(calc.totalSgst);
+        igstP += toPaise(calc.totalIgst);
+        gstP += toPaise(calc.totalGst);
+        totP += toPaise(calc.grandTotal);
+        for (final e in calc.gstByRate.entries) {
+          gstBuckets[e.key] = (gstBuckets[e.key] ?? 0) + toPaise(e.value);
+        }
+      } else {
+        final s = toPaise(o.subtotal > 0 ? o.subtotal : o.totalValue);
+        final g = toPaise(o.totalGst);
+        final c = toPaise(o.totalCgst);
+        final sg = toPaise(o.totalSgst);
+        final ig = toPaise(o.totalIgst);
+        subP += s;
+        cgstP += c;
+        sgstP += sg;
+        igstP += ig;
+        gstP += g;
+        totP += toPaise(o.totalValue);
+      }
+    }
+
+    final monthLedger = filteredLedger.where((e) {
+      return isWithinDateRange(e.transactionDate, fromDate: start, toDate: end);
+    }).toList()
+      ..sort((a, b) {
+        final dCmp = normalizeDate(a.transactionDate).compareTo(normalizeDate(b.transactionDate));
+        if (dCmp != 0) return dCmp;
+        return a.id.compareTo(b.id);
+      });
+
+    return SubVendorMonthlyStatement(
+      year: year,
+      month: month,
+      monthLabel: DateFormat('MMMM yyyy').format(start),
+      openingMaterialReceivable: balances.openingMaterialReceivable,
+      openingAdvanceBalance: balances.openingAdvanceBalance,
+      openingNetBalance: balances.openingBalance,
+      outwardCount: monthOutwards.length,
+      totalTaxableAmount: fromPaise(subP),
+      totalCgst: fromPaise(cgstP),
+      totalSgst: fromPaise(sgstP),
+      totalIgst: fromPaise(igstP),
+      totalGst: fromPaise(gstP),
+      totalMaterialValue: fromPaise(totP),
+      totalMaterialPaymentReceived: balances.totalMaterialPaymentsReceived,
+      totalAdvanceGiven: balances.totalAdvanceGiven,
+      totalAdvanceRefundReceived: balances.totalAdvanceRefundReceived,
+      closingMaterialReceivable: balances.closingMaterialReceivable,
+      closingAdvanceBalance: balances.closingAdvanceBalance,
+      closingNetBalance: balances.netBalance,
+      gstByRate: {for (final e in gstBuckets.entries) e.key: fromPaise(e.value)},
+      outwards: monthOutwards,
+      ledgerEntries: monthLedger,
     );
   }
 
