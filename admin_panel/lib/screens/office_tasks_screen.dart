@@ -494,11 +494,14 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
                           ),
                         ],
                       )
-                    : Row(
+                    : Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     // Search box
-                    Expanded(
-                      flex: 3,
+                    SizedBox(
+                      width: 260,
                       child: TextField(
                         controller: _searchController,
                         onChanged: (v) {
@@ -524,7 +527,6 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 10),
 
                     // Staff Filter
                     DropdownButton<String>(
@@ -541,7 +543,6 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
                         }
                       },
                     ),
-                    const SizedBox(width: 10),
 
                     // Task Type Filter
                     DropdownButton<String>(
@@ -558,7 +559,6 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
                         }
                       },
                     ),
-                    const SizedBox(width: 10),
 
                     // Status Filter
                     DropdownButton<String>(
@@ -575,7 +575,6 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
                         }
                       },
                     ),
-                    const SizedBox(width: 10),
 
                     // Village Filter
                     DropdownButton<String>(

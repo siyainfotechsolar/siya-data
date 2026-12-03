@@ -26,6 +26,11 @@ class SubVendorStrings {
   String get mySites => t('My Sites', 'माझ्या साइट्स');
   String get materialOutward => t('Material Outward', 'मटेरियल आउटवर्ड');
   String get payments => t('Payments', 'पेमेंट्स');
+  String get customerPayments => t('Customer Payments', 'ग्राहक पेमेंट्स');
+  String get customerPaymentsReadOnlyNote => t(
+    'Read-only customer receipts for your assigned sites. Kept completely separate from your Material & Advance Ledger.',
+    'तुमच्या नेमलेल्या साइट्सच्या ग्राहकांचे पेमेंट तपशील (फक्त पाहण्यासाठी). हे मटेरियल व अ‍ॅडव्हान्स खात्यापासून पूर्णपणे वेगळे ठेवले आहेत.',
+  );
   String get ledger => t('Account Ledger', 'खाते खातेवही');
   String get monthlyStatement => t('Monthly Statement', 'मासिक विवरणपत्र');
   String get notifications => t('Notifications', 'सूचना');

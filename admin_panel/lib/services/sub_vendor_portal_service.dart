@@ -301,4 +301,109 @@ class SubVendorPortalService {
         .from(_bucketName)
         .createSignedUrl(storagePath, 3600);
   }
+
+  // ---------------------------------------------------------------------------
+  // 7. READ-ONLY CUSTOMER PAYMENTS FOR ASSIGNED SITES
+  // ---------------------------------------------------------------------------
+  static Future<List<VendorCustomerPayment>> fetchAssignedSiteCustomerPayments(
+    String vendorId, {
+    required List<VendorSiteAssignment> assignments,
+  }) async {
+    try {
+      final client = SupabaseService.client;
+      final res = await client
+          .from('vendor_customer_payments')
+          .select('*, customer:consumer_records(name, consumer_no)')
+          .eq('vendor_id', vendorId)
+          .order('payment_date', ascending: false);
+
+      final payments = (res as List<dynamic>).map((raw) {
+        final map = Map<String, dynamic>.from(raw as Map);
+        if (map['customer'] is Map) {
+          final c = map['customer'] as Map;
+          map['customer_name'] ??= c['name'] ?? c['customer_name'];
+          map['consumer_no'] ??= c['consumer_no'] ?? c['consumer_number'];
+        }
+        return VendorCustomerPayment.fromJson(map);
+      }).toList();
+
+      final targetSites = assignments
+          .where((a) => a.status.toLowerCase() != 'cancelled' && a.customerId.isNotEmpty)
+          .toList();
+      final customerIds = targetSites.map((a) => a.customerId).toSet().toList();
+      if (customerIds.isNotEmpty) {
+        final assignByCust = <String, VendorSiteAssignment>{
+          for (final a in targetSites) a.customerId: a,
+        };
+        final cptRes = await client
+            .from('customer_payment_transactions')
+            .select('id, customer_id, amount, payment_date, payment_mode, payment_type, reference_number, remarks, status, deleted, verification_status')
+            .inFilter('customer_id', customerIds)
+            .order('payment_date', ascending: false);
+
+        for (final raw in (cptRes as List<dynamic>)) {
+          final row = Map<String, dynamic>.from(raw as Map);
+          final amt = (row['amount'] as num?)?.toDouble() ?? 0.0;
+          final custId = row['customer_id']?.toString() ?? '';
+          final a = assignByCust[custId];
+          if (amt <= 0 || a == null) continue;
+
+          final statusRaw = (row['status'] as String? ?? 'Valid').trim();
+          final deleted = row['deleted'] == true;
+          final verStatus = (row['verification_status'] as String? ?? 'Pending').trim();
+          final String resolvedStatus;
+          if (deleted || statusRaw.toLowerCase() == 'cancelled') {
+            resolvedStatus = 'Cancelled';
+          } else if (verStatus.toLowerCase() == 'rejected') {
+            resolvedStatus = 'Rejected';
+          } else if (verStatus.toLowerCase() == 'void' || statusRaw.toLowerCase() == 'void') {
+            resolvedStatus = 'Void';
+          } else if (verStatus.toLowerCase() == 'verified' || verStatus.toLowerCase() == 'approved') {
+            resolvedStatus = 'Approved';
+          } else if (statusRaw.toLowerCase() == 'valid') {
+            resolvedStatus = verStatus.isNotEmpty ? verStatus : 'Valid';
+          } else {
+            resolvedStatus = statusRaw;
+          }
+
+          final pDate = row['payment_date'] != null
+              ? DateTime.tryParse(row['payment_date'].toString()) ?? DateTime.now()
+              : DateTime.now();
+          final ref = (row['reference_number']?.toString() ?? '').trim();
+          final dup = payments.any((ex) {
+            if (ex.assignmentId != a.id) return false;
+            final eRef = (ex.referenceNumber ?? '').trim();
+            if (ref.isNotEmpty && eRef.isNotEmpty && eRef.toUpperCase() == ref.toUpperCase()) return true;
+            return (ex.amount - amt).abs() < 0.01 && ex.paymentDate.difference(pDate).inDays.abs() <= 1;
+          });
+          if (dup) continue;
+
+          final isLoan = (row['payment_type']?.toString() ?? '').toLowerCase().contains('loan');
+          payments.add(
+            VendorCustomerPayment(
+              id: 'cpt_${row['id']}',
+              assignmentId: a.id,
+              vendorId: vendorId,
+              customerId: custId,
+              paymentType: isLoan ? 'BANK_LOAN' : 'CASH',
+              paymentStage: isLoan ? 'LOAN_CREDIT' : 'PARTIAL',
+              amount: amt,
+              paymentDate: pDate,
+              paymentMode: row['payment_mode']?.toString() ?? 'Bank Transfer',
+              referenceNumber: ref.isNotEmpty ? ref : null,
+              remarks: row['remarks']?.toString(),
+              status: resolvedStatus,
+              customerName: a.customerName,
+              consumerNo: a.consumerNo,
+            ),
+          );
+        }
+        payments.sort((x, y) => y.paymentDate.compareTo(x.paymentDate));
+      }
+      return payments;
+    } catch (e) {
+      debugPrint('Notice: fetchAssignedSiteCustomerPayments fallback ($e)');
+      return const [];
+    }
+  }
 }

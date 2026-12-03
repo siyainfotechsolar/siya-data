@@ -6,6 +6,7 @@ import 'package:open_filex/open_filex.dart';
 import '../models/customer_payment.dart';
 import '../models/consumer_record.dart';
 import '../services/app_database.dart';
+import 'record_detail_screen.dart';
 
 class PaymentReportsScreen extends StatefulWidget {
   const PaymentReportsScreen({super.key});
@@ -16,6 +17,7 @@ class PaymentReportsScreen extends StatefulWidget {
 
 class _PaymentReportsScreenState extends State<PaymentReportsScreen> {
   bool _isLoading = true;
+  String? _errorMessage;
   List<PaymentTransaction> _allPayments = [];
   List<ConsumerRecord> _allCustomers = [];
 
@@ -28,7 +30,10 @@ class _PaymentReportsScreenState extends State<PaymentReportsScreen> {
   }
 
   Future<void> _loadReportData() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
     try {
       final payments = await AppDatabase.getAllPayments();
       final customers = await AppDatabase.getAllConsumerRecords();
@@ -42,7 +47,12 @@ class _PaymentReportsScreenState extends State<PaymentReportsScreen> {
       }
     } catch (e) {
       debugPrint('Error loading reports: $e');
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() {
+          _errorMessage = 'Failed to load payment reports: $e';
+          _isLoading = false;
+        });
+      }
     }
   }
 
@@ -83,6 +93,11 @@ class _PaymentReportsScreenState extends State<PaymentReportsScreen> {
         title: const Text('Payment Reports & Analytics', style: TextStyle(fontWeight: FontWeight.bold)),
         actions: [
           IconButton(
+            icon: const Icon(Icons.refresh_rounded),
+            tooltip: 'Refresh Reports',
+            onPressed: _loadReportData,
+          ),
+          IconButton(
             icon: const Icon(Icons.download_rounded),
             tooltip: 'Export CSV',
             onPressed: _exportCsv,
@@ -91,8 +106,30 @@ class _PaymentReportsScreenState extends State<PaymentReportsScreen> {
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.all(16),
+          : _errorMessage != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.error_outline, size: 42, color: Colors.red),
+                        const SizedBox(height: 8),
+                        Text(_errorMessage!, textAlign: TextAlign.center),
+                        const SizedBox(height: 12),
+                        ElevatedButton.icon(
+                          onPressed: _loadReportData,
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('Retry'),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : RefreshIndicator(
+                  onRefresh: _loadReportData,
+                  child: ListView(
+                    padding: const EdgeInsets.all(16),
               children: [
                 // Report Type Selector
                 SegmentedButton<String>(
@@ -114,6 +151,7 @@ class _PaymentReportsScreenState extends State<PaymentReportsScreen> {
                 if (_selectedReport == 'Pending-wise') _buildPendingReport(theme, isDark),
               ],
             ),
+          ),
     );
   }
 
@@ -160,6 +198,10 @@ class _PaymentReportsScreenState extends State<PaymentReportsScreen> {
       villageCustomers[v] = (villageCustomers[v] ?? 0) + 1;
     }
 
+    if (villagePending.isEmpty) {
+      return const Center(child: Text('No village customer data available.'));
+    }
+
     return Column(
       children: villagePending.entries.map((e) {
         return Card(
@@ -191,6 +233,10 @@ class _PaymentReportsScreenState extends State<PaymentReportsScreen> {
       staffTxCount[staff] = (staffTxCount[staff] ?? 0) + 1;
     }
 
+    if (staffCollected.isEmpty) {
+      return const Center(child: Text('No staff collection records found.'));
+    }
+
     return Column(
       children: staffCollected.entries.map((e) {
         return Card(
@@ -218,6 +264,10 @@ class _PaymentReportsScreenState extends State<PaymentReportsScreen> {
         .toList()
       ..sort((a, b) => b.pendingAmount.compareTo(a.pendingAmount));
 
+    if (pendingCusts.isEmpty) {
+      return const Center(child: Text('No pending payment dues found.'));
+    }
+
     return Column(
       children: pendingCusts.map((c) {
         return Card(
@@ -226,10 +276,23 @@ class _PaymentReportsScreenState extends State<PaymentReportsScreen> {
           child: ListTile(
             title: Text(c.name, style: const TextStyle(fontWeight: FontWeight.bold)),
             subtitle: Text('${c.consumerNo} • Stage: ${c.installationStatus}'),
-            trailing: Text(
-              '₹${NumberFormat('#,##,###').format(c.pendingAmount)}',
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFFDC2626)),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '₹${NumberFormat('#,##,###').format(c.pendingAmount)}',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFFDC2626)),
+                ),
+                const SizedBox(width: 4),
+                const Icon(Icons.chevron_right, size: 18),
+              ],
             ),
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => RecordDetailScreen(initialRecord: c),
+              ),
+            ).then((_) => _loadReportData()),
           ),
         );
       }).toList(),

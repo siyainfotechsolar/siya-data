@@ -460,16 +460,30 @@ class SubVendorService {
 
           for (final raw in (cptRes as List<dynamic>)) {
             final row = Map<String, dynamic>.from(raw as Map);
-            final status = (row['status'] as String? ?? 'Valid').trim();
+            final statusRaw = (row['status'] as String? ?? 'Valid').trim();
             final deleted = row['deleted'] == true;
             final verStatus = (row['verification_status'] as String? ?? 'Pending').trim();
-            if (status != 'Valid' || deleted || verStatus == 'Rejected' || verStatus == 'Void') {
-              continue;
-            }
             final amt = (row['amount'] as num?)?.toDouble() ?? 0.0;
             final custId = row['customer_id']?.toString() ?? '';
             final a = assignByCustomer[custId];
             if (amt <= 0 || a == null) continue;
+
+            // Reflect Admin additions, edits, and cancellations transparently (read-only).
+            final String resolvedStatus;
+            if (deleted || statusRaw.toLowerCase() == 'cancelled') {
+              resolvedStatus = 'Cancelled';
+            } else if (verStatus.toLowerCase() == 'rejected') {
+              resolvedStatus = 'Rejected';
+            } else if (verStatus.toLowerCase() == 'void' || statusRaw.toLowerCase() == 'void') {
+              resolvedStatus = 'Void';
+            } else if (verStatus.toLowerCase() == 'verified' ||
+                verStatus.toLowerCase() == 'approved') {
+              resolvedStatus = 'Approved';
+            } else if (statusRaw.toLowerCase() == 'valid') {
+              resolvedStatus = verStatus.isNotEmpty ? verStatus : 'Valid';
+            } else {
+              resolvedStatus = statusRaw;
+            }
 
             final pDate = row['payment_date'] != null
                 ? DateTime.tryParse(row['payment_date'].toString()) ?? DateTime.now()
@@ -504,7 +518,7 @@ class SubVendorService {
                 bankName: isLoan ? a.loanBankName : null,
                 loanApplicationId: isLoan ? a.loanApplicationId : null,
                 remarks: row['remarks']?.toString(),
-                status: 'Approved',
+                status: resolvedStatus,
                 customerName: a.customerName,
                 consumerNo: a.consumerNo,
               ),

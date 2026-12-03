@@ -16,6 +16,7 @@ class AuditScreen extends StatefulWidget {
 
 class _AuditScreenState extends State<AuditScreen> {
   bool _isLoading = false;
+  String? _errorMessage;
   List<AuditLogEntry> _auditLogs = [];
   int _totalCount = 0;
   int _page = 1;
@@ -38,20 +39,61 @@ class _AuditScreenState extends State<AuditScreen> {
   }
 
   Future<void> _loadAuditLogs() async {
-    setState(() => _isLoading = true);
-    final result = await AuditService.fetchAuditLogs(
-      page: _page,
-      pageSize: _pageSize,
-      searchQuery: _searchController.text,
-      actionFilter: _selectedAction,
-    );
-    if (mounted) {
-      setState(() {
-        _auditLogs = result.items;
-        _totalCount = result.totalCount;
-        _isLoading = false;
-      });
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+    try {
+      final result = await AuditService.fetchAuditLogs(
+        page: _page,
+        pageSize: _pageSize,
+        searchQuery: _searchController.text,
+        actionFilter: _selectedAction,
+      );
+      if (mounted) {
+        setState(() {
+          _auditLogs = result.items;
+          _totalCount = result.totalCount;
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _errorMessage = 'Failed to load audit logs: $e';
+          _isLoading = false;
+        });
+      }
     }
+  }
+
+  void _openAuditDetails(AuditLogEntry log) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Audit Details • ${log.consumerNo}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Action: ${log.action}'),
+            const SizedBox(height: 6),
+            Text('Field: ${log.fieldName ?? 'N/A'}'),
+            Text('Old Value: ${log.oldValue ?? 'None'}'),
+            Text('New Value: ${log.newValue ?? 'None'}'),
+            const SizedBox(height: 6),
+            Text('Staff: ${log.userEmail ?? 'System'}'),
+            Text('Timestamp: ${_formatDate(log.createdAt)}'),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _onSearchChanged(String query) {
@@ -233,7 +275,24 @@ class _AuditScreenState extends State<AuditScreen> {
           Expanded(
             child: _isLoading
                 ? const Center(child: CircularProgressIndicator())
-                : _auditLogs.isEmpty
+                : _errorMessage != null
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.error_outline_rounded, size: 42, color: Colors.red),
+                            const SizedBox(height: 8),
+                            Text(_errorMessage!, textAlign: TextAlign.center),
+                            const SizedBox(height: 12),
+                            ElevatedButton.icon(
+                              onPressed: _loadAuditLogs,
+                              icon: const Icon(Icons.refresh),
+                              label: const Text('Retry'),
+                            ),
+                          ],
+                        ),
+                      )
+                    : _auditLogs.isEmpty
                     ? Center(
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
@@ -304,6 +363,8 @@ class _AuditScreenState extends State<AuditScreen> {
                               ),
                               isThreeLine: true,
                               dense: isMobile,
+                              trailing: const Icon(Icons.chevron_right, size: 18),
+                              onTap: () => _openAuditDetails(log),
                             );
                           },
                         ),

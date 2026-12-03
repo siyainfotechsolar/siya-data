@@ -18,6 +18,7 @@ class TasksListScreen extends StatefulWidget {
 class _TasksListScreenState extends State<TasksListScreen> {
   List<CustomerTask> _tasks = [];
   bool _isLoading = true;
+  String? _errorMessage;
   String _selectedStatus = 'ALL';
   late String _selectedSource;
   int _pendingSyncCount = 0;
@@ -30,19 +31,31 @@ class _TasksListScreenState extends State<TasksListScreen> {
   }
 
   Future<void> _loadTasks() async {
-    setState(() => _isLoading = true);
-    final tasks = await TaskService.fetchTasks(
-      statusFilter: _selectedStatus == 'ALL' ? null : _selectedStatus,
-      sourceFilter: _selectedSource == 'ALL' ? null : _selectedSource,
-    );
-    final pendingCount = OfflineTaskSyncService.pendingCount;
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+    try {
+      final tasks = await TaskService.fetchTasks(
+        statusFilter: _selectedStatus == 'ALL' ? null : _selectedStatus,
+        sourceFilter: _selectedSource == 'ALL' ? null : _selectedSource,
+      );
+      final pendingCount = OfflineTaskSyncService.pendingCount;
 
-    if (mounted) {
-      setState(() {
-        _tasks = tasks;
-        _pendingSyncCount = pendingCount;
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _tasks = tasks;
+          _pendingSyncCount = pendingCount;
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _errorMessage = 'Failed to load document tasks: $e';
+          _isLoading = false;
+        });
+      }
     }
   }
 
@@ -161,60 +174,117 @@ class _TasksListScreenState extends State<TasksListScreen> {
           Expanded(
             child: _isLoading
                 ? const Center(child: CircularProgressIndicator())
-                : _tasks.isEmpty
+                : _errorMessage != null
                     ? Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(Icons.assignment_outlined,
-                                size: 54, color: Colors.grey.shade400),
-                            const SizedBox(height: 12),
-                            Text(
-                              'No document tasks found',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.grey.shade700,
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.error_outline, size: 42, color: Colors.red),
+                              const SizedBox(height: 8),
+                              Text(_errorMessage!, textAlign: TextAlign.center),
+                              const SizedBox(height: 12),
+                              ElevatedButton.icon(
+                                onPressed: _loadTasks,
+                                icon: const Icon(Icons.refresh),
+                                label: const Text('Retry'),
                               ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Share a PDF from WhatsApp to create one instantly!',
-                              style: TextStyle(
-                                  fontSize: 12, color: Colors.grey.shade600),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       )
-                    : ListView.separated(
-                        padding: const EdgeInsets.all(12),
-                        itemCount: _tasks.length,
-                        separatorBuilder: (context, index) => const SizedBox(height: 8),
-                        itemBuilder: (ctx, idx) {
-                          final t = _tasks[idx];
-                          return Card(
-                            elevation: 1,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(12),
-                              onTap: () async {
-                                final customer =
-                                    await MobileRecordService.getRecordById(
-                                        t.customerId);
-                                if (customer != null && context.mounted) {
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) => TaskDetailScreen(
-                                        task: t,
-                                        customer: customer,
-                                      ),
+                    : RefreshIndicator(
+                        onRefresh: _loadTasks,
+                        child: _tasks.isEmpty
+                            ? ListView(
+                                children: [
+                                  const SizedBox(height: 90),
+                                  Center(
+                                    child: Column(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      children: [
+                                        Icon(Icons.assignment_outlined,
+                                            size: 54, color: Colors.grey.shade400),
+                                        const SizedBox(height: 12),
+                                        Text(
+                                          'No document tasks found',
+                                          style: TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w600,
+                                            color: Colors.grey.shade700,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          'Share a PDF from WhatsApp to create one instantly!',
+                                          style: TextStyle(
+                                              fontSize: 12, color: Colors.grey.shade600),
+                                        ),
+                                      ],
                                     ),
-                                  ).then((_) => _loadTasks());
-                                }
-                              },
+                                  ),
+                                ],
+                              )
+                            : ListView.separated(
+                                padding: const EdgeInsets.all(12),
+                                itemCount: _tasks.length,
+                                separatorBuilder: (context, index) => const SizedBox(height: 8),
+                                itemBuilder: (ctx, idx) {
+                                  final t = _tasks[idx];
+                                  return Card(
+                                    elevation: 1,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(12),
+                                      onTap: () async {
+                                        final customer =
+                                            await MobileRecordService.getRecordById(
+                                                t.customerId);
+                                        if (!context.mounted) return;
+                                        if (customer != null) {
+                                          Navigator.push(
+                                            context,
+                                            MaterialPageRoute(
+                                              builder: (_) => TaskDetailScreen(
+                                                task: t,
+                                                customer: customer,
+                                              ),
+                                            ),
+                                          ).then((_) => _loadTasks());
+                                        } else {
+                                          showDialog<void>(
+                                            context: context,
+                                            builder: (dlgCtx) => AlertDialog(
+                                              title: Text(t.title),
+                                              content: Column(
+                                                mainAxisSize: MainAxisSize.min,
+                                                crossAxisAlignment: CrossAxisAlignment.start,
+                                                children: [
+                                                  Text('Customer: ${t.customerName.isEmpty ? 'N/A' : t.customerName}'),
+                                                  if (t.consumerNo.isNotEmpty)
+                                                    Text('Consumer No: ${t.consumerNo}'),
+                                                  Text('Status: ${t.status}'),
+                                                  if (t.source.isNotEmpty)
+                                                    Text('Source: ${t.source}'),
+                                                  if ((t.remarks ?? '').isNotEmpty) ...[
+                                                    const SizedBox(height: 6),
+                                                    Text('Remarks: ${t.remarks}'),
+                                                  ],
+                                                ],
+                                              ),
+                                              actions: [
+                                                TextButton(
+                                                  onPressed: () => Navigator.of(dlgCtx).pop(),
+                                                  child: const Text('Close'),
+                                                ),
+                                              ],
+                                            ),
+                                          );
+                                        }
+                                      },
                               child: Padding(
                                 padding: const EdgeInsets.all(12.0),
                                 child: Column(
@@ -345,6 +415,7 @@ class _TasksListScreenState extends State<TasksListScreen> {
                           );
                         },
                       ),
+                    ),
           ),
         ],
       ),

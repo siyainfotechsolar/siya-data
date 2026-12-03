@@ -2,6 +2,7 @@ library siya_shared;
 
 // Models
 export 'models/activity_log.dart';
+export 'models/app_update_config.dart';
 export 'models/agent_master.dart';
 export 'models/commission_payment.dart';
 export 'models/commission_record.dart';
@@ -38,6 +39,7 @@ export 'models/unified_sub_vendor_material.dart';
 export 'models/work_completion_report_data.dart';
 
 // Services
+export 'services/apk_inspector.dart';
 export 'services/master_data_hub.dart';
 export 'services/sub_vendor_financial_engine.dart';
 export 'services/sub_vendor_statement_builder.dart';

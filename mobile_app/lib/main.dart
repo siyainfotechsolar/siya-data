@@ -6,6 +6,10 @@ import 'screens/login_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/sub_vendor_dashboard_screen.dart';
 import 'screens/create_task_screen.dart';
+import 'screens/force_update_screen.dart';
+import 'widgets/optional_update_dialog.dart';
+import 'services/app_update_service.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'services/record_service.dart';
 import 'services/supabase_service.dart';
 import 'services/share_intent_service.dart';
@@ -120,10 +124,30 @@ class SiyaMobileApp extends StatefulWidget {
   State<SiyaMobileApp> createState() => _SiyaMobileAppState();
 }
 
-class _SiyaMobileAppState extends State<SiyaMobileApp> {
+class _SiyaMobileAppState extends State<SiyaMobileApp>
+    with WidgetsBindingObserver {
+  StreamSubscription<AuthState>? _authSub;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    AppUpdateService.instance.addListener(_onUpdateStateChanged);
+
+    try {
+      _authSub = SupabaseService.client.auth.onAuthStateChange.listen((data) {
+        if (data.event == AuthChangeEvent.signedIn ||
+            data.event == AuthChangeEvent.initialSession) {
+          AppUpdateService.instance.checkForUpdates(force: true);
+        }
+      });
+    } catch (_) {
+      // Uninitialized Supabase in widget tests
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      AppUpdateService.instance.checkForUpdates(force: true);
+    });
 
     // Register onDirectNavigate HERE — after the widget tree is built and
     // navigatorKey.currentState is guaranteed to be non-null.
@@ -238,10 +262,95 @@ class _SiyaMobileAppState extends State<SiyaMobileApp> {
         ),
       ),
       themeMode: ThemeMode.system,
+      builder: (context, child) {
+        return AnimatedBuilder(
+          animation: AppUpdateService.instance,
+          builder: (context, _) {
+            final updateState = AppUpdateService.instance.state;
+            return Stack(
+              children: [
+                ?child,
+                if (updateState.checkFailedDueToNetwork &&
+                    !updateState.isMandatoryActive)
+                  Positioned(
+                    top: MediaQuery.of(context).padding.top + 8,
+                    left: 16,
+                    right: 16,
+                    child: Material(
+                      elevation: 4,
+                      borderRadius: BorderRadius.circular(12),
+                      color: const Color(0xFF0F294A),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 8),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.wifi_off_rounded,
+                                color: Color(0xFFF59E0B), size: 18),
+                            const SizedBox(width: 8),
+                            const Expanded(
+                              child: Text(
+                                'Could not check app updates (offline).',
+                                style: TextStyle(
+                                    color: Colors.white, fontSize: 12),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () => AppUpdateService.instance
+                                  .checkForUpdates(force: true),
+                              child: const Text('RETRY',
+                                  style: TextStyle(
+                                      color: Color(0xFFF59E0B),
+                                      fontWeight: FontWeight.bold)),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                if (updateState.isMandatoryActive)
+                  Positioned.fill(
+                    child: ForceUpdateScreen(
+                      controller: AppUpdateService.instance,
+                    ),
+                  ),
+              ],
+            );
+          },
+        );
+      },
       home: SupabaseService.isAuthenticated
           ? const _AuthenticatedRoleRouter()
           : const MobileLoginScreen(),
     );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      AppUpdateService.instance.onAppResumed();
+    }
+  }
+
+  void _onUpdateStateChanged() {
+    if (!mounted) return;
+    final s = AppUpdateService.instance.state;
+    if (s.shouldShowOptionalDialog && !s.isMandatoryActive) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final navCtx = navigatorKey.currentContext;
+        if (navCtx != null && mounted) {
+          OptionalUpdateDialog.showIfNeeded(navCtx, AppUpdateService.instance);
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _authSub?.cancel();
+    AppUpdateService.instance.removeListener(_onUpdateStateChanged);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 }
 

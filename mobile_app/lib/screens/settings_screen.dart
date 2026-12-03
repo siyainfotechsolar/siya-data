@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../services/app_update_service.dart';
+import '../widgets/optional_update_dialog.dart';
 import 'app_information_screen.dart';
 import 'sync_center_screen.dart';
 
@@ -106,11 +109,8 @@ class MobileSettingsScreen extends StatelessWidget {
                     'Stage updates, customer alerts and notifications',
                     style: TextStyle(fontSize: 12),
                   ),
-                  trailing: Icon(
-                    Icons.notifications_active_outlined,
-                    color: theme.colorScheme.primary,
-                    size: 20,
-                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _showNotificationPrefs(context),
                 ),
                 const Divider(height: 1, indent: 56),
                 ListTile(
@@ -193,11 +193,22 @@ class MobileSettingsScreen extends StatelessWidget {
                     'Download latest APK (v1.0.42)',
                     style: TextStyle(fontSize: 12),
                   ),
-                  trailing: const Icon(Icons.open_in_new_rounded, size: 16),
+                  trailing: const Icon(Icons.system_update_alt_rounded, size: 18),
                   onTap: () async {
-                    final uri = Uri.parse('https://siyainfotechsolar.github.io/siya-data/');
-                    if (await canLaunchUrl(uri)) {
-                      await launchUrl(uri, mode: LaunchMode.externalApplication);
+                    await AppUpdateService.instance.checkForUpdates(force: true);
+                    if (!context.mounted) return;
+                    final s = AppUpdateService.instance.state;
+                    if (s.shouldShowOptionalDialog) {
+                      OptionalUpdateDialog.showIfNeeded(
+                          context, AppUpdateService.instance);
+                    } else if (!s.isMandatoryActive) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(s.checkFailedDueToNetwork
+                              ? 'Could not reach update server. Check internet and try again.'
+                              : 'Siya Solar is up to date (Build ${s.installedInfo?.versionCode ?? 43}).'),
+                        ),
+                      );
                     }
                   },
                 ),
@@ -231,6 +242,66 @@ class MobileSettingsScreen extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Future<void> _showNotificationPrefs(BuildContext context) async {
+    final prefs = await SharedPreferences.getInstance();
+    bool stageAlerts = prefs.getBool('pref_notify_stage') ?? true;
+    bool paymentAlerts = prefs.getBool('pref_notify_payment') ?? true;
+    bool updateAlerts = prefs.getBool('pref_notify_updates') ?? true;
+    if (!context.mounted) return;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Notification Preferences',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 8),
+                SwitchListTile(
+                  title: const Text('Site & Stage Updates'),
+                  subtitle: const Text('Feasibility, RTS & Subsidy stage alerts'),
+                  value: stageAlerts,
+                  onChanged: (v) async {
+                    await prefs.setBool('pref_notify_stage', v);
+                    setModalState(() => stageAlerts = v);
+                  },
+                ),
+                SwitchListTile(
+                  title: const Text('Payment & Follow-up Alerts'),
+                  subtitle: const Text('Dues and payment verification alerts'),
+                  value: paymentAlerts,
+                  onChanged: (v) async {
+                    await prefs.setBool('pref_notify_payment', v);
+                    setModalState(() => paymentAlerts = v);
+                  },
+                ),
+                SwitchListTile(
+                  title: const Text('App Update Notifications'),
+                  subtitle: const Text('Alert when new SIYA ONE releases publish'),
+                  value: updateAlerts,
+                  onChanged: (v) async {
+                    await prefs.setBool('pref_notify_updates', v);
+                    setModalState(() => updateAlerts = v);
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

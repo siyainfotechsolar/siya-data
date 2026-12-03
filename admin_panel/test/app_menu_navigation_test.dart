@@ -1,0 +1,128 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:admin_panel/screens/dashboard_screen.dart';
+import 'package:admin_panel/screens/audit_screen.dart';
+import 'package:admin_panel/screens/leads_screen.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  group('Admin Web Panel — App-Wide Menu Navigation & Role Isolation Tests', () {
+    testWidgets('1. Admin sees all authorized menus and Pending Tasks shortcut opens Office Tasks (NOT Invoices)',
+        (tester) async {
+      tester.view.physicalSize = const Size(1366, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: AdminDashboardScreen(
+            initialProfileForTesting: {
+              'id': 'admin-1',
+              'full_name': 'Siya Admin',
+              'email': 'admin@siyasolar.com',
+              'role': 'admin',
+              'is_active': true,
+            },
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // Verify Admin-only & key menus exist in NavigationRail
+      expect(find.byType(NavigationRail), findsOneWidget);
+      expect(find.text('Sub-Vendors', skipOffstage: false), findsWidgets);
+      expect(find.text('Office Tasks', skipOffstage: false), findsWidgets);
+      expect(find.text('App Update Management', skipOffstage: false), findsWidgets);
+      expect(find.text('Settings', skipOffstage: false), findsWidgets);
+      expect(find.text('Users & Permissions', skipOffstage: false), findsWidgets);
+
+      // Tap Pending Tasks Hero Card -> must open OfficeTasksScreen, NOT InvoicesScreen
+      final pendingTasksHero = find.text('Pending Tasks').first;
+      await tester.ensureVisible(pendingTasksHero);
+      await tester.tap(pendingTasksHero);
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(find.byType(AdminDashboardScreen), findsOneWidget);
+      // Selected page title or Office Tasks header must not be Invoices
+      expect(find.text('Tax Invoices & Billing'), findsNothing);
+
+      // Navigate back cleanly to Dashboard
+      await tester.tap(find.text('Dashboard').first);
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('ACTION SUMMARY'), findsOneWidget);
+    });
+
+    testWidgets('2. Sales Staff custom permissions hide Payments, Admin Settings & App Update Management',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(430, 860));
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: AdminDashboardScreen(
+            initialProfileForTesting: {
+              'id': 'staff-sales-1',
+              'full_name': 'Sales Rep',
+              'email': 'sales@siyasolar.com',
+              'role': 'sales',
+              'is_active': true,
+              'permissions': {
+                'customer': ['view'],
+                'leads': ['view', 'create'],
+                'followup': ['view'],
+              },
+            },
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // Unauthorized menus & Admin-only sections MUST be hidden
+      expect(find.text('App Update Management'), findsNothing);
+      expect(find.text('Users & Permissions'), findsNothing);
+      expect(find.text('Settings'), findsNothing);
+      expect(find.text('Recycle Bin'), findsNothing);
+      expect(find.text('Pending Pay'), findsNothing);
+
+      // Open Mobile "More" menu to verify authorized items only
+      await tester.tap(find.text('More'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Leads'), findsOneWidget);
+      expect(find.text('Office Tasks'), findsOneWidget);
+      expect(find.text('Payments'), findsNothing);
+      expect(find.text('App Update Management'), findsNothing);
+      expect(find.text('Settings'), findsNothing);
+
+      await tester.binding.setSurfaceSize(null);
+    });
+
+    testWidgets('3. AuditScreen & LeadsScreen render safely with empty/loading/retry support',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1200, 800));
+
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: AuditScreen())),
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Security Audit Trail'), findsOneWidget);
+
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: LeadsScreen())),
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Lead Management'), findsOneWidget);
+
+      await tester.binding.setSurfaceSize(null);
+    });
+  });
+}

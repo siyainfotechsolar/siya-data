@@ -23,9 +23,13 @@ import '../services/connectivity_service.dart';
 import '../services/app_intelligence_service.dart';
 import 'action_center_screen.dart';
 import 'sub_vendor_dashboard_screen.dart';
+import 'tasks_list_screen.dart';
+import 'payment_reports_screen.dart';
 
 class MobileHomeScreen extends StatefulWidget {
-  const MobileHomeScreen({super.key});
+  final Map<String, dynamic>? initialProfileForTesting;
+
+  const MobileHomeScreen({super.key, this.initialProfileForTesting});
 
   @override
   State<MobileHomeScreen> createState() => _MobileHomeScreenState();
@@ -43,9 +47,11 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
   @override
   void initState() {
     super.initState();
-    _loadSummary();
     _loadUserProfile();
-    _initMetricsRealtime();
+    if (widget.initialProfileForTesting == null) {
+      _loadSummary();
+      _initMetricsRealtime();
+    }
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final pending = ShareIntentService.consumePendingDocument();
@@ -86,6 +92,11 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
   }
 
   Future<void> _loadUserProfile() async {
+    final seeded = widget.initialProfileForTesting;
+    if (seeded != null) {
+      if (mounted) setState(() => _userProfile = seeded);
+      return;
+    }
     final profile = await MobileRecordService.getCurrentStaffProfile();
     final role = (profile?['role'] ?? SupabaseService.currentUser?.userMetadata?['role'])
         ?.toString()
@@ -148,9 +159,9 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
     final role = (_userProfile?['role'] as String? ?? 'staff').toLowerCase();
     if (role == 'admin' || role == 'super_admin' || role == 'owner') return true;
     final permissions = _userProfile?['permissions'];
-    if (permissions != null && permissions is Map) {
+    if (permissions != null && permissions is Map && permissions.isNotEmpty) {
       final modActions = permissions[module.toLowerCase()];
-      if (modActions is List && modActions.isNotEmpty) return true;
+      return modActions is List && modActions.isNotEmpty;
     }
     switch (role) {
       case 'installation_staff':
@@ -258,12 +269,37 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
   Widget _buildBody() {
     switch (_currentIndex) {
       case 0: return _buildHomeTab();
-      case 1: return const ActionCenterScreen();
-      case 2: return const ConsumerRecordsScreen();
-      case 3: return const SearchRecordsScreen();
+      case 1: return _canAccessModule('customer') ? const ActionCenterScreen() : _buildRestrictedView('Action Center');
+      case 2: return _canAccessModule('customer') ? const ConsumerRecordsScreen() : _buildRestrictedView('Customers');
+      case 3: return _canAccessModule('customer') ? const SearchRecordsScreen() : _buildRestrictedView('Search');
       case 4: return const StaffProfileScreen();
       default: return _buildHomeTab();
     }
+  }
+
+  Widget _buildRestrictedView(String section) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.lock_outline_rounded, size: 48, color: Colors.grey.shade500),
+            const SizedBox(height: 12),
+            Text(
+              '$section Access Restricted',
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Your current role does not have permission to view this section. Contact Administrator if needed.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _buildHomeTab() {
@@ -613,104 +649,114 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
             ),
           ),
 
-          const SizedBox(height: 18),
+          if (_canAccessModule('payment')) ...[
+            const SizedBox(height: 18),
 
-          // ── Payments Compact Card ────────────────────────────────────
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Text(
-              '${_selectedSiteType.toUpperCase()} PAYMENTS',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1.2,
-                color: cs.onSurfaceVariant,
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Card(
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-                side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6)),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _buildPaymentStat(
-                            'Total Payment',
-                            _formatCurrency(_summaryCounts?['total_payment'] ?? 0),
-                            Icons.account_balance_wallet_outlined,
-                            cs.primary,
-                          ),
-                        ),
-                        Container(width: 1, height: 36, color: cs.outlineVariant.withValues(alpha: 0.5)),
-                        Expanded(
-                          child: _buildPaymentStat(
-                            'Paid',
-                            _formatCurrency(_summaryCounts?['paid_payment'] ?? 0),
-                            Icons.check_circle_outline,
-                            const Color(0xFF059669),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const Divider(height: 18),
-                    InkWell(
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => ConsumerRecordsScreen(
-                            initialSiteType: _selectedSiteType,
-                            initialStatusFilter: 'Pending',
-                          ),
-                        ),
-                      ),
-                      borderRadius: BorderRadius.circular(8),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFD97706).withValues(alpha: 0.08),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Row(
-                              children: [
-                                const Icon(Icons.pending_actions_rounded, color: Color(0xFFD97706), size: 18),
-                                const SizedBox(width: 8),
-                                Text(
-                                  'Pending: ${_formatCurrency(_summaryCounts?['pending_payment'] ?? 0)}',
-                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFFD97706)),
-                                ),
-                              ],
-                            ),
-                            Row(
-                              children: [
-                                Text(
-                                  '${_summaryCounts?['pending_payment_count'] ?? 0} Dues',
-                                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFFD97706)),
-                                ),
-                                const Icon(Icons.chevron_right, size: 16, color: Color(0xFFD97706)),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
+            // ── Payments Compact Card ────────────────────────────────────
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Text(
+                '${_selectedSiteType.toUpperCase()} PAYMENTS',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1.2,
+                  color: cs.onSurfaceVariant,
                 ),
               ),
             ),
-          ),
+            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Card(
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6)),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: InkWell(
+                              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PaymentDashboardScreen())),
+                              borderRadius: BorderRadius.circular(8),
+                              child: _buildPaymentStat(
+                                'Total Payment',
+                                _formatCurrency(_summaryCounts?['total_payment'] ?? 0),
+                                Icons.account_balance_wallet_outlined,
+                                cs.primary,
+                              ),
+                            ),
+                          ),
+                          Container(width: 1, height: 36, color: cs.outlineVariant.withValues(alpha: 0.5)),
+                          Expanded(
+                            child: InkWell(
+                              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PaymentDashboardScreen())),
+                              borderRadius: BorderRadius.circular(8),
+                              child: _buildPaymentStat(
+                                'Paid',
+                                _formatCurrency(_summaryCounts?['paid_payment'] ?? 0),
+                                Icons.check_circle_outline,
+                                const Color(0xFF059669),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const Divider(height: 18),
+                      InkWell(
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => ConsumerRecordsScreen(
+                              initialSiteType: _selectedSiteType,
+                              initialStatusFilter: 'Pending',
+                            ),
+                          ),
+                        ),
+                        borderRadius: BorderRadius.circular(8),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFD97706).withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(Icons.pending_actions_rounded, color: Color(0xFFD97706), size: 18),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    'Pending: ${_formatCurrency(_summaryCounts?['pending_payment'] ?? 0)}',
+                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFFD97706)),
+                                  ),
+                                ],
+                              ),
+                              Row(
+                                children: [
+                                  Text(
+                                    '${_summaryCounts?['pending_payment_count'] ?? 0} Dues',
+                                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFFD97706)),
+                                  ),
+                                  const Icon(Icons.chevron_right, size: 16, color: Color(0xFFD97706)),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
 
           const SizedBox(height: 20),
 
@@ -748,22 +794,43 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
                     ),
                   if (_canAccessModule('leads'))
                     Divider(height: 1, indent: 58, endIndent: 16, color: cs.outlineVariant.withValues(alpha: 0.5)),
-                  _buildModuleTile(
-                    icon: Icons.assignment_ind_rounded,
-                    iconColor: const Color(0xFF6366F1),
-                    title: 'My Tasks ($_selectedSiteType)',
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => MyTasksScreen(initialSiteType: _selectedSiteType)),
+                  if (_canAccessModule('followup') || _canAccessModule('customer')) ...[
+                    _buildModuleTile(
+                      icon: Icons.assignment_ind_rounded,
+                      iconColor: const Color(0xFF6366F1),
+                      title: 'My Tasks ($_selectedSiteType)',
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => MyTasksScreen(initialSiteType: _selectedSiteType)),
+                      ),
                     ),
-                  ),
-                  Divider(height: 1, indent: 58, endIndent: 16, color: cs.outlineVariant.withValues(alpha: 0.5)),
-                  _buildModuleTile(
-                    icon: Icons.currency_rupee_rounded,
-                    iconColor: cs.primary,
-                    title: 'Payments',
-                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PaymentDashboardScreen())),
-                  ),
+                    Divider(height: 1, indent: 58, endIndent: 16, color: cs.outlineVariant.withValues(alpha: 0.5)),
+                    _buildModuleTile(
+                      icon: Icons.description_outlined,
+                      iconColor: const Color(0xFF0284C7),
+                      title: 'Document Tasks',
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const TasksListScreen()),
+                      ),
+                    ),
+                  ],
+                  if (_canAccessModule('payment')) ...[
+                    Divider(height: 1, indent: 58, endIndent: 16, color: cs.outlineVariant.withValues(alpha: 0.5)),
+                    _buildModuleTile(
+                      icon: Icons.currency_rupee_rounded,
+                      iconColor: cs.primary,
+                      title: 'Payments',
+                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PaymentDashboardScreen())),
+                    ),
+                    Divider(height: 1, indent: 58, endIndent: 16, color: cs.outlineVariant.withValues(alpha: 0.5)),
+                    _buildModuleTile(
+                      icon: Icons.bar_chart_rounded,
+                      iconColor: const Color(0xFF7C3AED),
+                      title: 'Payment Reports & Analytics',
+                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PaymentReportsScreen())),
+                    ),
+                  ],
                 ],
               ),
             ),

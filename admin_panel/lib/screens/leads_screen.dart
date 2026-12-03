@@ -29,6 +29,7 @@ class _LeadsScreenState extends State<LeadsScreen> {
   List<LeadRecord> _leads = [];
   LeadMetrics _metrics = const LeadMetrics();
   bool _isLoading = false;
+  String? _errorMessage;
 
   final TextEditingController _searchController = TextEditingController();
   String _selectedScope = 'all'; // 'all', 'overdue', 'today', 'upcoming'
@@ -62,22 +63,34 @@ class _LeadsScreenState extends State<LeadsScreen> {
   }
 
   Future<void> _loadData() async {
-    setState(() => _isLoading = true);
-    final metricsFuture = LeadService.fetchLeadMetrics();
-    final leadsFuture = LeadService.fetchLeads(
-      scopeFilter: _selectedScope,
-      statusFilter: _selectedStatus == 'All' ? null : _selectedStatus,
-      searchQuery: _searchController.text.trim().isEmpty ? null : _searchController.text.trim(),
-    );
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+    try {
+      final metricsFuture = LeadService.fetchLeadMetrics();
+      final leadsFuture = LeadService.fetchLeads(
+        scopeFilter: _selectedScope,
+        statusFilter: _selectedStatus == 'All' ? null : _selectedStatus,
+        searchQuery: _searchController.text.trim().isEmpty ? null : _searchController.text.trim(),
+      );
 
-    final results = await Future.wait([metricsFuture, leadsFuture]);
+      final results = await Future.wait([metricsFuture, leadsFuture]);
 
-    if (mounted) {
-      setState(() {
-        _metrics = results[0] as LeadMetrics;
-        _leads = results[1] as List<LeadRecord>;
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _metrics = results[0] as LeadMetrics;
+          _leads = results[1] as List<LeadRecord>;
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _errorMessage = 'Failed to load leads: $e';
+          _isLoading = false;
+        });
+      }
     }
   }
 
@@ -236,9 +249,26 @@ class _LeadsScreenState extends State<LeadsScreen> {
           Expanded(
             child: _isLoading
                 ? const Center(child: CircularProgressIndicator())
-                : _leads.isEmpty
-                    ? _buildEmptyState()
-                    : _buildLeadsTable(),
+                : _errorMessage != null
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.error_outline_rounded, size: 42, color: Colors.red),
+                            const SizedBox(height: 8),
+                            Text(_errorMessage!, textAlign: TextAlign.center),
+                            const SizedBox(height: 12),
+                            ElevatedButton.icon(
+                              onPressed: _loadData,
+                              icon: const Icon(Icons.refresh),
+                              label: const Text('Retry'),
+                            ),
+                          ],
+                        ),
+                      )
+                    : _leads.isEmpty
+                        ? _buildEmptyState()
+                        : _buildLeadsTable(),
           ),
         ],
       ),
@@ -260,28 +290,28 @@ class _LeadsScreenState extends State<LeadsScreen> {
                   child: _metricCard('Total', '${_metrics.total}', Icons.groups_outlined, Colors.blueGrey, () {
                     setState(() { _selectedScope = 'all'; _selectedStatus = 'All'; });
                     _loadData();
-                  }),
+                  }, wrapExpanded: false),
                 ),
                 SizedBox(
                   width: (MediaQuery.of(context).size.width - 28) / 2,
                   child: _metricCard('New', '${_metrics.newLeads}', Icons.fiber_new_outlined, Colors.blue, () {
                     setState(() { _selectedScope = 'all'; _selectedStatus = 'New'; });
                     _loadData();
-                  }),
+                  }, wrapExpanded: false),
                 ),
                 SizedBox(
                   width: (MediaQuery.of(context).size.width - 28) / 2,
                   child: _metricCard("Today's F/U", '${_metrics.todayFollowups}', Icons.notifications_active_outlined, Colors.amber.shade800, () {
                     setState(() { _selectedScope = 'today'; _selectedStatus = 'All'; });
                     _loadData();
-                  }, isAlert: _metrics.todayFollowups > 0),
+                  }, isAlert: _metrics.todayFollowups > 0, wrapExpanded: false),
                 ),
                 SizedBox(
                   width: (MediaQuery.of(context).size.width - 28) / 2,
                   child: _metricCard('Converted', '${_metrics.converted}', Icons.check_circle_outline, Colors.green.shade700, () {
                     setState(() { _selectedScope = 'all'; _selectedStatus = 'Converted'; });
                     _loadData();
-                  }),
+                  }, wrapExpanded: false),
                 ),
               ],
             )
@@ -353,9 +383,8 @@ class _LeadsScreenState extends State<LeadsScreen> {
     );
   }
 
-  Widget _metricCard(String label, String value, IconData icon, Color color, VoidCallback onTap, {bool isAlert = false}) {
-    return Expanded(
-      child: InkWell(
+  Widget _metricCard(String label, String value, IconData icon, Color color, VoidCallback onTap, {bool isAlert = false, bool wrapExpanded = true}) {
+    final card = InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(8),
         child: Container(
@@ -369,25 +398,29 @@ class _LeadsScreenState extends State<LeadsScreen> {
             children: [
               Icon(icon, color: color, size: 22),
               const SizedBox(width: 10),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    value,
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: color),
-                  ),
-                  Text(
-                    label,
-                    style: TextStyle(color: Colors.grey.shade600, fontSize: 11),
-                  ),
-                ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      value,
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: color),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      label,
+                      style: TextStyle(color: Colors.grey.shade600, fontSize: 11),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
         ),
-      ),
-    );
+      );
+    return wrapExpanded ? Expanded(child: card) : card;
   }
 
   Widget _buildToolbar() {
@@ -415,16 +448,22 @@ class _LeadsScreenState extends State<LeadsScreen> {
 
           // Stage dropdown
           SizedBox(
-            width: 180,
+            width: 190,
             child: DropdownButtonFormField<String>(
               initialValue: _selectedStatus,
+              isExpanded: true,
               decoration: const InputDecoration(
                 isDense: true,
                 labelText: 'Lead Stage',
                 border: OutlineInputBorder(),
                 contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               ),
-              items: _statusOptions.map((s) => DropdownMenuItem(value: s, child: Text(s, style: const TextStyle(fontSize: 13)))).toList(),
+              items: _statusOptions
+                  .map((s) => DropdownMenuItem(
+                        value: s,
+                        child: Text(s, style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis),
+                      ))
+                  .toList(),
               onChanged: (v) {
                 setState(() => _selectedStatus = v!);
                 _loadData();

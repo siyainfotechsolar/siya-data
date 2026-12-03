@@ -15,6 +15,7 @@ import 'duplicate_finder_screen.dart';
 import 'reports_screen.dart';
 import 'leads_screen.dart';
 import 'settings_screen.dart';
+import 'app_update_management_screen.dart';
 import 'whatsapp_tasks_screen.dart';
 import 'payments_screen.dart';
 import 'office_tasks_screen.dart';
@@ -36,7 +37,9 @@ import 'msedcl_change_of_name_screen.dart';
 import '../models/user_profile.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
-  const AdminDashboardScreen({super.key});
+  final Map<String, dynamic>? initialProfileForTesting;
+
+  const AdminDashboardScreen({super.key, this.initialProfileForTesting});
 
   @override
   State<AdminDashboardScreen> createState() => _AdminDashboardScreenState();
@@ -83,6 +86,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     _NavItem(id: 'duplicates', label: 'Duplicates', icon: Icons.find_in_page_outlined, selectedIcon: Icons.find_in_page, isMainBottomNav: false, moduleKey: 'customer'),
     _NavItem(id: 'recycle_bin', label: 'Recycle Bin', icon: Icons.delete_sweep_outlined, selectedIcon: Icons.delete_sweep, isMainBottomNav: false, adminOnly: true),
     _NavItem(id: 'users', label: 'Users & Permissions', icon: Icons.security_outlined, selectedIcon: Icons.security, isMainBottomNav: false, moduleKey: 'user_management', adminOnly: true),
+    _NavItem(id: 'app_updates', label: 'App Update Management', icon: Icons.system_update_outlined, selectedIcon: Icons.system_update, isMainBottomNav: false, moduleKey: 'settings', adminOnly: true),
     _NavItem(id: 'settings', label: 'Settings', icon: Icons.settings_outlined, selectedIcon: Icons.settings, isMainBottomNav: false, moduleKey: 'settings', adminOnly: true),
   ];
 
@@ -116,11 +120,25 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   void initState() {
     super.initState();
     _loadUserProfile();
-    _loadMetrics();
-    _initMetricsRealtime();
+    if (widget.initialProfileForTesting == null) {
+      _loadMetrics();
+      _initMetricsRealtime();
+    }
   }
 
   Future<void> _loadUserProfile() async {
+    final seeded = widget.initialProfileForTesting;
+    if (seeded != null) {
+      if (mounted) {
+        setState(() {
+          _userProfile = seeded;
+          _userName = (seeded['full_name'] ?? 'Test User').toString();
+          _userRole = (seeded['role'] ?? 'staff').toString();
+          _userEmail = (seeded['email'] ?? '').toString();
+        });
+      }
+      return;
+    }
     final user = SupabaseService.currentUser;
     if (user == null) return;
     _userEmail = user.email ?? '';
@@ -187,13 +205,29 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     }
   }
 
-  void _openActionCenter(String stage) {
+  bool _hasNavAccess(String navId) =>
+      _visibleNavItems.any((it) => it.id == navId);
+
+  void _navigateToNavId(
+    String navId, {
+    String? queueFilter,
+    String? paymentFilter,
+    String? stageFilter,
+  }) {
     final visible = _visibleNavItems;
-    final idx = visible.indexWhere((it) => it.id == 'action_center');
+    final idx = visible.indexWhere((it) => it.id == navId);
+    if (idx < 0) return;
     setState(() {
-      _selectedStageFilter = stage;
-      _selectedIndex = idx >= 0 ? idx : 0;
+      if (queueFilter != null) _selectedQueueFilter = queueFilter;
+      if (paymentFilter != null) _selectedPaymentFilter = paymentFilter;
+      if (stageFilter != null) _selectedStageFilter = stageFilter;
+      _selectedIndex = idx;
     });
+    if (navId == 'dashboard') _loadMetrics();
+  }
+
+  void _openActionCenter(String stage) {
+    _navigateToNavId('action_center', stageFilter: stage);
   }
 
   void _openImportDialog() {
@@ -438,7 +472,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     onDestinationSelected: (i) {
                       setState(() => _selectedIndex = i);
                       final visible = _visibleNavItems;
-                      if (i < visible.length && visible[i].id == 'dashboard') _loadMetrics();
+                      if (i < visible.length &&
+                          visible[i].id == 'dashboard' &&
+                          widget.initialProfileForTesting == null) {
+                        _loadMetrics();
+                      }
                     },
                     destinations: _visibleNavItems
                         .map((d) => NavigationRailDestination(
@@ -459,7 +497,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     }
 
     // ── Mobile Scaffold ────────────────────────────────────────────────────────
-    final int currentBottomNavIndex = _selectedIndex < 4 ? _selectedIndex : 4;
+    final visible = _visibleNavItems;
+    final safeIdx = visible.isEmpty ? 0 : _selectedIndex.clamp(0, visible.length - 1);
+    final activeId = visible.isEmpty ? 'dashboard' : visible[safeIdx].id;
+    final bottomMainIds = <String>[
+      if (_hasNavAccess('dashboard')) 'dashboard',
+      if (_hasNavAccess('customers')) 'customers',
+      if (_hasNavAccess('action_center')) 'action_center',
+      if (_hasNavAccess('payments')) 'payments',
+    ];
+    final activeBottomSlot = bottomMainIds.indexOf(activeId);
+    final int currentBottomNavIndex =
+        activeBottomSlot >= 0 ? activeBottomSlot : bottomMainIds.length;
 
     return Scaffold(
       backgroundColor: theme.colorScheme.surface,
@@ -562,37 +611,39 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         selectedFontSize: 11,
         unselectedFontSize: 11,
         onTap: (index) {
-          if (index == 4) {
+          if (index >= bottomMainIds.length) {
             _showMoreMenu();
           } else {
-            setState(() {
-              _selectedIndex = index;
-            });
-            if (index == 0) _loadMetrics();
+            _navigateToNavId(bottomMainIds[index]);
           }
         },
-        items: const [
-          BottomNavigationBarItem(
-            icon: Icon(Icons.home_outlined),
-            activeIcon: Icon(Icons.home),
-            label: 'Home',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.people_alt_outlined),
-            activeIcon: Icon(Icons.people_alt),
-            label: 'Customers',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.bolt_outlined),
-            activeIcon: Icon(Icons.bolt),
-            label: 'Actions',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.payments_outlined),
-            activeIcon: Icon(Icons.payments),
-            label: 'Payments',
-          ),
-          BottomNavigationBarItem(
+        items: [
+          for (final id in bottomMainIds)
+            if (id == 'dashboard')
+              const BottomNavigationBarItem(
+                icon: Icon(Icons.home_outlined),
+                activeIcon: Icon(Icons.home),
+                label: 'Home',
+              )
+            else if (id == 'customers')
+              const BottomNavigationBarItem(
+                icon: Icon(Icons.people_alt_outlined),
+                activeIcon: Icon(Icons.people_alt),
+                label: 'Customers',
+              )
+            else if (id == 'action_center')
+              const BottomNavigationBarItem(
+                icon: Icon(Icons.bolt_outlined),
+                activeIcon: Icon(Icons.bolt),
+                label: 'Actions',
+              )
+            else if (id == 'payments')
+              const BottomNavigationBarItem(
+                icon: Icon(Icons.payments_outlined),
+                activeIcon: Icon(Icons.payments),
+                label: 'Payments',
+              ),
+          const BottomNavigationBarItem(
             icon: Icon(Icons.grid_view_outlined),
             activeIcon: Icon(Icons.grid_view),
             label: 'More',
@@ -668,6 +719,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         return const RecycleBinScreen();
       case 'users':
         return const UsersScreen();
+      case 'app_updates':
+        return const AppUpdateManagementScreen();
       case 'settings':
         return const SettingsScreen();
       default:
@@ -708,21 +761,30 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           if (_userName.isNotEmpty) ...[
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
+                            Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 6,
+                              runSpacing: 4,
                               children: [
-                                const Icon(Icons.waving_hand_rounded, color: Color(0xFFFDE047), size: 14),
-                                const SizedBox(width: 5),
-                                Text(
-                                  'Welcome, $_userName',
-                                  style: TextStyle(
-                                    color: Colors.white.withValues(alpha: 0.95),
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    letterSpacing: 0.1,
-                                  ),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(Icons.waving_hand_rounded, color: Color(0xFFFDE047), size: 14),
+                                    const SizedBox(width: 5),
+                                    Flexible(
+                                      child: Text(
+                                        'Welcome, $_userName',
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: Colors.white.withValues(alpha: 0.95),
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          letterSpacing: 0.1,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                                const SizedBox(width: 6),
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
                                   decoration: BoxDecoration(
@@ -890,12 +952,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                             child: _buildHeroStat(
                               'Total Customers',
                               '${_metrics?.totalRecords ?? 0}',
-                              onTap: () {
-                                setState(() {
-                                  _selectedQueueFilter = 'All';
-                                  _selectedIndex = 1;
-                                });
-                              },
+                              onTap: _hasNavAccess('customers')
+                                  ? () => _navigateToNavId('customers',
+                                      queueFilter: 'All')
+                                  : null,
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -903,12 +963,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                             child: _buildHeroStat(
                               'Completed Sites',
                               '${_metrics?.completedCount ?? 0}',
-                              onTap: () {
-                                setState(() {
-                                  _selectedQueueFilter = 'Completed';
-                                  _selectedIndex = 1;
-                                });
-                              },
+                              onTap: _hasNavAccess('customers')
+                                  ? () => _navigateToNavId('customers',
+                                      queueFilter: 'Completed')
+                                  : null,
                             ),
                           ),
                         ],
@@ -920,7 +978,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                             child: _buildHeroStat(
                               'Pending Tasks',
                               '${_metrics?.pendingTasksCount ?? 0}',
-                              onTap: () => setState(() => _selectedIndex = 4),
+                              onTap: _hasNavAccess('office_tasks')
+                                  ? () => _navigateToNavId('office_tasks')
+                                  : null,
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -928,7 +988,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                             child: _buildHeroStat(
                               'Completed Tasks',
                               '${_metrics?.completedTasksCount ?? 0}',
-                              onTap: () => setState(() => _selectedIndex = 4),
+                              onTap: _hasNavAccess('office_tasks')
+                                  ? () => _navigateToNavId('office_tasks')
+                                  : null,
                             ),
                           ),
                         ],
@@ -942,12 +1004,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         child: _buildHeroStat(
                           'Total $_selectedSiteType Customers',
                           '${_metrics?.totalRecords ?? 0}',
-                          onTap: () {
-                            setState(() {
-                              _selectedQueueFilter = 'All';
-                              _selectedIndex = 1;
-                            });
-                          },
+                          onTap: _hasNavAccess('customers')
+                              ? () => _navigateToNavId('customers',
+                                  queueFilter: 'All')
+                              : null,
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -955,12 +1015,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         child: _buildHeroStat(
                           'Completed Sites',
                           '${_metrics?.completedCount ?? 0}',
-                          onTap: () {
-                            setState(() {
-                              _selectedQueueFilter = 'Completed';
-                              _selectedIndex = 1;
-                            });
-                          },
+                          onTap: _hasNavAccess('customers')
+                              ? () => _navigateToNavId('customers',
+                                  queueFilter: 'Completed')
+                              : null,
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -968,7 +1026,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         child: _buildHeroStat(
                           'Pending Tasks',
                           '${_metrics?.pendingTasksCount ?? 0}',
-                          onTap: () => setState(() => _selectedIndex = 4),
+                          onTap: _hasNavAccess('office_tasks')
+                              ? () => _navigateToNavId('office_tasks')
+                              : null,
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -976,7 +1036,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         child: _buildHeroStat(
                           'Completed Tasks',
                           '${_metrics?.completedTasksCount ?? 0}',
-                          onTap: () => setState(() => _selectedIndex = 4),
+                          onTap: _hasNavAccess('office_tasks')
+                              ? () => _navigateToNavId('office_tasks')
+                              : null,
                         ),
                       ),
                     ],
@@ -996,38 +1058,41 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 const SizedBox(height: 12),
                 Row(
                   children: [
-                    Expanded(
-                      child: _buildQuickActionCard(
-                        title: 'Pending Tasks',
-                        count: _metrics?.pendingTasksCount ?? 0,
-                        icon: Icons.task_alt_rounded,
-                        color: const Color(0xFF2563EB),
-                        onTap: () => setState(() => _selectedIndex = 4), // Office Tasks
+                    if (_hasNavAccess('office_tasks')) ...[
+                      Expanded(
+                        child: _buildQuickActionCard(
+                          title: 'Pending Tasks',
+                          count: _metrics?.pendingTasksCount ?? 0,
+                          icon: Icons.task_alt_rounded,
+                          color: const Color(0xFF2563EB),
+                          onTap: () => _navigateToNavId('office_tasks'),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _buildQuickActionCard(
-                        title: 'Follow-ups',
-                        count: _metrics?.noActionCount ?? 0,
-                        icon: Icons.schedule_rounded,
-                        color: const Color(0xFFD97706),
-                        onTap: () => _openActionCenter('Hold / No Action'), // Action Center
+                      const SizedBox(width: 10),
+                    ],
+                    if (_hasNavAccess('action_center'))
+                      Expanded(
+                        child: _buildQuickActionCard(
+                          title: 'Follow-ups',
+                          count: _metrics?.noActionCount ?? 0,
+                          icon: Icons.schedule_rounded,
+                          color: const Color(0xFFD97706),
+                          onTap: () => _openActionCenter('Hold / No Action'),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _buildQuickActionCard(
-                        title: 'Pending Pay',
-                        count: _metrics?.pendingPaymentsCount ?? 0,
-                        icon: Icons.account_balance_wallet_outlined,
-                        color: const Color(0xFFDC2626),
-                        onTap: () => setState(() {
-                          _selectedPaymentFilter = 'Pending';
-                          _selectedIndex = 3; // Payments
-                        }),
+                    if (_hasNavAccess('payments')) ...[
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _buildQuickActionCard(
+                          title: 'Pending Pay',
+                          count: _metrics?.pendingPaymentsCount ?? 0,
+                          icon: Icons.account_balance_wallet_outlined,
+                          color: const Color(0xFFDC2626),
+                          onTap: () => _navigateToNavId('payments',
+                              paymentFilter: 'Pending'),
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
                 const SizedBox(height: 14),
@@ -1082,9 +1147,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                     ),
                                   ),
                                   const SizedBox(width: 8),
-                                  const Text(
-                                    'Document Clear, Enhance & A4 Print',
-                                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                                  const Flexible(
+                                    child: Text(
+                                      'Document Clear, Enhance & A4 Print',
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                                    ),
                                   ),
                                 ],
                               ),
@@ -1105,10 +1173,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 const SizedBox(height: 28),
 
                 // ── Payments Card ───────────────────────────────────────────
-                _sectionHeader('${_selectedSiteType.toUpperCase()} PAYMENTS', 'Contract payments, received revenue and pending dues'),
-                const SizedBox(height: 12),
-                _buildPaymentSection(theme),
-                const SizedBox(height: 28),
+                if (_hasNavAccess('payments')) ...[
+                  _sectionHeader('${_selectedSiteType.toUpperCase()} PAYMENTS', 'Contract payments, received revenue and pending dues'),
+                  const SizedBox(height: 12),
+                  _buildPaymentSection(theme),
+                  const SizedBox(height: 28),
+                ],
 
                 // Action queues grid
                 _sectionHeader('${_selectedSiteType.toUpperCase()} WORKFLOW QUEUES', 'Customers requiring stage-wise operations'),
@@ -1149,12 +1219,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       _metrics?.completedCount,
                       Icons.verified_rounded,
                       const Color(0xFF059669),
-                      onTap: () {
-                        setState(() {
-                          _selectedQueueFilter = 'Completed';
-                          _selectedIndex = 1;
-                        });
-                      },
+                      onTap: _hasNavAccess('customers')
+                          ? () => _navigateToNavId('customers',
+                              queueFilter: 'Completed')
+                          : null,
                     ),
                   ],
                 ),
@@ -1164,14 +1232,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    _sectionHeader('RECENT ${_selectedSiteType.toUpperCase()} RECORDS', 'Last updated ${_selectedSiteType.toLowerCase()} records'),
+                    Expanded(
+                      child: _sectionHeader('RECENT ${_selectedSiteType.toUpperCase()} RECORDS', 'Last updated ${_selectedSiteType.toLowerCase()} records'),
+                    ),
                     TextButton.icon(
-                      onPressed: () {
-                        setState(() {
-                          _selectedQueueFilter = 'All';
-                          _selectedIndex = 1; // Records
-                        });
-                      },
+                      onPressed: _hasNavAccess('customers')
+                          ? () => _navigateToNavId('customers',
+                              queueFilter: 'All')
+                          : null,
                       icon: const Icon(Icons.arrow_forward, size: 14),
                       label: const Text('View All'),
                       style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
@@ -1474,12 +1542,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 ),
               ),
               InkWell(
-                onTap: () {
-                  setState(() {
-                    _selectedPaymentFilter = 'Pending';
-                    _selectedIndex = 3; // Open Payments
-                  });
-                },
+                onTap: _hasNavAccess('payments')
+                    ? () => _navigateToNavId('payments',
+                        paymentFilter: 'Pending')
+                    : null,
                 borderRadius: BorderRadius.circular(8),
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -1511,31 +1577,16 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           if (isMobile)
             Column(
               children: [
-                _buildPaymentMetricCard('Total Payment', _formatCurrency(total), Icons.receipt_long_rounded, const Color(0xFF2563EB), onTap: () {
-                  setState(() {
-                    _selectedPaymentFilter = 'All';
-                    _selectedIndex = 3;
-                  });
-                }),
+                _buildPaymentMetricCard('Total Payment', _formatCurrency(total), Icons.receipt_long_rounded, const Color(0xFF2563EB), onTap: _hasNavAccess('payments') ? () => _navigateToNavId('payments', paymentFilter: 'All') : null),
                 const SizedBox(height: 8),
                 Row(
                   children: [
                     Expanded(
-                      child: _buildPaymentMetricCard('Paid', _formatCurrency(paid), Icons.check_circle_rounded, const Color(0xFF059669), onTap: () {
-                        setState(() {
-                          _selectedPaymentFilter = 'Paid';
-                          _selectedIndex = 3;
-                        });
-                      }),
+                      child: _buildPaymentMetricCard('Paid', _formatCurrency(paid), Icons.check_circle_rounded, const Color(0xFF059669), onTap: _hasNavAccess('payments') ? () => _navigateToNavId('payments', paymentFilter: 'Paid') : null),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: _buildPaymentMetricCard('Pending', _formatCurrency(pending), Icons.pending_actions_rounded, const Color(0xFFDC2626), onTap: () {
-                        setState(() {
-                          _selectedPaymentFilter = 'Pending';
-                          _selectedIndex = 3;
-                        });
-                      }),
+                      child: _buildPaymentMetricCard('Pending', _formatCurrency(pending), Icons.pending_actions_rounded, const Color(0xFFDC2626), onTap: _hasNavAccess('payments') ? () => _navigateToNavId('payments', paymentFilter: 'Pending') : null),
                     ),
                   ],
                 ),
@@ -1545,30 +1596,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             Row(
               children: [
                 Expanded(
-                  child: _buildPaymentMetricCard('Total Payment', _formatCurrency(total), Icons.receipt_long_rounded, const Color(0xFF2563EB), onTap: () {
-                    setState(() {
-                      _selectedPaymentFilter = 'All';
-                      _selectedIndex = 3;
-                    });
-                  }),
+                  child: _buildPaymentMetricCard('Total Payment', _formatCurrency(total), Icons.receipt_long_rounded, const Color(0xFF2563EB), onTap: _hasNavAccess('payments') ? () => _navigateToNavId('payments', paymentFilter: 'All') : null),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: _buildPaymentMetricCard('Paid', _formatCurrency(paid), Icons.check_circle_rounded, const Color(0xFF059669), onTap: () {
-                    setState(() {
-                      _selectedPaymentFilter = 'Paid';
-                      _selectedIndex = 3;
-                    });
-                  }),
+                  child: _buildPaymentMetricCard('Paid', _formatCurrency(paid), Icons.check_circle_rounded, const Color(0xFF059669), onTap: _hasNavAccess('payments') ? () => _navigateToNavId('payments', paymentFilter: 'Paid') : null),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: _buildPaymentMetricCard('Pending', _formatCurrency(pending), Icons.pending_actions_rounded, const Color(0xFFDC2626), onTap: () {
-                    setState(() {
-                      _selectedPaymentFilter = 'Pending';
-                      _selectedIndex = 3;
-                    });
-                  }),
+                  child: _buildPaymentMetricCard('Pending', _formatCurrency(pending), Icons.pending_actions_rounded, const Color(0xFFDC2626), onTap: _hasNavAccess('payments') ? () => _navigateToNavId('payments', paymentFilter: 'Pending') : null),
                 ),
               ],
             ),

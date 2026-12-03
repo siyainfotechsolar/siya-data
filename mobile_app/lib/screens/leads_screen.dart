@@ -19,6 +19,7 @@ class _MobileLeadsScreenState extends State<MobileLeadsScreen> {
   List<LeadRecord> _leads = [];
   MobileLeadMetrics _metrics = const MobileLeadMetrics();
   bool _isLoading = false;
+  String? _errorMessage;
 
   late String _scope; // 'today', 'overdue', 'my_leads', 'all'
   final TextEditingController _searchController = TextEditingController();
@@ -37,21 +38,33 @@ class _MobileLeadsScreenState extends State<MobileLeadsScreen> {
   }
 
   Future<void> _loadData() async {
-    setState(() => _isLoading = true);
-    final mFuture = MobileLeadService.fetchLeadMetrics();
-    final lFuture = MobileLeadService.fetchLeads(
-      filterScope: _scope,
-      searchQuery: _searchController.text.trim().isEmpty ? null : _searchController.text.trim(),
-    );
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+    try {
+      final mFuture = MobileLeadService.fetchLeadMetrics();
+      final lFuture = MobileLeadService.fetchLeads(
+        filterScope: _scope,
+        searchQuery: _searchController.text.trim().isEmpty ? null : _searchController.text.trim(),
+      );
 
-    final res = await Future.wait([mFuture, lFuture]);
+      final res = await Future.wait([mFuture, lFuture]);
 
-    if (mounted) {
-      setState(() {
-        _metrics = res[0] as MobileLeadMetrics;
-        _leads = res[1] as List<LeadRecord>;
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _metrics = res[0] as MobileLeadMetrics;
+          _leads = res[1] as List<LeadRecord>;
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _errorMessage = 'Failed to load leads: $e';
+          _isLoading = false;
+        });
+      }
     }
   }
 
@@ -142,24 +155,52 @@ class _MobileLeadsScreenState extends State<MobileLeadsScreen> {
           Expanded(
             child: _isLoading
                 ? const Center(child: CircularProgressIndicator())
-                : _leads.isEmpty
+                : _errorMessage != null
                     ? Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(Icons.leaderboard_outlined, size: 48, color: Colors.grey.shade400),
-                            const SizedBox(height: 8),
-                            Text('No leads found in this view', style: TextStyle(color: Colors.grey.shade600)),
-                          ],
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.error_outline, size: 42, color: Colors.red),
+                              const SizedBox(height: 8),
+                              Text(_errorMessage!, textAlign: TextAlign.center),
+                              const SizedBox(height: 12),
+                              ElevatedButton.icon(
+                                onPressed: _loadData,
+                                icon: const Icon(Icons.refresh),
+                                label: const Text('Retry'),
+                              ),
+                            ],
+                          ),
                         ),
                       )
-                    : ListView.builder(
-                        padding: EdgeInsets.fromLTRB(
-                          16, 4, 16,
-                          MediaQuery.of(context).padding.bottom + 90,
-                        ),
-                        itemCount: _leads.length,
-                        itemBuilder: (ctx, idx) => _buildLeadCard(_leads[idx]),
+                    : RefreshIndicator(
+                        onRefresh: _loadData,
+                        child: _leads.isEmpty
+                            ? ListView(
+                                children: [
+                                  const SizedBox(height: 80),
+                                  Center(
+                                    child: Column(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      children: [
+                                        Icon(Icons.leaderboard_outlined, size: 48, color: Colors.grey.shade400),
+                                        const SizedBox(height: 8),
+                                        Text('No leads found in this view', style: TextStyle(color: Colors.grey.shade600)),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : ListView.builder(
+                                padding: EdgeInsets.fromLTRB(
+                                  16, 4, 16,
+                                  MediaQuery.of(context).padding.bottom + 90,
+                                ),
+                                itemCount: _leads.length,
+                                itemBuilder: (ctx, idx) => _buildLeadCard(_leads[idx]),
+                              ),
                       ),
           ),
         ],

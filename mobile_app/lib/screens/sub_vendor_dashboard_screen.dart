@@ -69,6 +69,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
   List<VendorSiteAssignment> _assignments = [];
   List<SubVendorMaterialOutward> _outwards = [];
   List<SubVendorAccountLedgerEntry> _ledgerEntries = [];
+  List<VendorCustomerPayment> _customerPayments = [];
   List<SubVendorNotification> _notifications = [];
   List<SubVendorQuery> _queries = [];
   List<SubVendorTransactionAudit> _audits = [];
@@ -80,6 +81,10 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
   String _materialStatusFilter = 'All';
   String _materialViewMode = 'history'; // 'history', 'material_wise', 'monthly'
   String _paymentFilter = 'All'; // 'All', 'MATERIAL_PAYMENT', 'ADVANCE_REFUND', 'ADVANCE_GIVEN'
+  String _custPaySiteFilter = 'All';
+  String _custPayStatusFilter = 'All';
+  DateTime? _custPayFromDate;
+  DateTime? _custPayToDate;
   int _selectedMonth = DateTime.now().month;
   int _selectedYear = DateTime.now().year;
   SubVendorLanguage _language = SubVendorLanguage.english;
@@ -104,7 +109,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 8, vsync: this);
+    _tabController = TabController(length: 9, vsync: this);
     _vendor = widget.preloadedVendor;
     _loadLanguagePref();
     if (_hasPreloadedData) {
@@ -113,6 +118,9 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
           .toList();
       _outwards = (widget.preloadedOutwards ?? [])
           .where((o) => o.vendorId == _vendor!.id)
+          .toList();
+      _customerPayments = (widget.preloadedCustomerPayments ?? [])
+          .where((p) => p.vendorId == _vendor!.id)
           .toList();
       _ledgerEntries = SubVendorFinancialEngine.filterPureVendorPortalEntries(
         widget.preloadedLedgerEntries ?? [],
@@ -166,6 +174,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
         'sub_vendor_account_ledger',
         'sub_vendor_notifications',
         'sub_vendor_queries',
+        'vendor_customer_payments',
       ]) {
         channel.onPostgresChanges(
           event: PostgresChangeEvent.all,
@@ -179,6 +188,12 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
           callback: onDbChange,
         );
       }
+      channel.onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'customer_payment_transactions',
+        callback: onDbChange,
+      );
       channel.subscribe();
       _realtimeChannel = channel;
     } catch (_) {}
@@ -256,6 +271,13 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
       _subscribeRealtime(v.id);
 
       final assignmentsRaw = await SubVendorService.fetchAssignments(vendorId: v.id);
+      final assignments = assignmentsRaw
+          .where((a) => a.vendorId == v.id && a.status.toLowerCase() != 'cancelled')
+          .toList();
+      final customerPayments = await SubVendorService.fetchCustomerPayments(
+        v.id,
+        assignments: assignments,
+      );
       final outwardsRaw = await SubVendorService.fetchVendorMaterialOutwards(v.id);
       final ledgerRaw = await SubVendorService.fetchVendorLedgerEntries(
         v.id,
@@ -265,9 +287,6 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
       final queries = await SubVendorService.fetchQueries(v.id);
       final audits = await SubVendorService.fetchTransactionAudits(v.id);
 
-      final assignments = assignmentsRaw
-          .where((a) => a.vendorId == v.id && a.status.toLowerCase() != 'cancelled')
-          .toList();
       final outwards = outwardsRaw.where((o) => o.vendorId == v.id).toList();
       final ledgerEntries = SubVendorFinancialEngine.filterPureVendorPortalEntries(
         ledgerRaw,
@@ -278,6 +297,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
       if (mounted) {
         setState(() {
           _assignments = assignments;
+          _customerPayments = customerPayments;
           _outwards = outwards;
           _ledgerEntries = ledgerEntries;
           _notifications = notifications;
@@ -380,7 +400,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
               label: Text('$_unreadCount'),
               child: const Icon(Icons.notifications_outlined, size: 21),
             ),
-            onPressed: () => _tabController.animateTo(6),
+            onPressed: () => _tabController.animateTo(7),
           ),
           IconButton(
             icon: const Icon(Icons.refresh, size: 21),
@@ -400,6 +420,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
             Tab(icon: const Icon(Icons.location_on_outlined, size: 16), text: '${s.mySites} (${_assignments.length})'),
             Tab(icon: const Icon(Icons.inventory_2_outlined, size: 16), text: s.materialOutward),
             Tab(icon: const Icon(Icons.payments_outlined, size: 16), text: s.payments),
+            Tab(icon: const Icon(Icons.account_balance_wallet_outlined, size: 16), text: s.customerPayments),
             Tab(icon: const Icon(Icons.menu_book_outlined, size: 16), text: s.ledger),
             Tab(icon: const Icon(Icons.calendar_month_outlined, size: 16), text: s.monthlyStatement),
             Tab(
@@ -427,6 +448,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
                       _buildSitesTab(),
                       _buildMaterialsTab(),
                       _buildPaymentsTab(),
+                      _buildCustomerPaymentsTab(),
                       _buildLedgerTab(),
                       _buildMonthlyStatementTab(),
                       _buildNotificationsTab(),
@@ -1066,7 +1088,160 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
   }
 
   // ===========================================================================
-  // TAB 5: COMPLETE ACCOUNT LEDGER (A: MATERIAL, B: ADVANCE, C: NET OUTSTANDING)
+  // TAB 5: CUSTOMER PAYMENTS (READ-ONLY FOR ASSIGNED SITES ONLY)
+  // ===========================================================================
+  bool _isValidCustomerPayment(VendorCustomerPayment p) {
+    final st = p.status.trim().toLowerCase();
+    return st != 'cancelled' && st != 'rejected' && st != 'void';
+  }
+
+  Widget _buildCustomerPaymentsTab() {
+    final s = _s;
+    final filtered = _customerPayments.where((p) {
+      if (_custPaySiteFilter != 'All' && p.assignmentId != _custPaySiteFilter) return false;
+      final st = p.status.trim().toLowerCase();
+      if (_custPayStatusFilter == 'Approved' && st != 'approved' && st != 'verified' && st != 'valid') return false;
+      if (_custPayStatusFilter == 'Pending' && st != 'pending') return false;
+      if (_custPayStatusFilter == 'Cancelled' && st != 'cancelled' && st != 'rejected' && st != 'void') return false;
+      if (_custPayFromDate != null) {
+        final d = DateTime(p.paymentDate.year, p.paymentDate.month, p.paymentDate.day);
+        if (d.isBefore(DateTime(_custPayFromDate!.year, _custPayFromDate!.month, _custPayFromDate!.day))) return false;
+      }
+      if (_custPayToDate != null) {
+        final d = DateTime(p.paymentDate.year, p.paymentDate.month, p.paymentDate.day);
+        if (d.isAfter(DateTime(_custPayToDate!.year, _custPayToDate!.month, _custPayToDate!.day))) return false;
+      }
+      if (_searchQuery.trim().isNotEmpty) {
+        final q = _searchQuery.trim().toLowerCase();
+        final blob = '${p.customerName ?? ''} ${p.consumerNo ?? ''} ${p.assignmentId} ${p.id} ${p.referenceNumber ?? ''} ${p.remarks ?? ''}'.toLowerCase();
+        if (!blob.contains(q)) return false;
+      }
+      return true;
+    }).toList();
+
+    final overallTotal = SubVendorFinancialEngine.sumPaise(
+      _customerPayments.where(_isValidCustomerPayment).toList(),
+      (p) => p.amount,
+    );
+    final selectedTotal = SubVendorFinancialEngine.sumPaise(
+      filtered.where(_isValidCustomerPayment).toList(),
+      (p) => p.amount,
+    );
+
+    return Column(
+      children: [
+        Container(
+          color: Colors.white,
+          padding: const EdgeInsets.all(10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(child: _kpiTile('Overall Total', _currency.format(overallTotal), Icons.account_balance_wallet, _navy)),
+                  const SizedBox(width: 8),
+                  Expanded(child: _kpiTile('Site / Filtered', _currency.format(selectedTotal), Icons.filter_alt_outlined, _green)),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(s.customerPaymentsReadOnlyNote, style: TextStyle(fontSize: 11, color: Colors.grey.shade700)),
+              const SizedBox(height: 8),
+              TextField(
+                decoration: const InputDecoration(
+                  hintText: 'Search customer, site, receipt, UTR...',
+                  prefixIcon: Icon(Icons.search, size: 18),
+                  isDense: true,
+                  border: OutlineInputBorder(),
+                ),
+                onChanged: (v) => setState(() => _searchQuery = v),
+              ),
+              const SizedBox(height: 8),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    DropdownButton<String>(
+                      value: _custPaySiteFilter,
+                      items: [
+                        const DropdownMenuItem(value: 'All', child: Text('All Assigned Sites')),
+                        ..._assignments.map((a) => DropdownMenuItem(value: a.id, child: Text(a.customerName ?? a.id))),
+                      ],
+                      onChanged: (v) => setState(() => _custPaySiteFilter = v ?? 'All'),
+                    ),
+                    const SizedBox(width: 8),
+                    DropdownButton<String>(
+                      value: _custPayStatusFilter,
+                      items: const [
+                        DropdownMenuItem(value: 'All', child: Text('All Statuses')),
+                        DropdownMenuItem(value: 'Approved', child: Text('Approved / Valid')),
+                        DropdownMenuItem(value: 'Pending', child: Text('Pending')),
+                        DropdownMenuItem(value: 'Cancelled', child: Text('Cancelled / Rejected')),
+                      ],
+                      onChanged: (v) => setState(() => _custPayStatusFilter = v ?? 'All'),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final r = await showDateRangePicker(context: context, firstDate: DateTime(2020), lastDate: DateTime.now().add(const Duration(days: 365)));
+                        if (r != null) setState(() { _custPayFromDate = r.start; _custPayToDate = r.end; });
+                      },
+                      icon: const Icon(Icons.date_range, size: 15),
+                      label: Text(_custPayFromDate == null ? 'Dates' : '${_dateFormat.format(_custPayFromDate!)} - ${_dateFormat.format(_custPayToDate!)}'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: filtered.isEmpty
+              ? const Center(child: Text('No customer payments found for assigned sites.'))
+              : ListView.builder(
+                  padding: const EdgeInsets.all(12),
+                  itemCount: filtered.length,
+                  itemBuilder: (ctx, i) {
+                    final p = filtered[i];
+                    final isValid = _isValidCustomerPayment(p);
+                    final receiptId = p.id.startsWith('cpt_') ? p.id.substring(4) : p.id;
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      child: ListTile(
+                        leading: CircleAvatar(
+                          backgroundColor: (isValid ? _green : _red).withValues(alpha: 0.12),
+                          child: Icon(isValid ? Icons.receipt_long : Icons.cancel_outlined, color: isValid ? _green : _red, size: 18),
+                        ),
+                        title: Text(
+                          '${p.customerName ?? 'Customer'} • ${p.consumerNo ?? '—'}',
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                        ),
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Site: ${p.assignmentId.length > 8 ? p.assignmentId.substring(0, 8) : p.assignmentId} • Receipt/Txn: $receiptId • ${_dateFormat.format(p.paymentDate)}'),
+                            Text('${p.paymentMode}${p.referenceNumber != null ? ' • Ref: ${p.referenceNumber}' : ''} • Status: ${p.status}'),
+                            if (p.remarks != null && p.remarks!.trim().isNotEmpty) Text('Remarks: ${p.remarks}'),
+                          ],
+                        ),
+                        trailing: Text(
+                          _currency.format(p.amount),
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: isValid ? _green : _red,
+                            decoration: isValid ? null : TextDecoration.lineThrough,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
+  // ===========================================================================
+  // TAB 6: COMPLETE ACCOUNT LEDGER (A: MATERIAL, B: ADVANCE, C: NET OUTSTANDING)
   // ===========================================================================
   Widget _buildLedgerTab() {
     final s = _s;
