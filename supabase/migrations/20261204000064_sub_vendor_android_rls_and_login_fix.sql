@@ -61,38 +61,62 @@ WITH CHECK (
 );
 
 -- 2. Lock down `company_bank_accounts` writes strictly to Admin/Owner roles
---    and block anonymous reads.
-DROP POLICY IF EXISTS "Authenticated users can manage bank_accounts" ON public.company_bank_accounts;
-DROP POLICY IF EXISTS "Anon users can view bank_accounts" ON public.company_bank_accounts;
-DROP POLICY IF EXISTS "Authenticated users can view bank_accounts" ON public.company_bank_accounts;
+--    and block anonymous reads (only if table exists in target DB).
+DO $$
+BEGIN
+  IF to_regclass('public.company_bank_accounts') IS NOT NULL THEN
+    EXECUTE 'DROP POLICY IF EXISTS "Authenticated users can manage bank_accounts" ON public.company_bank_accounts';
+    EXECUTE 'DROP POLICY IF EXISTS "Anon users can view bank_accounts" ON public.company_bank_accounts';
+    EXECUTE 'DROP POLICY IF EXISTS "Authenticated users can view bank_accounts" ON public.company_bank_accounts';
+    EXECUTE 'DROP POLICY IF EXISTS "Authenticated users can view active bank accounts" ON public.company_bank_accounts';
+    EXECUTE 'DROP POLICY IF EXISTS "Admins can manage company bank accounts" ON public.company_bank_accounts';
 
-CREATE POLICY "Authenticated users can view active bank accounts"
-  ON public.company_bank_accounts FOR SELECT TO authenticated
-  USING (is_active = true OR (SELECT public.is_admin()));
+    EXECUTE '
+      CREATE POLICY "Authenticated users can view active bank accounts"
+        ON public.company_bank_accounts FOR SELECT TO authenticated
+        USING (is_active = true OR (SELECT public.is_admin()))
+    ';
 
-CREATE POLICY "Admins can manage company bank accounts"
-  ON public.company_bank_accounts FOR ALL TO authenticated
-  USING ((SELECT public.is_admin()))
-  WITH CHECK ((SELECT public.is_admin()));
+    EXECUTE '
+      CREATE POLICY "Admins can manage company bank accounts"
+        ON public.company_bank_accounts FOR ALL TO authenticated
+        USING ((SELECT public.is_admin()))
+        WITH CHECK ((SELECT public.is_admin()))
+    ';
+  ELSE
+    RAISE NOTICE 'Skipping company_bank_accounts RLS: table does not exist yet.';
+  END IF;
+END $$;
 
 -- 3. Remove legacy duplicate RLS policies and tighten Sub-Vendor scoping
-DROP POLICY IF EXISTS "Sub-vendors view their own customer payments" ON public.vendor_customer_payments;
-DROP POLICY IF EXISTS "Sub-vendors can view own customer payments" ON public.vendor_customer_payments;
-CREATE POLICY "Sub-vendors can view own customer payments"
-  ON public.vendor_customer_payments FOR SELECT TO authenticated
-  USING (
-    (SELECT public.is_sub_vendor())
-    AND vendor_id = (SELECT public.get_sub_vendor_id())
-  );
+DO $$
+BEGIN
+  IF to_regclass('public.vendor_customer_payments') IS NOT NULL THEN
+    EXECUTE 'DROP POLICY IF EXISTS "Sub-vendors view their own customer payments" ON public.vendor_customer_payments';
+    EXECUTE 'DROP POLICY IF EXISTS "Sub-vendors can view own customer payments" ON public.vendor_customer_payments';
+    EXECUTE '
+      CREATE POLICY "Sub-vendors can view own customer payments"
+        ON public.vendor_customer_payments FOR SELECT TO authenticated
+        USING (
+          (SELECT public.is_sub_vendor())
+          AND vendor_id = (SELECT public.get_sub_vendor_id())
+        )
+    ';
+  END IF;
 
-DROP POLICY IF EXISTS "Sub-vendors view their own approved gst recoveries" ON public.vendor_gst_recoveries;
-DROP POLICY IF EXISTS "Sub vendors can view own GST recoveries" ON public.vendor_gst_recoveries;
-CREATE POLICY "Sub vendors can view own GST recoveries"
-  ON public.vendor_gst_recoveries FOR SELECT TO authenticated
-  USING (
-    recovery_status IN ('Approved', 'Collected')
-    AND vendor_id = (SELECT public.get_sub_vendor_id())
-  );
+  IF to_regclass('public.vendor_gst_recoveries') IS NOT NULL THEN
+    EXECUTE 'DROP POLICY IF EXISTS "Sub-vendors view their own approved gst recoveries" ON public.vendor_gst_recoveries';
+    EXECUTE 'DROP POLICY IF EXISTS "Sub vendors can view own GST recoveries" ON public.vendor_gst_recoveries';
+    EXECUTE '
+      CREATE POLICY "Sub vendors can view own GST recoveries"
+        ON public.vendor_gst_recoveries FOR SELECT TO authenticated
+        USING (
+          recovery_status IN (''Approved'', ''Collected'')
+          AND vendor_id = (SELECT public.get_sub_vendor_id())
+        )
+    ';
+  END IF;
+END $$;
 
 -- 4. SECURITY DEFINER Sub-Vendor login resolution & safe auto-link
 CREATE OR REPLACE FUNCTION public.get_or_link_my_sub_vendor()
@@ -187,15 +211,18 @@ BEGIN
     'sub_vendor_transaction_audit'
   ]
   LOOP
-    IF NOT EXISTS (
-      SELECT 1 FROM pg_publication_tables
-      WHERE pubname = 'supabase_realtime'
-        AND schemaname = 'public'
-        AND tablename = v_tbl
-    ) THEN
-      EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', v_tbl);
+    IF to_regclass(format('public.%I', v_tbl)) IS NOT NULL
+       AND NOT EXISTS (
+         SELECT 1 FROM pg_publication_tables
+         WHERE pubname = 'supabase_realtime'
+           AND schemaname = 'public'
+           AND tablename = v_tbl
+       ) THEN
+      BEGIN
+        EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', v_tbl);
+      EXCEPTION WHEN OTHERS THEN
+        RAISE NOTICE 'Realtime publication notice for %: %', v_tbl, SQLERRM;
+      END;
     END IF;
   END LOOP;
-EXCEPTION WHEN OTHERS THEN
-  RAISE NOTICE 'Realtime publication notice: %', SQLERRM;
 END $$;
