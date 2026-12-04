@@ -414,6 +414,57 @@ class SubVendorService {
     }
   }
 
+  /// Soft-unassign (cancel) an active site assignment while preserving full audit history.
+  static Future<void> unassignSite({
+    required VendorSiteAssignment assignment,
+    required String reason,
+  }) async {
+    final trimmed = reason.trim();
+    if (trimmed.isEmpty) {
+      throw ArgumentError('Please provide an unassignment reason.');
+    }
+    if (assignment.status.toLowerCase() == 'cancelled') {
+      throw StateError('This site is already unassigned.');
+    }
+
+    final now = DateTime.now();
+    final dateTag = now.toIso8601String().split('T').first;
+    final updatedNotes = '${assignment.notes ?? ''}\n[Unassigned by Admin on $dateTag: $trimmed]'.trim();
+
+    await _client.from('vendor_site_assignments').update({
+      'status': 'Cancelled',
+      'notes': updatedNotes,
+      'updated_by': SupabaseService.currentUser?.id,
+      'updated_at': now.toUtc().toIso8601String(),
+    }).eq('id', assignment.id);
+
+    try {
+      await _client.from('sub_vendor_transaction_audit').insert({
+        'vendor_id': assignment.vendorId,
+        'entity_type': 'SITE_ASSIGNMENT',
+        'entity_id': assignment.id,
+        if (assignment.consumerNo != null && assignment.consumerNo!.trim().isNotEmpty)
+          'reference_number': assignment.consumerNo!.trim(),
+        'action': 'CANCEL',
+        'reason': trimmed,
+        'previous_values': {
+          'vendor_id': assignment.vendorId,
+          'vendor_name': assignment.vendorName,
+          'customer_id': assignment.customerId,
+          'customer_name': assignment.customerName,
+          'status': assignment.status,
+        },
+        'new_values': {
+          'status': 'Cancelled',
+          'reason': trimmed,
+        },
+        'performed_by': SupabaseService.currentUser?.id,
+      });
+    } catch (e) {
+      debugPrint('Notice: audit insert on unassignSite: $e');
+    }
+  }
+
   /// Approve or unlock financial entries for a site assignment
   static Future<void> approveSiteFinancials(String assignmentId, bool approved) async {
     try {

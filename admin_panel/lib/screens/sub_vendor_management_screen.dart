@@ -921,6 +921,7 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                     DropdownMenuItem(value: 'In Progress', child: Text('In Progress')),
                     DropdownMenuItem(value: 'Completed', child: Text('Completed')),
                     DropdownMenuItem(value: 'Settled', child: Text('Settled')),
+                    DropdownMenuItem(value: 'Cancelled', child: Text('Unassigned / Cancelled')),
                   ],
                   onChanged: (val) => setState(() => _assignmentStatusFilter = val ?? 'All'),
                 ),
@@ -970,13 +971,21 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                                   Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                     decoration: BoxDecoration(
-                                      color: Colors.green.shade50,
+                                      color: a.status.toLowerCase() == 'cancelled' ? Colors.red.shade50 : Colors.green.shade50,
                                       borderRadius: BorderRadius.circular(4),
-                                      border: Border.all(color: Colors.green.shade200),
+                                      border: Border.all(
+                                        color: a.status.toLowerCase() == 'cancelled' ? Colors.red.shade200 : Colors.green.shade200,
+                                      ),
                                     ),
                                     child: Text(
-                                      'Vendor: ${a.vendorName ?? "Sub-Vendor"} (${a.vendorCode ?? ""})',
-                                      style: TextStyle(color: Colors.green.shade900, fontWeight: FontWeight.bold, fontSize: 11),
+                                      a.status.toLowerCase() == 'cancelled'
+                                          ? 'UNASSIGNED (${a.vendorName ?? "Sub-Vendor"})'
+                                          : 'Vendor: ${a.vendorName ?? "Sub-Vendor"} (${a.vendorCode ?? ""})',
+                                      style: TextStyle(
+                                        color: a.status.toLowerCase() == 'cancelled' ? Colors.red.shade800 : Colors.green.shade900,
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 11,
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -1235,6 +1244,16 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                                           if (ok == true) _loadAllData();
                                         },
                                       ),
+                                      if (a.status.toLowerCase() != 'cancelled')
+                                        OutlinedButton.icon(
+                                          icon: const Icon(Icons.link_off, size: 14),
+                                          label: const Text('Unassign Site'),
+                                          style: OutlinedButton.styleFrom(
+                                            visualDensity: VisualDensity.compact,
+                                            foregroundColor: Colors.red.shade700,
+                                          ),
+                                          onPressed: () => _confirmUnassignSite(a),
+                                        ),
                                       ],
                                     ),
                                   ),
@@ -3113,6 +3132,97 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
         ),
       ),
     );
+  }
+
+  Future<void> _confirmUnassignSite(VendorSiteAssignment a) async {
+    final reasonCtrl = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(Icons.link_off, color: Colors.red.shade700),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Unassign Site: ${a.customerName ?? 'Customer'}',
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
+        content: Form(
+          key: formKey,
+          child: SizedBox(
+            width: 440,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Unassign CA ${a.consumerNo ?? '-'} from ${a.vendorName ?? 'Sub-Vendor'}? '
+                  'The site will be removed from this Sub-Vendor\'s active My Sites while keeping financial & audit history intact.',
+                  style: const TextStyle(fontSize: 13),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: reasonCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Unassignment Reason (Required for Audit) *',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  validator: (v) =>
+                      (v == null || v.trim().isEmpty) ? 'Please enter a reason' : null,
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Back'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red.shade700,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () {
+              if (!formKey.currentState!.validate()) return;
+              Navigator.of(ctx).pop(true);
+            },
+            child: const Text('Confirm Unassign'),
+          ),
+        ],
+      ),
+    );
+    final reason = reasonCtrl.text.trim();
+    reasonCtrl.dispose();
+    if (confirmed != true) return;
+
+    try {
+      await SubVendorService.unassignSite(assignment: a, reason: reason);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Site "${a.customerName ?? a.consumerNo}" unassigned with audit trail.'),
+          backgroundColor: const Color(0xFF047857),
+        ),
+      );
+      await _loadAllData();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to unassign site: $e'),
+          backgroundColor: Colors.red.shade700,
+        ),
+      );
+    }
   }
 
   Future<void> _showAuditHistoryDialog() async {

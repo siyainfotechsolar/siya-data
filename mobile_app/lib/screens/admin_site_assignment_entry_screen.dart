@@ -277,19 +277,19 @@ class _AdminSiteAssignmentEntryScreenState
   Future<void> _handleCancelAssignment(VendorSiteAssignment a) async {
     final reason = await showReasonConfirmDialog(
       context,
-      title: 'Cancel Assignment (${a.customerName ?? 'Site'})',
-      message: 'Removes this site from ${a.vendorName ?? 'Sub-Vendor'}\'s active My Sites while keeping audit logs intact.',
-      confirmLabel: 'Confirm Cancel',
+      title: 'Unassign Site (${a.customerName ?? 'Site'})',
+      message: 'Unassigns this site from ${a.vendorName ?? 'Sub-Vendor'}\'s active My Sites while keeping audit & financial history intact.',
+      confirmLabel: 'Confirm Unassign',
     );
     if (reason == null) return;
     setState(() => _isSubmitting = true);
     try {
       await AdminSubVendorService.softCancelSiteAssignment(existing: a, reason: reason);
       if (!mounted) return;
-      _showMsg('Site assignment soft-cancelled cleanly.');
+      _showMsg('Site unassigned cleanly with audit trail.');
       await _loadData();
     } catch (e) {
-      if (mounted) _showMsg('Cancel failed: $e', isError: true);
+      if (mounted) _showMsg('Unassign failed: $e', isError: true);
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
@@ -619,8 +619,8 @@ class _AdminSiteAssignmentEntryScreenState
                                 if (!isCancelled)
                                   OutlinedButton.icon(
                                     style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
-                                    icon: const Icon(Icons.cancel_outlined, size: 15),
-                                    label: const Text('Cancel'),
+                                    icon: const Icon(Icons.link_off, size: 15),
+                                    label: const Text('Unassign'),
                                     onPressed: _isSubmitting ? null : () => _handleCancelAssignment(a),
                                   ),
                                 TextButton.icon(
