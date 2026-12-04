@@ -750,5 +750,88 @@ void main() {
       );
       expect(stmtPdfBytes.length, greaterThan(1000));
     });
+
+    // -------------------------------------------------------------------------
+    // Scenario 15: Site-Allocated Material Outward ITC Reconciles Financial Summaries & Chronological Ledger
+    // -------------------------------------------------------------------------
+    test('Scenario 15: Site-allocated Material Outward ITC reduces Statutory Net GST equally in VendorFinancialSummary & SubVendorLedgerBuilder', () {
+      final assignment = VendorSiteAssignment(
+        id: 'asgn-out-itc-1',
+        vendorId: v1Id,
+        vendorName: v1Name,
+        customerId: 'cust-out-itc-1',
+        customerName: 'Prakash Joshi',
+        consumerNo: 'CA-554433',
+        assignedDate: DateTime(2026, 11, 24),
+        siteCapacityKw: 3.3,
+        ratePerKw: 1000.0,
+        vendorCharges: 3300.0,
+        customerTotalAmount: 195000.0,
+        customerPaidAmount: 195000.0,
+        totalCustomerSiteAmount: 195000.0,
+        totalCustomerReceived: 195000.0,
+        totalLoanCredited: 195000.0,
+      );
+
+      final linkedOutward = SubVendorMaterialOutward(
+        id: 'out-site-1',
+        outwardNumber: 'OUT-20261126-0001',
+        vendorId: v1Id,
+        vendorName: v1Name,
+        assignmentId: assignment.id,
+        customerId: assignment.customerId,
+        customerName: assignment.customerName,
+        consumerNo: assignment.consumerNo,
+        outwardDate: DateTime(2026, 11, 26),
+        totalItems: 1,
+        totalQuantity: 10.0,
+        subtotal: 74520.0,
+        totalGst: 3726.0,
+        totalValue: 78246.0,
+        items: const [
+          SubVendorMaterialOutwardItem(
+            id: 'oi-1',
+            outwardId: 'out-site-1',
+            materialName: 'DCR Solar Panels',
+            unit: 'NOS',
+            quantity: 10.0,
+            unitRate: 7452.0,
+            baseAmount: 74520.0,
+            gstPercentage: 5.0,
+            gstAmount: 3726.0,
+            totalPrice: 78246.0,
+          ),
+        ],
+      );
+
+      final summary = VendorFinancialSummary.compute(
+        vendorId: v1Id,
+        vendorCode: v1Code,
+        vendorName: v1Name,
+        assignments: [assignment],
+        allMaterials: const [],
+        allPayouts: const [],
+        materialOutwards: [linkedOutward],
+      );
+
+      final ledger = SubVendorLedgerBuilder.buildLedger(
+        vendorId: v1Id,
+        vendorName: v1Name,
+        vendorCode: v1Code,
+        assignments: [assignment],
+        materials: const [],
+        payouts: const [],
+        customerPayments: const [],
+        materialOutwards: [linkedOutward],
+      );
+
+      final gstEntry = ledger.entries.firstWhere((e) => e.voucherType == 'Statutory Net GST');
+      expect(summary.totalEligibleInputGst, equals(3726.0));
+      expect(gstEntry.debit, equals(summary.totalNetGstLiability));
+      expect(ledger.totalDebit, equals(SubVendorFinancialEngine.round2(
+        summary.combinedMaterialCost + summary.totalVendorCharges + summary.totalNetGstLiability,
+      )));
+      expect(ledger.closingBalance, equals(summary.netSettlementPayable));
+    });
   });
 }

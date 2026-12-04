@@ -302,14 +302,21 @@ class SubVendorLedgerBuilder {
       }
 
       // Statutory Net GST Liability (70:30 Rule Output GST on full quotation minus Eligible Input ITC)
-      final siteMaterials = materials.where((m) => m.assignmentId == a.id).toList();
-      double mEligibleItc = 0.0;
-      for (final m in siteMaterials) {
-        final sign = m.isReturn ? -1.0 : 1.0;
-        mEligibleItc += sign * m.signedItcEligible;
-      }
+      // Includes both direct site material transactions and site-allocated Material Outwards,
+      // matching SiteFinancialDetail.compute & VendorFinancialSummary.compute.
+      final siteMaterials = [
+        ...materials.where((m) => m.assignmentId == a.id),
+        ...SubVendorFinancialEngine.outwardItemsAsSiteTransactions(
+          materialOutwards,
+          assignmentIdFilter: a.id,
+        ),
+      ];
+      final matBreakdown = SubVendorFinancialEngine.classifySiteMaterialsGst(siteMaterials);
+      final mEligibleItc = matBreakdown.totalEligibleInputGst;
       final outputGst7030 = a.gstBreakdown.totalGstIncluded;
-      final netGst = (outputGst7030 - mEligibleItc) > 0 ? (outputGst7030 - mEligibleItc) : 0.0;
+      final netGst = (outputGst7030 - mEligibleItc) > 0
+          ? SubVendorFinancialEngine.round2(outputGst7030 - mEligibleItc)
+          : 0.0;
 
       if (netGst > 0) {
         rawEntries.add(
