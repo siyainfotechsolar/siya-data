@@ -2037,5 +2037,108 @@ void main() {
       expect(find.text('Advance Given'), findsOneWidget);
       expect(find.text('Refund Received'), findsOneWidget);
     });
+
+    testWidgets('30. My Sites & Admin Assignments accurately filter sites without issued material', (tester) async {
+      tester.view.physicalSize = const Size(390, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      final v = SubVendor(
+        id: 'v-30',
+        vendorCode: 'SIYA-VND-30',
+        name: 'Omkar Solar',
+        mobile: '9876543210',
+        email: 'v30@vendor.siyasolar.com',
+        status: 'Active',
+      );
+      final siteWithMat = VendorSiteAssignment(
+        id: 'asg-30-yes',
+        vendorId: v.id,
+        vendorName: v.name,
+        customerId: 'c-30-yes',
+        customerName: 'Issued Material Site',
+        consumerNo: 'CN-YES-30',
+        assignedDate: DateTime(2026, 12, 1),
+        status: 'Assigned',
+      );
+      final siteWithoutMat = VendorSiteAssignment(
+        id: 'asg-30-no',
+        vendorId: v.id,
+        vendorName: v.name,
+        customerId: 'c-30-no',
+        customerName: 'Unissued Material Site',
+        consumerNo: 'CN-NO-30',
+        assignedDate: DateTime(2026, 12, 2),
+        status: 'Assigned',
+      );
+      final issuedOutward = SubVendorMaterialOutward(
+        id: 'out-30',
+        outwardNumber: 'OUT-20261202-0030',
+        vendorId: v.id,
+        vendorName: v.name,
+        assignmentId: siteWithMat.id,
+        outwardDate: DateTime(2026, 12, 2),
+        totalItems: 1,
+        totalQuantity: 5,
+        totalValue: 50000,
+        status: 'Active',
+      );
+
+      expect(
+        SubVendorFinancialEngine.hasSiteMaterialIssued(siteWithMat, outwards: [issuedOutward]),
+        isTrue,
+      );
+      expect(
+        SubVendorFinancialEngine.hasSiteMaterialIssued(siteWithoutMat, outwards: [issuedOutward]),
+        isFalse,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SubVendorMobileDashboardScreen(
+            preloadedVendor: v,
+            preloadedAssignments: [siteWithMat, siteWithoutMat],
+            preloadedOutwards: [issuedOutward],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final sitesTab = find.descendant(of: find.byType(TabBar), matching: find.textContaining('My Sites'));
+      await tester.ensureVisible(sitesTab);
+      await tester.tap(sitesTab);
+      await tester.pumpAndSettle();
+
+      final noMatChip = find.text('No Material (1)');
+      expect(noMatChip, findsOneWidget);
+      await tester.ensureVisible(noMatChip);
+      await tester.tap(noMatChip);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Unissued Material Site'), findsOneWidget);
+      expect(find.text('Issued Material Site'), findsNothing);
+
+      // Admin Site Assignment History tab also filters Material Not Issued (1)
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AdminSiteAssignmentEntryScreen(
+            preloadedVendors: [v],
+            preloadedCustomers: const [],
+            preloadedAssignments: [siteWithMat, siteWithoutMat],
+            preloadedOutwards: [issuedOutward],
+            skipRoleGateForTest: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Assignments (2)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Material Not Issued (1)'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Unissued Material Site'), findsOneWidget);
+      expect(find.textContaining('Issued Material Site'), findsNothing);
+    });
   });
 }

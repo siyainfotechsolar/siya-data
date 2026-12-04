@@ -238,7 +238,15 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
   List<VendorSiteAssignment> get _filteredAssignments {
     return _assignments.where((a) {
       final matchesVendor = _selectedVendorFilter == null || a.vendorId == _selectedVendorFilter;
-      final matchesStatus = _assignmentStatusFilter == 'All' || a.status.toLowerCase() == _assignmentStatusFilter.toLowerCase();
+      final matchesStatus = _assignmentStatusFilter == 'All' ||
+          (_assignmentStatusFilter == 'UNISSUED'
+              ? (a.status.toLowerCase() != 'cancelled' &&
+                  !SubVendorFinancialEngine.hasSiteMaterialIssued(
+                    a,
+                    materials: _allMaterials,
+                    outwards: _allOutwards,
+                  ))
+              : a.status.toLowerCase() == _assignmentStatusFilter.toLowerCase());
       return matchesVendor && matchesStatus;
     }).toList();
   }
@@ -915,13 +923,19 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                     border: OutlineInputBorder(),
                     isDense: true,
                   ),
-                  items: const [
-                    DropdownMenuItem(value: 'All', child: Text('All Statuses')),
-                    DropdownMenuItem(value: 'Assigned', child: Text('Assigned')),
-                    DropdownMenuItem(value: 'In Progress', child: Text('In Progress')),
-                    DropdownMenuItem(value: 'Completed', child: Text('Completed')),
-                    DropdownMenuItem(value: 'Settled', child: Text('Settled')),
-                    DropdownMenuItem(value: 'Cancelled', child: Text('Unassigned / Cancelled')),
+                  items: [
+                    const DropdownMenuItem(value: 'All', child: Text('All Statuses')),
+                    DropdownMenuItem(
+                      value: 'UNISSUED',
+                      child: Text(
+                        'Material Not Issued (${_assignments.where((a) => a.status.toLowerCase() != 'cancelled' && !SubVendorFinancialEngine.hasSiteMaterialIssued(a, materials: _allMaterials, outwards: _allOutwards)).length})',
+                      ),
+                    ),
+                    const DropdownMenuItem(value: 'Assigned', child: Text('Assigned')),
+                    const DropdownMenuItem(value: 'In Progress', child: Text('In Progress')),
+                    const DropdownMenuItem(value: 'Completed', child: Text('Completed')),
+                    const DropdownMenuItem(value: 'Settled', child: Text('Settled')),
+                    const DropdownMenuItem(value: 'Cancelled', child: Text('Unassigned / Cancelled')),
                   ],
                   onChanged: (val) => setState(() => _assignmentStatusFilter = val ?? 'All'),
                 ),
@@ -966,6 +980,26 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                                         ),
                                         child: Text('CA: ${a.consumerNo ?? "-"}', style: const TextStyle(fontSize: 11)),
                                       ),
+                                      if (a.status.toLowerCase() != 'cancelled' &&
+                                          !SubVendorFinancialEngine.hasSiteMaterialIssued(
+                                            a,
+                                            materials: _allMaterials,
+                                            outwards: _allOutwards,
+                                          )) ...[
+                                        const SizedBox(width: 6),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: Colors.amber.shade50,
+                                            borderRadius: BorderRadius.circular(4),
+                                            border: Border.all(color: Colors.amber.shade300),
+                                          ),
+                                          child: Text(
+                                            'No Material Issued',
+                                            style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Colors.amber.shade900),
+                                          ),
+                                        ),
+                                      ],
                                     ],
                                   ),
                                   Container(

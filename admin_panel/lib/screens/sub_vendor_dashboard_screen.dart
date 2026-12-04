@@ -712,9 +712,16 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
   Widget _buildSimpleMySitesTab() {
     final cashCount = _assignments.where((a) => !a.isBankLoan).length;
     final loanCount = _assignments.where((a) => a.isBankLoan).length;
+    final unissuedCount = _assignments
+        .where((a) => !SubVendorFinancialEngine.hasSiteMaterialIssued(a, materials: _siteMaterials, outwards: _outwards))
+        .length;
     final filtered = _assignments.where((a) {
       if (_siteTypeFilter == 'Cash' && a.isBankLoan) return false;
       if (_siteTypeFilter == 'Loan' && !a.isBankLoan) return false;
+      if (_siteTypeFilter == 'Unissued' &&
+          SubVendorFinancialEngine.hasSiteMaterialIssued(a, materials: _siteMaterials, outwards: _outwards)) {
+        return false;
+      }
       final q = _searchQuery.trim().toLowerCase();
       return q.isEmpty ||
           (a.customerName?.toLowerCase().contains(q) ?? false) ||
@@ -762,6 +769,11 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
                     selected: _siteTypeFilter == 'Loan',
                     onSelected: (_) => setState(() => _siteTypeFilter = 'Loan'),
                   ),
+                  ChoiceChip(
+                    label: Text('No Material ($unissuedCount)'),
+                    selected: _siteTypeFilter == 'Unissued',
+                    onSelected: (_) => setState(() => _siteTypeFilter = 'Unissued'),
+                  ),
                 ],
               ),
             ],
@@ -777,6 +789,11 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
                     final s = filtered[i];
                     final isLoan = s.isBankLoan;
                     final typeColor = isLoan ? _navy : _green;
+                    final hasMat = SubVendorFinancialEngine.hasSiteMaterialIssued(
+                      s,
+                      materials: _siteMaterials,
+                      outwards: _outwards,
+                    );
                     return Card(
                       margin: const EdgeInsets.only(bottom: 10),
                       shape: RoundedRectangleBorder(
@@ -796,6 +813,21 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
                                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: _navy),
                                   ),
                                 ),
+                                if (!hasMat) ...[
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: Colors.amber.shade50,
+                                      borderRadius: BorderRadius.circular(4),
+                                      border: Border.all(color: Colors.amber.shade300),
+                                    ),
+                                    child: Text(
+                                      'No Material',
+                                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 10.5, color: Colors.amber.shade900),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                ],
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                   decoration: BoxDecoration(

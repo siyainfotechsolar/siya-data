@@ -10,6 +10,8 @@ class AdminSiteAssignmentEntryScreen extends StatefulWidget {
   final List<SubVendor>? preloadedVendors;
   final List<ConsumerSiteOption>? preloadedCustomers;
   final List<VendorSiteAssignment>? preloadedAssignments;
+  final List<VendorMaterialTransaction>? preloadedMaterials;
+  final List<SubVendorMaterialOutward>? preloadedOutwards;
   final bool skipRoleGateForTest;
 
   const AdminSiteAssignmentEntryScreen({
@@ -17,6 +19,8 @@ class AdminSiteAssignmentEntryScreen extends StatefulWidget {
     this.preloadedVendors,
     this.preloadedCustomers,
     this.preloadedAssignments,
+    this.preloadedMaterials,
+    this.preloadedOutwards,
     this.skipRoleGateForTest = false,
   });
 
@@ -39,6 +43,9 @@ class _AdminSiteAssignmentEntryScreenState
   List<SubVendor> _vendors = [];
   List<ConsumerSiteOption> _customers = [];
   List<VendorSiteAssignment> _assignments = [];
+  List<VendorMaterialTransaction> _materials = [];
+  List<SubVendorMaterialOutward> _outwards = [];
+  bool _onlyUnissued = false;
 
   VendorSiteAssignment? _editingAssignment;
   SubVendor? _selectedVendor;
@@ -81,6 +88,8 @@ class _AdminSiteAssignmentEntryScreenState
         _vendors = widget.preloadedVendors!;
         _customers = widget.preloadedCustomers ?? [];
         _assignments = widget.preloadedAssignments ?? [];
+        _materials = widget.preloadedMaterials ?? [];
+        _outwards = widget.preloadedOutwards ?? [];
         _selectedVendor ??= _vendors.isNotEmpty ? _vendors.first : null;
         if (_selectedVendor != null) {
           _rateCtrl.text = _selectedVendor!.defaultRatePerKw.toStringAsFixed(0);
@@ -102,12 +111,16 @@ class _AdminSiteAssignmentEntryScreenState
         AdminSubVendorService.fetchVendors(activeOnly: true),
         AdminSubVendorService.fetchCustomers(),
         AdminSubVendorService.fetchAllAssignments(),
+        AdminSubVendorService.fetchMaterialTransactions(),
+        AdminSubVendorService.fetchOutwards(),
       ]);
       if (!mounted) return;
       setState(() {
         _vendors = results[0] as List<SubVendor>;
         _customers = results[1] as List<ConsumerSiteOption>;
         _assignments = results[2] as List<VendorSiteAssignment>;
+        _materials = results[3] as List<VendorMaterialTransaction>;
+        _outwards = results[4] as List<SubVendorMaterialOutward>;
         if (_selectedVendor != null) {
           _selectedVendor = _vendors.where((v) => v.id == _selectedVendor!.id).firstOrNull;
         }
@@ -537,7 +550,25 @@ class _AdminSiteAssignmentEntryScreenState
 
   Widget _buildHistory() {
     final q = _searchQuery.trim().toLowerCase();
+    final unissuedCount = _assignments
+        .where((a) =>
+            a.status.toLowerCase() != 'cancelled' &&
+            !SubVendorFinancialEngine.hasSiteMaterialIssued(
+              a,
+              materials: _materials,
+              outwards: _outwards,
+            ))
+        .length;
     final filtered = _assignments.where((a) {
+      if (_onlyUnissued &&
+          (a.status.toLowerCase() == 'cancelled' ||
+              SubVendorFinancialEngine.hasSiteMaterialIssued(
+                a,
+                materials: _materials,
+                outwards: _outwards,
+              ))) {
+        return false;
+      }
       if (_fromDate != null && a.assignedDate.isBefore(DateTime(_fromDate!.year, _fromDate!.month, _fromDate!.day))) return false;
       if (_toDate != null && a.assignedDate.isAfter(DateTime(_toDate!.year, _toDate!.month, _toDate!.day, 23, 59, 59))) return false;
       if (q.isEmpty) return true;
@@ -560,7 +591,24 @@ class _AdminSiteAssignmentEntryScreenState
             _searchQuery = '';
             _fromDate = null;
             _toDate = null;
+            _onlyUnissued = false;
           }),
+        ),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+          color: const Color(0xFFF8FAFC),
+          child: Wrap(
+            spacing: 8,
+            children: [
+              FilterChip(
+                label: Text('Material Not Issued ($unissuedCount)', style: const TextStyle(fontSize: 12)),
+                selected: _onlyUnissued,
+                selectedColor: Colors.amber.shade100,
+                onSelected: (v) => setState(() => _onlyUnissued = v),
+              ),
+            ],
+          ),
         ),
         Expanded(
           child: filtered.isEmpty
@@ -571,6 +619,11 @@ class _AdminSiteAssignmentEntryScreenState
                   itemBuilder: (_, idx) {
                     final a = filtered[idx];
                     final isCancelled = a.status.toLowerCase() == 'cancelled';
+                    final hasMat = SubVendorFinancialEngine.hasSiteMaterialIssued(
+                      a,
+                      materials: _materials,
+                      outwards: _outwards,
+                    );
                     return Card(
                       margin: const EdgeInsets.only(bottom: 10),
                       child: Padding(
@@ -586,6 +639,21 @@ class _AdminSiteAssignmentEntryScreenState
                                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: kAdminNavy),
                                   ),
                                 ),
+                                if (!isCancelled && !hasMat) ...[
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: Colors.amber.shade50,
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(color: Colors.amber.shade300),
+                                    ),
+                                    child: Text(
+                                      'No Material',
+                                      style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Colors.amber.shade900),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                ],
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                                   decoration: BoxDecoration(

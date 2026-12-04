@@ -941,9 +941,16 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
   Widget _buildSitesTab() {
     final cashCount = _assignments.where((a) => !a.isBankLoan).length;
     final loanCount = _assignments.where((a) => a.isBankLoan).length;
+    final unissuedCount = _assignments
+        .where((a) => !SubVendorFinancialEngine.hasSiteMaterialIssued(a, materials: _siteMaterials, outwards: _outwards))
+        .length;
     final filtered = _assignments.where((a) {
       if (_siteTypeFilter == 'Cash' && a.isBankLoan) return false;
       if (_siteTypeFilter == 'Loan' && !a.isBankLoan) return false;
+      if (_siteTypeFilter == 'Unissued' &&
+          SubVendorFinancialEngine.hasSiteMaterialIssued(a, materials: _siteMaterials, outwards: _outwards)) {
+        return false;
+      }
       final q = _searchQuery.trim().toLowerCase();
       return q.isEmpty ||
           (a.customerName?.toLowerCase().contains(q) ?? false) ||
@@ -995,6 +1002,12 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
                       selected: _siteTypeFilter == 'Loan',
                       onSelected: (_) => setState(() => _siteTypeFilter = 'Loan'),
                     ),
+                    const SizedBox(width: 6),
+                    ChoiceChip(
+                      label: Text('No Material ($unissuedCount)'),
+                      selected: _siteTypeFilter == 'Unissued',
+                      onSelected: (_) => setState(() => _siteTypeFilter = 'Unissued'),
+                    ),
                   ],
                 ),
               ),
@@ -1013,6 +1026,11 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
                     final isLoan = site.isBankLoan;
                     final typeColor = isLoan ? _navy : _green;
                     final typeLabel = _siteTypeBadgeLabel(site);
+                    final hasMat = SubVendorFinancialEngine.hasSiteMaterialIssued(
+                      site,
+                      materials: _siteMaterials,
+                      outwards: _outwards,
+                    );
                     return Card(
                       margin: const EdgeInsets.only(bottom: 10),
                       shape: RoundedRectangleBorder(
@@ -1060,6 +1078,21 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
                                 ),
                               ],
                             ),
+                            if (!hasMat) ...[
+                              const SizedBox(height: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: Colors.amber.shade50,
+                                  borderRadius: BorderRadius.circular(4),
+                                  border: Border.all(color: Colors.amber.shade300),
+                                ),
+                                child: Text(
+                                  'No Material Issued',
+                                  style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Colors.amber.shade900),
+                                ),
+                              ),
+                            ],
                             const SizedBox(height: 6),
                             Text('Site ID: $shortId • Payment Type: ${site.paymentType}',
                                 style: const TextStyle(fontSize: 12, color: Color(0xFF475569))),

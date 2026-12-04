@@ -1137,6 +1137,42 @@ class SubVendorFinancialEngine {
 
     return list;
   }
+
+  /// Returns true if an assigned site has at least one active direct site
+  /// material issue OR active site-linked material outward dispatch.
+  static bool hasSiteMaterialIssued(
+    VendorSiteAssignment assignment, {
+    List<VendorMaterialTransaction> materials = const [],
+    List<SubVendorMaterialOutward> outwards = const [],
+  }) {
+    final hasDirectIssue = materials.any(
+      (m) =>
+          m.isActive &&
+          m.isIssue &&
+          m.quantity > 0 &&
+          (m.assignmentId == assignment.id ||
+              (m.vendorId == assignment.vendorId &&
+                  m.customerId == assignment.customerId)),
+    );
+    if (hasDirectIssue) return true;
+
+    final cNo = (assignment.consumerNo ?? '').trim().toLowerCase();
+    return outwards.any((o) {
+      if (!o.isActive) return false;
+      if (o.assignmentId == assignment.id) return true;
+      if (o.vendorId == assignment.vendorId &&
+          o.customerId != null &&
+          o.customerId == assignment.customerId) {
+        return true;
+      }
+      if (o.vendorId == assignment.vendorId &&
+          cNo.length >= 4 &&
+          (o.remarks ?? '').toLowerCase().contains(cNo)) {
+        return true;
+      }
+      return false;
+    });
+  }
 }
 
 class _PeriodAcc {
