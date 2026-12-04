@@ -17,7 +17,14 @@ class VendorCustomerPayment {
   final String? loanApplicationId;
   final String? attachmentUrl;
   final String? remarks;
-  final String status; // 'Approved', 'Pending', 'Rejected'
+  final String status; // 'Approved', 'Pending', 'Rejected', 'Cancelled'
+  final String? receiptNumber;
+  final String? editReason;
+  final DateTime? editedAt;
+  final String? editedBy;
+  final String? cancellationReason;
+  final DateTime? cancelledAt;
+  final String? cancelledBy;
   final String? approvedBy;
   final DateTime? approvedAt;
   final DateTime? createdAt;
@@ -45,6 +52,13 @@ class VendorCustomerPayment {
     this.attachmentUrl,
     this.remarks,
     this.status = 'Approved',
+    this.receiptNumber,
+    this.editReason,
+    this.editedAt,
+    this.editedBy,
+    this.cancellationReason,
+    this.cancelledAt,
+    this.cancelledBy,
     this.approvedBy,
     this.approvedAt,
     this.createdAt,
@@ -58,6 +72,7 @@ class VendorCustomerPayment {
   bool get isLoan => paymentType.toUpperCase() == 'BANK_LOAN';
   bool get isCash => paymentType.toUpperCase() == 'CASH';
   bool get isApproved => status.toUpperCase() == 'APPROVED';
+  bool get isCancelled => status.toUpperCase() == 'REJECTED' || status.toUpperCase() == 'CANCELLED';
 
   factory VendorCustomerPayment.create({
     required String assignmentId,
@@ -69,6 +84,7 @@ class VendorCustomerPayment {
     DateTime? paymentDate,
     String paymentMode = 'Bank Transfer',
     String? referenceNumber,
+    String? receiptNumber,
     String? bankName,
     String? loanApplicationId,
     String? attachmentUrl,
@@ -87,6 +103,7 @@ class VendorCustomerPayment {
       paymentDate: paymentDate ?? DateTime.now(),
       paymentMode: paymentMode,
       referenceNumber: referenceNumber?.trim(),
+      receiptNumber: receiptNumber?.trim(),
       bankName: bankName?.trim(),
       loanApplicationId: loanApplicationId?.trim(),
       attachmentUrl: attachmentUrl?.trim(),
@@ -128,6 +145,13 @@ class VendorCustomerPayment {
       attachmentUrl: json['attachment_url'] as String?,
       remarks: json['remarks'] as String?,
       status: json['status'] as String? ?? 'Approved',
+      receiptNumber: json['receipt_number'] as String?,
+      editReason: json['edit_reason'] as String?,
+      editedAt: json['edited_at'] != null ? DateTime.tryParse(json['edited_at'] as String) : null,
+      editedBy: json['edited_by'] as String?,
+      cancellationReason: json['cancellation_reason'] as String?,
+      cancelledAt: json['cancelled_at'] != null ? DateTime.tryParse(json['cancelled_at'] as String) : null,
+      cancelledBy: json['cancelled_by'] as String?,
       approvedBy: json['approved_by'] as String?,
       approvedAt: json['approved_at'] != null ? DateTime.tryParse(json['approved_at'] as String) : null,
       createdAt: json['created_at'] != null ? DateTime.tryParse(json['created_at'] as String) : null,
@@ -156,10 +180,79 @@ class VendorCustomerPayment {
       if (attachmentUrl != null && attachmentUrl!.isNotEmpty) 'attachment_url': attachmentUrl,
       if (remarks != null && remarks!.isNotEmpty) 'remarks': remarks,
       'status': status,
+      if (receiptNumber != null && receiptNumber!.isNotEmpty) 'receipt_number': receiptNumber,
+      if (editReason != null && editReason!.isNotEmpty) 'edit_reason': editReason,
+      if (editedAt != null) 'edited_at': editedAt!.toIso8601String(),
+      if (editedBy != null) 'edited_by': editedBy,
+      if (cancellationReason != null && cancellationReason!.isNotEmpty) 'cancellation_reason': cancellationReason,
+      if (cancelledAt != null) 'cancelled_at': cancelledAt!.toIso8601String(),
+      if (cancelledBy != null) 'cancelled_by': cancelledBy,
       if (approvedBy != null) 'approved_by': approvedBy,
       if (approvedAt != null) 'approved_at': approvedAt!.toIso8601String(),
       if (createdBy != null) 'created_by': createdBy,
     };
+  }
+
+  VendorCustomerPayment copyWith({
+    String? id,
+    String? assignmentId,
+    String? vendorId,
+    String? customerId,
+    String? paymentType,
+    String? paymentStage,
+    double? amount,
+    DateTime? paymentDate,
+    String? paymentMode,
+    String? referenceNumber,
+    String? receiptNumber,
+    String? bankName,
+    String? loanApplicationId,
+    String? attachmentUrl,
+    String? remarks,
+    String? status,
+    String? editReason,
+    DateTime? editedAt,
+    String? editedBy,
+    String? cancellationReason,
+    DateTime? cancelledAt,
+    String? cancelledBy,
+    String? customerName,
+    String? consumerNo,
+    String? vendorName,
+    String? vendorCode,
+  }) {
+    return VendorCustomerPayment(
+      id: id ?? this.id,
+      assignmentId: assignmentId ?? this.assignmentId,
+      vendorId: vendorId ?? this.vendorId,
+      customerId: customerId ?? this.customerId,
+      paymentType: paymentType ?? this.paymentType,
+      paymentStage: paymentStage ?? this.paymentStage,
+      amount: amount ?? this.amount,
+      paymentDate: paymentDate ?? this.paymentDate,
+      paymentMode: paymentMode ?? this.paymentMode,
+      referenceNumber: referenceNumber ?? this.referenceNumber,
+      receiptNumber: receiptNumber ?? this.receiptNumber,
+      bankName: bankName ?? this.bankName,
+      loanApplicationId: loanApplicationId ?? this.loanApplicationId,
+      attachmentUrl: attachmentUrl ?? this.attachmentUrl,
+      remarks: remarks ?? this.remarks,
+      status: status ?? this.status,
+      editReason: editReason ?? this.editReason,
+      editedAt: editedAt ?? this.editedAt,
+      editedBy: editedBy ?? this.editedBy,
+      cancellationReason: cancellationReason ?? this.cancellationReason,
+      cancelledAt: cancelledAt ?? this.cancelledAt,
+      cancelledBy: cancelledBy ?? this.cancelledBy,
+      approvedBy: approvedBy,
+      approvedAt: approvedAt,
+      createdAt: createdAt,
+      createdBy: createdBy,
+      customerName: customerName ?? this.customerName,
+      consumerNo: consumerNo ?? this.consumerNo,
+      vendorName: vendorName ?? this.vendorName,
+      vendorCode: vendorCode ?? this.vendorCode,
+    );
   }
 }
 

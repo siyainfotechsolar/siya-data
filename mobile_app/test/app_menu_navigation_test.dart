@@ -46,10 +46,15 @@ void main() {
       expect(find.text('Document Tasks'), findsOneWidget);
       expect(find.text('Payments'), findsOneWidget);
       expect(find.text('Payment Reports & Analytics'), findsOneWidget);
+      expect(find.text('Sub-Vendor Admin Hub (All 6 Entries)'), findsOneWidget);
+      expect(find.text('Subsidy'), findsOneWidget); // Site type toggle pill
+
+      await tester.drag(find.byType(ListView).first, const Offset(0, -650));
+      await tester.pumpAndSettle();
       expect(find.text('Feasibility'), findsOneWidget);
       expect(find.text('Installation'), findsOneWidget);
       expect(find.text('RTS'), findsOneWidget);
-      expect(find.text('Subsidy'), findsNWidgets(2));
+      expect(find.text('Subsidy'), findsOneWidget); // Stage card
     });
 
     testWidgets('2. Custom restricted staff role hides unauthorized Payments & Leads modules and enforces tab lock',

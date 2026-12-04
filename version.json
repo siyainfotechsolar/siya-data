@@ -1,16 +1,16 @@
 {
   "platform": "android",
   "package_name": "com.siyainfotech.mobile_app",
-  "latest_version_name": "1.0.49",
-  "latest_version_code": 50,
-  "minimum_supported_version_code": 50,
+  "latest_version_name": "1.0.50",
+  "latest_version_code": 51,
+  "minimum_supported_version_code": 51,
   "update_enabled": true,
   "update_type": "mandatory",
-  "update_title": "Mandatory SIYA ONE Update (v1.0.49)",
-  "update_message": "Update to SIYA ONE v1.0.49 for Admin Sub-Vendor Material Entry on Android, Sub-Vendor Pending Balance / GST Input vs Output / Per-kW Charges Statement, Quotation Sync & Force Update support.",
-  "release_notes": "• Admin Sub-Vendor Material Entry directly on Android (Material Outward + Direct Site Material Issues)\n• Mandatory Force Update with verified SHA-256 & version.json fallback\n• Sub-Vendor Dashboard Pending Balance, GST Input/Output & Per-kW Charges Statement",
-  "apk_download_url": "https://github.com/siyainfotechsolar/siya-data/releases/download/v1.0.49/siya-solar-v1.0.49.apk",
-  "apk_sha256_checksum": "608d28e8f7f1f67b1268e20832cde2f059d449457214644fe0af2d797f04b9f9",
-  "apk_file_size": 84857619,
-  "updated_at": "2026-12-03T20:00:00Z"
+  "update_title": "Mandatory SIYA ONE Update (v1.0.50)",
+  "update_message": "Update to SIYA ONE v1.0.50 for all 6 Admin Sub-Vendor Entry Forms on Android (Material Outward, Receipt/Return, Customer Payment, Sub-Vendor Payout, Site Assignment, Advance/Deposit) with Edit/Cancel Audit History.",
+  "release_notes": "• All 6 Admin Sub-Vendor Entry Forms directly on Android (Material Outward, Material Received/Return, Customer Payment, Sub-Vendor Payout, Site Assignment & Advance/Deposit)\n• Searchable Vendor/Site/Customer/Material Pickers, Stock & Outstanding Qty Guards, Edit & Soft-Cancel Audit Trail\n• Mandatory Force Update with verified SHA-256 & version.json manifest fallback",
+  "apk_download_url": "https://siyainfotechsolar.github.io/siya-data/siya-solar-v1.0.50.apk",
+  "apk_sha256_checksum": "de73339a6b1703613659ec8abdf319db15b2c17ccefcede9d5776a785c4d77c5",
+  "apk_file_size": 86005463,
+  "updated_at": "2026-12-04T10:25:00Z"
 }

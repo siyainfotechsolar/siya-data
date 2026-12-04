@@ -1,8 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:siya_shared/siya_shared.dart';
+import 'package:mobile_app/screens/admin_advance_deposit_entry_screen.dart';
+import 'package:mobile_app/screens/admin_customer_payment_entry_screen.dart';
+import 'package:mobile_app/screens/admin_material_outward_screen.dart';
+import 'package:mobile_app/screens/admin_material_receipt_return_screen.dart';
+import 'package:mobile_app/screens/admin_site_assignment_entry_screen.dart';
 import 'package:mobile_app/screens/admin_sub_vendor_entry_screen.dart';
+import 'package:mobile_app/screens/admin_sub_vendor_hub_screen.dart';
+import 'package:mobile_app/screens/admin_vendor_payout_entry_screen.dart';
 import 'package:mobile_app/screens/sub_vendor_dashboard_screen.dart';
+import 'package:mobile_app/services/admin_sub_vendor_service.dart';
 import 'package:mobile_app/services/supabase_service.dart';
 
 void main() {
@@ -1602,6 +1610,432 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(directSaveBtn, findsOneWidget);
+    });
+
+    test('22. Form 1 validateOutwardRequest enforces available stock & edit reason cleanly', () {
+      const panel = MaterialMasterItem(
+        id: 'mat-panel-1',
+        itemCode: 'MAT-SOL-001',
+        itemName: '550W Solar Panel',
+        unit: 'NOS',
+        category: 'SOLAR_PANEL',
+        defaultRate: 12000,
+        availableStock: 10,
+      );
+
+      // Exceeding stock throws ArgumentError
+      expect(
+        () => AdminSubVendorService.validateOutwardRequest(
+          vendorId: 'v-1',
+          catalog: const [panel],
+          items: const [
+            OutwardDispatchItemDraft(
+              materialId: 'mat-panel-1',
+              itemCode: 'MAT-SOL-001',
+              materialName: '550W Solar Panel',
+              quantity: 12,
+              unitRate: 12000,
+              gstPercentage: 5,
+            ),
+          ],
+        ),
+        throwsArgumentError,
+      );
+
+      // On edit, prior outward qty (5) + current stock (10) = 15 allowed; empty edit reason throws
+      final existing = SubVendorMaterialOutward(
+        id: 'out-e-1',
+        outwardNumber: 'OUT-20261204-0001',
+        vendorId: 'v-1',
+        vendorName: 'Vendor 1',
+        outwardDate: DateTime(2026, 12, 4),
+        items: const [
+          SubVendorMaterialOutwardItem(
+            id: 'oi-1',
+            outwardId: 'out-e-1',
+            materialId: 'mat-panel-1',
+            itemCode: 'MAT-SOL-001',
+            materialName: '550W Solar Panel',
+            quantity: 5,
+            unitRate: 12000,
+            gstPercentage: 5,
+          ),
+        ],
+      );
+
+      expect(
+        () => AdminSubVendorService.validateOutwardRequest(
+          vendorId: 'v-1',
+          catalog: const [panel],
+          editingExisting: existing,
+          editReason: '',
+          items: const [
+            OutwardDispatchItemDraft(
+              materialId: 'mat-panel-1',
+              itemCode: 'MAT-SOL-001',
+              materialName: '550W Solar Panel',
+              quantity: 14,
+              unitRate: 12000,
+              gstPercentage: 5,
+            ),
+          ],
+        ),
+        throwsArgumentError,
+      );
+
+      AdminSubVendorService.validateOutwardRequest(
+        vendorId: 'v-1',
+        catalog: const [panel],
+        editingExisting: existing,
+        editReason: 'Quantity adjusted by Admin',
+        items: const [
+          OutwardDispatchItemDraft(
+            materialId: 'mat-panel-1',
+            itemCode: 'MAT-SOL-001',
+            materialName: '550W Solar Panel',
+            quantity: 14,
+            unitRate: 12000,
+            gstPercentage: 5,
+          ),
+        ],
+      );
+    });
+
+    test('23. Form 2 outstanding qty check & Receipt Ack zero-financial-impact rule work cleanly', () {
+      final outward = SubVendorMaterialOutward(
+        id: 'out-ret-1',
+        outwardNumber: 'OUT-20261201-0001',
+        vendorId: 'v-2',
+        vendorName: 'Vendor 2',
+        outwardDate: DateTime(2026, 12, 1),
+        items: const [
+          SubVendorMaterialOutwardItem(
+            id: 'oi-r1',
+            outwardId: 'out-ret-1',
+            materialName: '550W Solar Panel',
+            quantity: 10,
+            unitRate: 12000,
+            gstPercentage: 5,
+          ),
+        ],
+      );
+
+      final ackTx = VendorMaterialTransaction.create(
+        assignmentId: 'a-1',
+        vendorId: 'v-2',
+        customerId: 'c-1',
+        transactionType: 'RECEIPT',
+        entryKind: 'RECEIPT_ACK',
+        outwardId: 'out-ret-1',
+        itemName: '550W Solar Panel',
+        itemCategory: 'SOLAR_PANEL',
+        quantity: 6,
+        unitRate: 12000,
+        gstRate: 5,
+      );
+      final retTx = VendorMaterialTransaction.create(
+        assignmentId: 'a-1',
+        vendorId: 'v-2',
+        customerId: 'c-1',
+        transactionType: 'RETURN',
+        entryKind: 'PHYSICAL_RETURN',
+        outwardId: 'out-ret-1',
+        itemName: '550W Solar Panel',
+        itemCategory: 'SOLAR_PANEL',
+        quantity: 2,
+        unitRate: 12000,
+        gstRate: 5,
+      );
+      final cancelledRet = retTx.copyWith(id: 'cancel-1', status: 'Cancelled', quantity: 5);
+
+      // Receipt Ack has 0 taxable/GST/total & is ignored by classifySiteMaterialsGst
+      expect(ackTx.taxableAmount, 0.0);
+      expect(ackTx.gstAmount, 0.0);
+      final breakdown = SubVendorFinancialEngine.classifySiteMaterialsGst([
+        ackTx,
+        retTx,
+        cancelledRet,
+      ]);
+      // Only active PHYSICAL_RETURN (-2 * 12000 = -24000, GST -1200) is counted; cancelled & receipt ack excluded
+      expect(breakdown.totalTaxable, -24000.0);
+      expect(breakdown.totalInvoiceGst, -1200.0);
+
+      // Outstanding for further Receipt Ack: 10 - (6 ack + 2 return) = 2.0
+      final remAck = AdminSubVendorService.computeOutstandingDispatchQty(
+        entryKind: 'RECEIPT_ACK',
+        vendorId: 'v-2',
+        itemName: '550W Solar Panel',
+        outwardId: 'out-ret-1',
+        outwards: [outward],
+        existingTxs: [ackTx, retTx, cancelledRet],
+      );
+      expect(remAck, 2.0);
+
+      // Outstanding for Physical Return: 10 - 2 returned = 8.0
+      final remRet = AdminSubVendorService.computeOutstandingDispatchQty(
+        entryKind: 'PHYSICAL_RETURN',
+        vendorId: 'v-2',
+        itemName: '550W Solar Panel',
+        outwardId: 'out-ret-1',
+        outwards: [outward],
+        existingTxs: [ackTx, retTx, cancelledRet],
+      );
+      expect(remRet, 8.0);
+    });
+
+    test('24. Form 5 site assignment prevents duplicate active assignment & flags reassignment', () {
+      final existing = [
+        VendorSiteAssignment(
+          id: 'asg-1',
+          vendorId: 'v-1',
+          vendorName: 'Vendor A',
+          customerId: 'cust-1',
+          assignedDate: DateTime(2026, 12, 1),
+          status: 'Assigned',
+        ),
+        VendorSiteAssignment(
+          id: 'asg-old',
+          vendorId: 'v-1',
+          vendorName: 'Vendor A',
+          customerId: 'cust-2',
+          assignedDate: DateTime(2026, 11, 1),
+          status: 'Cancelled',
+        ),
+      ];
+
+      final dupCheck = AdminSubVendorService.classifySiteAssignment(
+        vendorId: 'v-1',
+        customerId: 'cust-1',
+        allAssignments: existing,
+      );
+      expect(dupCheck.kind, SiteAssignmentCheckKind.duplicateSameVendor);
+
+      final reassignCheck = AdminSubVendorService.classifySiteAssignment(
+        vendorId: 'v-2',
+        customerId: 'cust-1',
+        allAssignments: existing,
+      );
+      expect(reassignCheck.kind, SiteAssignmentCheckKind.reassignOtherVendor);
+      expect(reassignCheck.conflictingAssignment?.id, 'asg-1');
+
+      final freshCheck = AdminSubVendorService.classifySiteAssignment(
+        vendorId: 'v-1',
+        customerId: 'cust-2',
+        allAssignments: existing,
+      );
+      expect(freshCheck.kind, SiteAssignmentCheckKind.freshOrReactivate);
+    });
+
+    test('25. Admin role authorization blocks Sub-Vendors & Staff', () async {
+      await AdminSubVendorService.requireAdminRole(explicitRole: 'admin');
+      await AdminSubVendorService.requireAdminRole(explicitRole: 'super_admin');
+      await AdminSubVendorService.requireAdminRole(explicitRole: 'owner');
+
+      await expectLater(
+        AdminSubVendorService.requireAdminRole(explicitRole: 'sub_vendor'),
+        throwsStateError,
+      );
+      await expectLater(
+        AdminSubVendorService.requireAdminRole(explicitRole: 'vendor'),
+        throwsStateError,
+      );
+      await expectLater(
+        AdminSubVendorService.requireAdminRole(explicitRole: 'staff'),
+        throwsStateError,
+      );
+    });
+
+    testWidgets('26. AdminSubVendorHubScreen enforces Admin gate and renders all 6 entry modules', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      await tester.pumpWidget(
+        const MaterialApp(home: AdminSubVendorHubScreen(roleOverrideForTest: 'sub_vendor')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Unauthorized'), findsOneWidget);
+
+      await tester.pumpWidget(
+        const MaterialApp(home: AdminSubVendorHubScreen(roleOverrideForTest: 'admin')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('1. Material Outward Entry'), findsOneWidget);
+      expect(find.text('2. Material Received / Return'), findsOneWidget);
+      expect(find.text('3. Customer Payment Entry'), findsOneWidget);
+      expect(find.text('4. Sub-Vendor Payment Entry'), findsOneWidget);
+      expect(find.text('5. Site Assignment Entry'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('6. Advance / Deposit Entry'), 200);
+      await tester.pumpAndSettle();
+      expect(find.text('6. Advance / Deposit Entry'), findsOneWidget);
+    });
+
+    testWidgets('27. Forms 1 & 2 render multi-item outward and Receipt Ack vs Physical Return on Android', (tester) async {
+      tester.view.physicalSize = const Size(390, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      final v = SubVendor(
+        id: 'v-27',
+        vendorCode: 'SIYA-VND-27',
+        name: 'Omkar Solar',
+        mobile: '9876543210',
+        email: 'v27@vendor.siyasolar.com',
+        status: 'Active',
+      );
+      final s = VendorSiteAssignment(
+        id: 'asg-27',
+        vendorId: v.id,
+        customerId: 'c-27',
+        customerName: 'Ramesh Jadhav',
+        consumerNo: 'CN-27',
+        assignedDate: DateTime(2026, 12, 1),
+        status: 'Assigned',
+      );
+      const m = MaterialMasterItem(
+        id: 'mat-27',
+        itemCode: 'MAT-SOL-027',
+        itemName: '550W Mono PERC',
+        unit: 'NOS',
+        category: 'SOLAR_PANEL',
+        defaultRate: 12000,
+        availableStock: 100,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AdminMaterialOutwardScreen(
+            preloadedVendors: [v],
+            preloadedAssignments: [s],
+            preloadedCatalog: const [m],
+            preloadedOutwards: const [],
+            skipRoleGateForTest: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('1. Material Outward Entry'), findsOneWidget);
+      expect(find.text('Add Material'), findsOneWidget);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AdminMaterialReceiptReturnScreen(
+            preloadedVendors: [v],
+            preloadedAssignments: [s],
+            preloadedOutwards: const [],
+            preloadedTransactions: const [],
+            skipRoleGateForTest: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('2. Material Received / Return'), findsOneWidget);
+      expect(find.text('Receipt Ack.'), findsOneWidget);
+      expect(find.text('Physical Return'), findsOneWidget);
+    });
+
+    testWidgets('28. Forms 3 & 4 render Customer Payment & Sub-Vendor Payment forms cleanly', (tester) async {
+      tester.view.physicalSize = const Size(390, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      final v = SubVendor(
+        id: 'v-28',
+        vendorCode: 'SIYA-VND-28',
+        name: 'Omkar Solar',
+        mobile: '9876543210',
+        email: 'v28@vendor.siyasolar.com',
+        status: 'Active',
+      );
+      final s = VendorSiteAssignment(
+        id: 'asg-28',
+        vendorId: v.id,
+        vendorName: 'Omkar Solar',
+        customerId: 'c-28',
+        customerName: 'Suresh Pawar',
+        consumerNo: 'CN-28',
+        quotationTotalAmount: 200000,
+        assignedDate: DateTime(2026, 12, 1),
+        status: 'Assigned',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AdminCustomerPaymentEntryScreen(
+            preloadedAssignments: [s],
+            preloadedPayments: const [],
+            skipRoleGateForTest: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('3. Customer Payment Entry'), findsOneWidget);
+      expect(find.textContaining('Suresh Pawar'), findsWidgets);
+      expect(find.text('Cash / Customer Direct'), findsOneWidget);
+      expect(find.text('Bank Loan Credit'), findsOneWidget);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AdminVendorPayoutEntryScreen(
+            preloadedVendors: [v],
+            preloadedAssignments: [s],
+            preloadedPayouts: const [],
+            skipRoleGateForTest: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('4. Sub-Vendor Payment Entry'), findsOneWidget);
+      expect(find.text('Site Work Payout'), findsOneWidget);
+    });
+
+    testWidgets('29. Forms 5 & 6 render Site Assignment & Advance Ledger forms cleanly', (tester) async {
+      tester.view.physicalSize = const Size(390, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      final v = SubVendor(
+        id: 'v-29',
+        vendorCode: 'SIYA-VND-29',
+        name: 'Omkar Solar',
+        mobile: '9876543210',
+        email: 'v29@vendor.siyasolar.com',
+        status: 'Active',
+      );
+      const cust = ConsumerSiteOption(
+        id: 'c-29',
+        name: 'Mahesh Mali',
+        consumerNo: 'CN-29',
+        capacityKw: 3.0,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AdminSiteAssignmentEntryScreen(
+            preloadedVendors: [v],
+            preloadedCustomers: const [cust],
+            preloadedAssignments: const [],
+            skipRoleGateForTest: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('5. Site Assignment Entry'), findsOneWidget);
+      expect(find.text('Assign Site'), findsOneWidget);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AdminAdvanceDepositEntryScreen(
+            preloadedVendors: [v],
+            preloadedAdvanceEntries: const [],
+            skipRoleGateForTest: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('6. Advance / Deposit Entry'), findsOneWidget);
+      expect(find.text('Advance Given'), findsOneWidget);
+      expect(find.text('Refund Received'), findsOneWidget);
     });
   });
 }

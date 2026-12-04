@@ -8,6 +8,7 @@ class MaterialMasterItem {
   final String unit;
   final String category;
   final String? specification;
+  final String? itemCode;
   final double defaultRate;
   final double availableStock;
   final bool isActive;
@@ -19,6 +20,7 @@ class MaterialMasterItem {
     this.unit = 'NOS',
     this.category = 'OTHER',
     this.specification,
+    this.itemCode,
     this.defaultRate = 0.0,
     this.availableStock = 500.0,
     this.isActive = true,
@@ -32,6 +34,7 @@ class MaterialMasterItem {
       unit: (json['unit']?.toString() ?? 'NOS').toUpperCase(),
       category: json['category']?.toString() ?? 'OTHER',
       specification: json['specification']?.toString(),
+      itemCode: json['item_code']?.toString(),
       defaultRate: (json['default_rate'] as num?)?.toDouble() ?? 0.0,
       availableStock: (json['available_stock'] as num?)?.toDouble() ?? 500.0,
       isActive: json['is_active'] as bool? ?? true,
@@ -45,6 +48,7 @@ class MaterialMasterItem {
         'unit': unit,
         'category': category,
         if (specification != null) 'specification': specification,
+        if (itemCode != null) 'item_code': itemCode,
         'default_rate': defaultRate,
         'available_stock': availableStock,
         'is_active': isActive,
@@ -57,6 +61,7 @@ class MaterialMasterItem {
     String? unit,
     String? category,
     String? specification,
+    String? itemCode,
     double? defaultRate,
     double? availableStock,
     bool? isActive,
@@ -68,6 +73,7 @@ class MaterialMasterItem {
       unit: unit ?? this.unit,
       category: category ?? this.category,
       specification: specification ?? this.specification,
+      itemCode: itemCode ?? this.itemCode,
       defaultRate: defaultRate ?? this.defaultRate,
       availableStock: availableStock ?? this.availableStock,
       isActive: isActive ?? this.isActive,
@@ -81,6 +87,7 @@ class SubVendorMaterialOutwardItem {
   final String id;
   final String outwardId;
   final String? materialId;
+  final String? itemCode;
   final String materialName;
   final String unit;
   final double quantity;
@@ -104,6 +111,7 @@ class SubVendorMaterialOutwardItem {
     required this.id,
     required this.outwardId,
     this.materialId,
+    this.itemCode,
     required this.materialName,
     this.unit = 'NOS',
     required this.quantity,
@@ -166,6 +174,7 @@ class SubVendorMaterialOutwardItem {
       id: json['id']?.toString() ?? '',
       outwardId: json['outward_id']?.toString() ?? '',
       materialId: json['material_id']?.toString(),
+      itemCode: json['item_code']?.toString(),
       materialName: json['material_name']?.toString() ?? '',
       unit: (json['unit']?.toString() ?? 'NOS').toUpperCase(),
       quantity: qty,
@@ -191,6 +200,7 @@ class SubVendorMaterialOutwardItem {
         'id': id,
         'outward_id': outwardId,
         if (materialId != null) 'material_id': materialId,
+        if (itemCode != null && itemCode!.trim().isNotEmpty) 'item_code': itemCode!.trim(),
         'material_name': materialName,
         'unit': unit,
         'quantity': quantity,
@@ -215,6 +225,7 @@ class SubVendorMaterialOutwardItem {
     String? id,
     String? outwardId,
     String? materialId,
+    String? itemCode,
     String? materialName,
     String? unit,
     double? quantity,
@@ -238,6 +249,7 @@ class SubVendorMaterialOutwardItem {
       id: id ?? this.id,
       outwardId: outwardId ?? this.outwardId,
       materialId: materialId ?? this.materialId,
+      itemCode: itemCode ?? this.itemCode,
       materialName: materialName ?? this.materialName,
       unit: unit ?? this.unit,
       quantity: quantity ?? this.quantity,

@@ -200,7 +200,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Switch to My Profile tab (tab 8)
-      final profileTab = find.text('My Profile');
+      final profileTab = find.descendant(of: find.byType(TabBar), matching: find.text('My Profile'));
       await tester.ensureVisible(profileTab);
       await tester.tap(profileTab);
       await tester.pumpAndSettle();

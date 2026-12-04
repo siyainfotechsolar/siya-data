@@ -23,7 +23,13 @@ import '../widgets/sync_status_indicator.dart';
 import '../services/connectivity_service.dart';
 import '../services/app_intelligence_service.dart';
 import 'action_center_screen.dart';
-import 'admin_sub_vendor_entry_screen.dart';
+import 'admin_advance_deposit_entry_screen.dart';
+import 'admin_customer_payment_entry_screen.dart';
+import 'admin_material_outward_screen.dart';
+import 'admin_material_receipt_return_screen.dart';
+import 'admin_site_assignment_entry_screen.dart';
+import 'admin_sub_vendor_hub_screen.dart';
+import 'admin_vendor_payout_entry_screen.dart';
 import 'sub_vendor_dashboard_screen.dart';
 import 'tasks_list_screen.dart';
 import 'payment_reports_screen.dart';
@@ -895,13 +901,79 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
                       (_userProfile?['role'] as String? ?? '').toLowerCase() == 'owner') ...[
                     Divider(height: 1, indent: 58, endIndent: 16, color: cs.outlineVariant.withValues(alpha: 0.5)),
                     _buildModuleTile(
-                      icon: Icons.local_shipping_outlined,
+                      icon: Icons.admin_panel_settings_outlined,
                       iconColor: const Color(0xFF0D2B6F),
-                      title: 'Sub-Vendor Material Entry',
+                      title: 'Sub-Vendor Admin Hub (All 6 Entries)',
                       onTap: () => SafeNav.push(
                         context,
-                        MaterialPageRoute(builder: (_) => const AdminSubVendorEntryScreen()),
-                        cooldownKey: 'mod_admin_sub_vendor',
+                        MaterialPageRoute(builder: (_) => const AdminSubVendorHubScreen()),
+                        cooldownKey: 'mod_admin_sv_hub',
+                      ),
+                    ),
+                    Divider(height: 1, indent: 58, endIndent: 16, color: cs.outlineVariant.withValues(alpha: 0.5)),
+                    _buildModuleTile(
+                      icon: Icons.local_shipping_outlined,
+                      iconColor: const Color(0xFF0D2B6F),
+                      title: '1. Material Outward Entry',
+                      onTap: () => SafeNav.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const AdminMaterialOutwardScreen()),
+                        cooldownKey: 'mod_admin_sv_outward',
+                      ),
+                    ),
+                    Divider(height: 1, indent: 58, endIndent: 16, color: cs.outlineVariant.withValues(alpha: 0.5)),
+                    _buildModuleTile(
+                      icon: Icons.assignment_return_outlined,
+                      iconColor: const Color(0xFF047857),
+                      title: '2. Material Received / Return Entry',
+                      onTap: () => SafeNav.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const AdminMaterialReceiptReturnScreen()),
+                        cooldownKey: 'mod_admin_sv_return',
+                      ),
+                    ),
+                    Divider(height: 1, indent: 58, endIndent: 16, color: cs.outlineVariant.withValues(alpha: 0.5)),
+                    _buildModuleTile(
+                      icon: Icons.payments_outlined,
+                      iconColor: const Color(0xFF0284C7),
+                      title: '3. Customer Payment Entry',
+                      onTap: () => SafeNav.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const AdminCustomerPaymentEntryScreen()),
+                        cooldownKey: 'mod_admin_sv_cust_pay',
+                      ),
+                    ),
+                    Divider(height: 1, indent: 58, endIndent: 16, color: cs.outlineVariant.withValues(alpha: 0.5)),
+                    _buildModuleTile(
+                      icon: Icons.account_balance_wallet_outlined,
+                      iconColor: const Color(0xFF7C3AED),
+                      title: '4. Sub-Vendor Payment Entry',
+                      onTap: () => SafeNav.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const AdminVendorPayoutEntryScreen()),
+                        cooldownKey: 'mod_admin_sv_payout',
+                      ),
+                    ),
+                    Divider(height: 1, indent: 58, endIndent: 16, color: cs.outlineVariant.withValues(alpha: 0.5)),
+                    _buildModuleTile(
+                      icon: Icons.home_work_outlined,
+                      iconColor: const Color(0xFFD97706),
+                      title: '5. Site Assignment Entry',
+                      onTap: () => SafeNav.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const AdminSiteAssignmentEntryScreen()),
+                        cooldownKey: 'mod_admin_sv_assign',
+                      ),
+                    ),
+                    Divider(height: 1, indent: 58, endIndent: 16, color: cs.outlineVariant.withValues(alpha: 0.5)),
+                    _buildModuleTile(
+                      icon: Icons.savings_outlined,
+                      iconColor: const Color(0xFF0F766E),
+                      title: '6. Advance / Deposit Entry',
+                      onTap: () => SafeNav.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const AdminAdvanceDepositEntryScreen()),
+                        cooldownKey: 'mod_admin_sv_advance',
                       ),
                     ),
                   ],

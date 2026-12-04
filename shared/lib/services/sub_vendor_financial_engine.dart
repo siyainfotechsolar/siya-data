@@ -566,6 +566,7 @@ class SubVendorFinancialEngine {
     int eligibleItc = 0, ineligibleItc = 0;
 
     for (final item in materials) {
+      if (!item.isActive || item.isReceiptAck) continue;
       final sign = item.isReturn ? -1 : 1;
       final rate = item.gstRate;
       final taxP = sign * toPaise(item.taxableAmount);

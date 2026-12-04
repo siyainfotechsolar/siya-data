@@ -803,6 +803,7 @@ class SubVendorService {
         id: item.id,
         outwardId: item.outwardId,
         materialId: item.materialId,
+        itemCode: item.itemCode,
         materialName: item.materialName.trim(),
         unit: item.unit.trim().isEmpty ? 'NOS' : item.unit.trim(),
         quantity: calc.quantity,
@@ -828,6 +829,7 @@ class SubVendorService {
 
     final itemsPayload = normalizedItems.map((i) => {
           'material_id': i.materialId,
+          if (i.itemCode != null && i.itemCode!.trim().isNotEmpty) 'item_code': i.itemCode!.trim(),
           'material_name': i.materialName,
           'unit': i.unit,
           'quantity': i.quantity,
