@@ -145,8 +145,10 @@ END;
 $$;
 
 -- 2. Harden get_sub_vendor_central_reconciliation()
+DROP FUNCTION IF EXISTS public.get_sub_vendor_central_reconciliation(TEXT);
+DROP FUNCTION IF EXISTS public.get_sub_vendor_central_reconciliation(UUID);
 CREATE OR REPLACE FUNCTION public.get_sub_vendor_central_reconciliation(
-    p_vendor_id TEXT DEFAULT NULL
+    p_vendor_id UUID DEFAULT NULL
 )
 RETURNS TABLE (
     vendor_id                       TEXT,
@@ -237,12 +239,12 @@ AS $$
             COALESCE(SUM(CASE WHEN l.status = 'Active' AND UPPER(l.transaction_type) = 'ADVANCE_GIVEN'    THEN GREATEST(l.debit_amount, l.credit_amount) ELSE 0.00 END), 0.00) AS total_direct_advances_given,
             COALESCE(SUM(CASE WHEN l.status = 'Active' AND UPPER(l.transaction_type) = 'ADVANCE_REFUND'   THEN GREATEST(l.credit_amount, l.debit_amount) ELSE 0.00 END), 0.00) AS total_direct_advance_refunds
         FROM public.sub_vendor_account_ledger l
-        WHERE COALESCE(l.id, '') NOT LIKE 'cp_%'
-          AND COALESCE(l.id, '') NOT LIKE 'cpt_%'
-          AND COALESCE(l.id, '') NOT LIKE 'a_coll_%'
-          AND COALESCE(l.id, '') NOT LIKE 'vp_%'
-          AND COALESCE(l.id, '') NOT LIKE 'vmt_%'
-          AND COALESCE(l.id, '') NOT LIKE 'mo_%'
+        WHERE COALESCE(l.id::TEXT, '') NOT LIKE 'cp_%'
+          AND COALESCE(l.id::TEXT, '') NOT LIKE 'cpt_%'
+          AND COALESCE(l.id::TEXT, '') NOT LIKE 'a_coll_%'
+          AND COALESCE(l.id::TEXT, '') NOT LIKE 'vp_%'
+          AND COALESCE(l.id::TEXT, '') NOT LIKE 'vmt_%'
+          AND COALESCE(l.id::TEXT, '') NOT LIKE 'mo_%'
           AND NOT EXISTS (
               SELECT 1 FROM public.sub_vendor_material_outwards mo
               WHERE mo.id = l.reference_id
@@ -308,6 +310,8 @@ AS $$
     WHERE (p_vendor_id IS NULL OR sv.id = p_vendor_id)
     ORDER BY sv.name;
 $$;
+
+GRANT EXECUTE ON FUNCTION public.get_sub_vendor_central_reconciliation(UUID) TO authenticated, service_role;
 
 -- 3. Allow re-entering UTR after Rejected/Cancelled customer payment
 DROP INDEX IF EXISTS public.uq_vendor_customer_payments_ref;
