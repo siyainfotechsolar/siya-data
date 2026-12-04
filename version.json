@@ -1,16 +1,16 @@
 {
   "platform": "android",
   "package_name": "com.siyainfotech.mobile_app",
-  "latest_version_name": "1.0.50",
-  "latest_version_code": 51,
-  "minimum_supported_version_code": 51,
+  "latest_version_name": "1.0.51",
+  "latest_version_code": 52,
+  "minimum_supported_version_code": 52,
   "update_enabled": true,
   "update_type": "mandatory",
-  "update_title": "Mandatory SIYA ONE Update (v1.0.50)",
-  "update_message": "Update to SIYA ONE v1.0.50 for all 6 Admin Sub-Vendor Entry Forms on Android (Material Outward, Receipt/Return, Customer Payment, Sub-Vendor Payout, Site Assignment, Advance/Deposit) with Edit/Cancel Audit History.",
-  "release_notes": "• All 6 Admin Sub-Vendor Entry Forms directly on Android (Material Outward, Material Received/Return, Customer Payment, Sub-Vendor Payout, Site Assignment & Advance/Deposit)\n• Searchable Vendor/Site/Customer/Material Pickers, Stock & Outstanding Qty Guards, Edit & Soft-Cancel Audit Trail\n• Mandatory Force Update with verified SHA-256 & version.json manifest fallback",
-  "apk_download_url": "https://siyainfotechsolar.github.io/siya-data/siya-solar-v1.0.50.apk",
-  "apk_sha256_checksum": "de73339a6b1703613659ec8abdf319db15b2c17ccefcede9d5776a785c4d77c5",
-  "apk_file_size": 86005463,
-  "updated_at": "2026-12-04T10:25:00Z"
+  "update_title": "Mandatory SIYA ONE Update (v1.0.51)",
+  "update_message": "Update to SIYA ONE v1.0.51 for unified Sub-Vendor financial calculations, improved Sub-Vendor Android login & data accuracy, realtime sync, offline fallback, and all 6 Admin Sub-Vendor Entry Forms.",
+  "release_notes": "• Unified Sub-Vendor financial engine across Dashboard, Outwards, Customer Payments, Payouts, Ledgers, Monthly Statements & PDF/Excel Exports\n• Upgraded Sub-Vendor Android Login with reliable auto-linking, paginated loading, offline snapshot fallback & expanded Profile/Query threads\n• Tightened Row Level Security (RLS) and realtime sync across Sub-Vendor tables alongside Mandatory Force Update",
+  "apk_download_url": "https://siyainfotechsolar.github.io/siya-data/siya-solar-v1.0.51.apk",
+  "apk_sha256_checksum": "ffa8240291006d6137aac2de045ffbb450dfd35e4077e5cf43e122622cdf84f5",
+  "apk_file_size": 86218751,
+  "updated_at": "2026-12-04T15:40:00+05:30"
 }
