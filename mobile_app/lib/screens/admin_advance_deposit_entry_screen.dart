@@ -284,16 +284,25 @@ class _AdminAdvanceDepositEntryScreenState
   }
 
   Widget _buildForm() {
-    final vendorEntries = _selectedVendor == null
-        ? const <SubVendorAccountLedgerEntry>[]
-        : _entries.where((e) => e.vendorId == _selectedVendor!.id && e.isActive).toList();
-    final totalGiven = vendorEntries
-        .where((e) => e.transactionType.toUpperCase() == 'ADVANCE_GIVEN')
-        .fold<double>(0.0, (s, e) => s + (e.debitAmount > 0 ? e.debitAmount : e.creditAmount));
-    final totalRefund = vendorEntries
-        .where((e) => e.transactionType.toUpperCase() == 'ADVANCE_REFUND')
-        .fold<double>(0.0, (s, e) => s + (e.creditAmount > 0 ? e.creditAmount : e.debitAmount));
-    final netAdvance = SubVendorFinancialEngine.round2(totalGiven - totalRefund);
+    final bal = _selectedVendor == null
+        ? const SubVendorSeparatedBalances(
+            totalCredit: 0.0,
+            totalDebit: 0.0,
+            netBalance: 0.0,
+            totalMaterialOutward: 0.0,
+            totalMaterialPaymentsReceived: 0.0,
+            materialReceivableBalance: 0.0,
+            totalAdvanceGiven: 0.0,
+            totalAdvanceRefundReceived: 0.0,
+            advanceBalance: 0.0,
+          )
+        : SubVendorFinancialEngine.calculatePassbookBalances(
+            _entries,
+            vendorId: _selectedVendor!.id,
+          );
+    final totalGiven = bal.pureAdvanceGiven;
+    final totalRefund = bal.pureAdvanceRefundReceived;
+    final netAdvance = bal.pureAdvanceBalance;
 
     return ListView(
       padding: const EdgeInsets.all(14),
@@ -445,8 +454,13 @@ class _AdminAdvanceDepositEntryScreenState
   Widget _buildHistory() {
     final q = _searchQuery.trim().toLowerCase();
     final filtered = _entries.where((e) {
-      if (_fromDate != null && e.transactionDate.isBefore(DateTime(_fromDate!.year, _fromDate!.month, _fromDate!.day))) return false;
-      if (_toDate != null && e.transactionDate.isAfter(DateTime(_toDate!.year, _toDate!.month, _toDate!.day, 23, 59, 59))) return false;
+      if (!SubVendorFinancialEngine.isWithinDateRange(
+        e.transactionDate,
+        fromDate: _fromDate,
+        toDate: _toDate,
+      )) {
+        return false;
+      }
       if (q.isEmpty) return true;
       return '${e.vendorName} ${e.transactionType} ${e.referenceNumber} ${e.particulars} ${e.remarks ?? ''}'
           .toLowerCase()

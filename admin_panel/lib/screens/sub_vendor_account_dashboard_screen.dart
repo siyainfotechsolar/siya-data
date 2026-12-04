@@ -618,10 +618,14 @@ class _SubVendorAccountDashboardScreenState extends State<SubVendorAccountDashbo
 
         // Dynamic Opening Balance / Total Credit / Total Debit / Closing Balance Bar
         () {
-          final double openingBalance = SubVendorAccountLedgerService.calculateOpeningBalance(
-            vendorId: _selectedVendorId == 'All' ? null : _selectedVendorId,
-            fromDate: _filterFromDate,
-          );
+          final bool isUnfilteredSubset =
+              _filterCategory == 'All' && _searchCtrl.text.trim().isEmpty;
+          final double openingBalance = isUnfilteredSubset
+              ? SubVendorAccountLedgerService.calculateOpeningBalance(
+                  vendorId: _selectedVendorId == 'All' ? null : _selectedVendorId,
+                  fromDate: _filterFromDate,
+                )
+              : 0.0;
           final double filteredCredit = SubVendorFinancialEngine.sumPaise(
             _ledgerEntries.where((e) => e.isActive),
             (e) => e.creditAmount,
@@ -1340,14 +1344,14 @@ class _SubVendorAccountDashboardScreenState extends State<SubVendorAccountDashbo
         vendorId: vendorId,
         fromDate: _filterFromDate,
       );
-      double totalCredit = 0.0;
-      double totalDebit = 0.0;
-      for (final e in entries) {
-        totalCredit += e.creditAmount;
-        totalDebit += e.debitAmount;
-      }
-      totalCredit = SubVendorFinancialEngine.round2(totalCredit);
-      totalDebit = SubVendorFinancialEngine.round2(totalDebit);
+      final double totalCredit = SubVendorFinancialEngine.sumPaise(
+        entries.where((e) => e.isActive),
+        (e) => e.creditAmount,
+      );
+      final double totalDebit = SubVendorFinancialEngine.sumPaise(
+        entries.where((e) => e.isActive),
+        (e) => e.debitAmount,
+      );
       final double closingBalance = SubVendorFinancialEngine.round2(
         openingBalance + totalCredit - totalDebit,
       );
@@ -1526,20 +1530,22 @@ class _SubVendorAccountDashboardScreenState extends State<SubVendorAccountDashbo
       } else {
         final vendor = _vendors.firstWhere((v) => v.id == _selectedVendorId);
         final entries = _ledgerEntries.where((e) => e.vendorId == _selectedVendorId).toList();
-        final double openingBalance = SubVendorAccountLedgerService.calculateOpeningBalance(
-          vendorId: _selectedVendorId,
-          fromDate: _filterFromDate,
+        final bool isUnfilteredSubset =
+            _filterCategory == 'All' && _searchCtrl.text.trim().isEmpty;
+        final double openingBalance = isUnfilteredSubset
+            ? SubVendorAccountLedgerService.calculateOpeningBalance(
+                vendorId: _selectedVendorId,
+                fromDate: _filterFromDate,
+              )
+            : 0.0;
+        final double totalCredit = SubVendorFinancialEngine.sumPaise(
+          entries.where((e) => e.isActive),
+          (e) => e.creditAmount,
         );
-        double totalCredit = 0.0;
-        double totalDebit = 0.0;
-        for (final e in entries) {
-          if (e.isActive) {
-            totalCredit += e.creditAmount;
-            totalDebit += e.debitAmount;
-          }
-        }
-        totalCredit = SubVendorFinancialEngine.round2(totalCredit);
-        totalDebit = SubVendorFinancialEngine.round2(totalDebit);
+        final double totalDebit = SubVendorFinancialEngine.sumPaise(
+          entries.where((e) => e.isActive),
+          (e) => e.debitAmount,
+        );
         final double closingBalance = SubVendorFinancialEngine.round2(
           openingBalance + totalCredit - totalDebit,
         );

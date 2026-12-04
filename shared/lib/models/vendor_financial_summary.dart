@@ -133,10 +133,13 @@ class SiteFinancialDetail {
     final rawNetGst = outputGstOnQuotation - matBreakdown.totalEligibleInputGst;
     final netGst = rawNetGst > 0 ? SubVendorFinancialEngine.round2(rawNetGst) : 0.0;
 
-    final double siteGstRecovery = gstRecoveries.isNotEmpty
+    final validSiteRecoveries = gstRecoveries
+        .where((r) =>
+            r.assignmentId == assignment.id && (r.isApproved || r.isCollected))
+        .toList();
+    final double siteGstRecovery = validSiteRecoveries.isNotEmpty
         ? SubVendorFinancialEngine.sumPaise(
-            gstRecoveries.where(
-                (r) => r.assignmentId == assignment.id && (r.isApproved || r.isCollected)),
+            validSiteRecoveries,
             (r) => r.totalRecovery,
           )
         : SubVendorFinancialEngine.round2(assignment.approvedGstRecoveryAmount);
@@ -153,10 +156,13 @@ class SiteFinancialDetail {
     final loanSanc = SubVendorFinancialEngine.round2(assignment.loanSanctionedAmount);
     final loanCred = SubVendorFinancialEngine.round2(assignment.totalLoanCredited);
     final loanPend = SubVendorFinancialEngine.round2(assignment.loanPendingCredit);
-    final custRecv = customerPayments.isNotEmpty
+    final approvedSiteCp = customerPayments
+        .where((c) => c.assignmentId == assignment.id && c.isApproved)
+        .toList();
+    final custRecv = approvedSiteCp.isNotEmpty
         ? SubVendorFinancialEngine.reconcileSiteReceivedAmount(
             assignment,
-            siteCustomerPayments: customerPayments,
+            siteCustomerPayments: approvedSiteCp,
           )
         : SubVendorFinancialEngine.round2(assignment.effectiveReceivedAmount);
     final custOut = siteAmt > 0
@@ -408,8 +414,25 @@ class VendorFinancialSummary {
     double extraDirectAdvancesGiven = 0.0,
     double extraDirectAdvanceRefunds = 0.0,
   }) {
-    final activeAssignments = assignments
-        .where((a) => a.status.trim().toLowerCase() != 'cancelled')
+    final dedupAssignments =
+        SubVendorFinancialEngine.deduplicateById(assignments, (a) => a.id);
+    final dedupMaterials =
+        SubVendorFinancialEngine.deduplicateById(allMaterials, (m) => m.id);
+    final dedupPayouts =
+        SubVendorFinancialEngine.deduplicateById(allPayouts, (p) => p.id);
+    final dedupCustomerPayments =
+        SubVendorFinancialEngine.deduplicateById(customerPayments, (c) => c.id);
+    final dedupGstRecoveries =
+        SubVendorFinancialEngine.deduplicateById(gstRecoveries, (g) => g.id);
+    final dedupOutwards =
+        SubVendorFinancialEngine.deduplicateById(materialOutwards, (o) => o.id);
+    final dedupLedgerEntries =
+        SubVendorFinancialEngine.deduplicateById(accountLedgerEntries, (l) => l.id);
+
+    final activeAssignments = dedupAssignments
+        .where((a) =>
+            (vendorId.isEmpty || a.vendorId == vendorId) &&
+            a.status.trim().toLowerCase() != 'cancelled')
         .toList();
     final activeAssignmentIds = activeAssignments.map((a) => a.id).toSet();
 
@@ -424,27 +447,28 @@ class VendorFinancialSummary {
     double resolvedDirectAdv = extraDirectAdvancesGiven;
     double resolvedDirectRef = extraDirectAdvanceRefunds;
 
-    if (!hasPrecomputedExtras &&
-        (materialOutwards.isNotEmpty || accountLedgerEntries.isNotEmpty)) {
+    if (dedupOutwards.isNotEmpty || dedupLedgerEntries.isNotEmpty) {
       final central = SubVendorFinancialEngine.extractCentralExtras(
         vendorIdFilter: vendorId,
-        materialOutwards: materialOutwards,
-        accountLedgerEntries: accountLedgerEntries,
+        materialOutwards: dedupOutwards,
+        accountLedgerEntries: dedupLedgerEntries,
         knownRawIds: {
-          ...assignments.map((a) => a.id),
-          ...allMaterials.map((m) => m.id),
-          ...allPayouts.map((p) => p.id),
-          ...customerPayments.map((c) => c.id),
+          ...dedupAssignments.map((a) => a.id),
+          ...dedupMaterials.map((m) => m.id),
+          ...dedupPayouts.map((p) => p.id),
+          ...dedupCustomerPayments.map((c) => c.id),
         },
       );
-      resolvedOutwardCost = central.totalOutwardCost;
       resolvedOutwardGst = central.activeOutwardGst;
-      resolvedDirectPay = central.directVendorPayments;
-      resolvedDirectAdv = central.directAdvancesGiven;
-      resolvedDirectRef = central.directAdvanceRefunds;
+      if (!hasPrecomputedExtras) {
+        resolvedOutwardCost = central.totalOutwardCost;
+        resolvedDirectPay = central.directVendorPayments;
+        resolvedDirectAdv = central.directAdvancesGiven;
+        resolvedDirectRef = central.directAdvanceRefunds;
+      }
     }
 
-    final validPayouts = allPayouts
+    final validPayouts = dedupPayouts
         .where((p) =>
             p.vendorId == vendorId && SubVendorFinancialEngine.isDisbursedPayout(p))
         .toList();
@@ -468,9 +492,9 @@ class VendorFinancialSummary {
       }
 
       final siteMaterials = [
-        ...allMaterials.where((m) => m.assignmentId == assignment.id),
+        ...dedupMaterials.where((m) => m.assignmentId == assignment.id),
         ...SubVendorFinancialEngine.outwardItemsAsSiteTransactions(
-          materialOutwards,
+          dedupOutwards,
           assignmentIdFilter: assignment.id,
         ),
       ];
@@ -480,9 +504,9 @@ class VendorFinancialSummary {
         return false;
       }).toList();
       final siteCp =
-          customerPayments.where((c) => c.assignmentId == assignment.id).toList();
+          dedupCustomerPayments.where((c) => c.assignmentId == assignment.id).toList();
       final siteRecoveries =
-          gstRecoveries.where((r) => r.assignmentId == assignment.id).toList();
+          dedupGstRecoveries.where((r) => r.assignmentId == assignment.id).toList();
 
       final detail = SiteFinancialDetail.compute(
         assignment: assignment,
@@ -523,7 +547,7 @@ class VendorFinancialSummary {
     }
 
     // Include any vendor-level GST recoveries referencing cancelled/other sites if approved
-    for (final r in gstRecoveries) {
+    for (final r in dedupGstRecoveries) {
       if (r.vendorId == vendorId &&
           (r.isApproved || r.isCollected) &&
           !activeAssignmentIds.contains(r.assignmentId)) {

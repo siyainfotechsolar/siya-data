@@ -492,8 +492,13 @@ class _AdminVendorPayoutEntryScreenState
   Widget _buildHistory() {
     final q = _searchQuery.trim().toLowerCase();
     final filtered = _payouts.where((p) {
-      if (_fromDate != null && p.payoutDate.isBefore(DateTime(_fromDate!.year, _fromDate!.month, _fromDate!.day))) return false;
-      if (_toDate != null && p.payoutDate.isAfter(DateTime(_toDate!.year, _toDate!.month, _toDate!.day, 23, 59, 59))) return false;
+      if (!SubVendorFinancialEngine.isWithinDateRange(
+        p.payoutDate,
+        fromDate: _fromDate,
+        toDate: _toDate,
+      )) {
+        return false;
+      }
       if (q.isEmpty) return true;
       return '${p.vendorName ?? ''} ${p.customerName ?? ''} ${p.referenceNumber ?? ''} ${p.paymentPurpose ?? ''} ${p.remarks ?? ''}'
           .toLowerCase()

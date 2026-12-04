@@ -288,7 +288,10 @@ class VendorSiteAssignment {
       loanSanctionedAmount: (json['loan_sanctioned_amount'] as num?)?.toDouble() ?? 0.0,
       loanStatus: () {
         final rawLoanStatus = json['loan_status'] as String?;
-        final custLoanReq = (customer?['loan_required'] as String?)?.toLowerCase() == 'yes';
+        final rawLoanReq = customer?['loan_required'];
+        final custLoanReq = rawLoanReq == true ||
+            (rawLoanReq?.toString().trim().toLowerCase() == 'yes') ||
+            (rawLoanReq?.toString().trim().toLowerCase() == 'true');
         final custLoanStatus = customer?['loan_status'] as String?;
         if (custLoanReq && (rawLoanStatus == null || rawLoanStatus.isEmpty || rawLoanStatus == 'Not Required')) {
           return (custLoanStatus != null && custLoanStatus.isNotEmpty && custLoanStatus != 'Not Required')

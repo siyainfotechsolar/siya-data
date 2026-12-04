@@ -177,6 +177,14 @@ class SubVendorSeparatedBalances {
   final double totalAdvanceRefundReceived;
   final double advanceBalance; // Closing Advance Balance (+ = Advance lying with Vendor)
 
+  // Separated 5-Account Breakdown (excluding mixed mirror rows when built from unified views)
+  final double customerCollectionsCredit;
+  final double siteMaterialNetDebit;
+  final double payoutsDisbursedDebit;
+  final double pureAdvanceGiven;
+  final double pureAdvanceRefundReceived;
+  final double pureAdvanceBalance;
+
   const SubVendorSeparatedBalances({
     this.openingBalance = 0.0,
     required this.totalCredit,
@@ -190,6 +198,12 @@ class SubVendorSeparatedBalances {
     required this.totalAdvanceGiven,
     required this.totalAdvanceRefundReceived,
     required this.advanceBalance,
+    this.customerCollectionsCredit = 0.0,
+    this.siteMaterialNetDebit = 0.0,
+    this.payoutsDisbursedDebit = 0.0,
+    this.pureAdvanceGiven = 0.0,
+    this.pureAdvanceRefundReceived = 0.0,
+    this.pureAdvanceBalance = 0.0,
   });
 
   bool get isPayable => netBalance > 0.001;
@@ -300,6 +314,96 @@ class SubVendorFinancialEngine {
       total += toPaise(selector(item));
     }
     return fromPaise(total);
+  }
+
+  /// Deduplicates records by non-empty ID while keeping insertion order
+  /// (protects against duplicate rows merged from multiple views/queries).
+  static List<T> deduplicateById<T>(
+    Iterable<T> items,
+    String Function(T item) idSelector,
+  ) {
+    final seen = <String>{};
+    final result = <T>[];
+    for (final item in items) {
+      final id = idSelector(item).trim();
+      if (id.isNotEmpty) {
+        if (!seen.add(id)) continue;
+      }
+      result.add(item);
+    }
+    return result;
+  }
+
+  /// Infers nearest statutory GST slab (5% / 18% / 12% / 28% / 0%) from header totals
+  /// when a legacy/header-only Material Outward has no line items.
+  static double inferGstRateFromHeader({
+    required double taxable,
+    required double gstAmount,
+  }) {
+    if (taxable <= 0.001 || gstAmount <= 0.001) return 0.0;
+    final pct = (gstAmount / taxable) * 100.0;
+    for (final slab in const [5.0, 12.0, 18.0, 28.0]) {
+      if ((pct - slab).abs() < 0.75) return slab;
+    }
+    return round2(pct);
+  }
+
+  /// Authoritative active (non-cancelled) site assignments filter.
+  static List<VendorSiteAssignment> filterActiveAssignments(
+    Iterable<VendorSiteAssignment> assignments, {
+    String? vendorId,
+  }) {
+    return deduplicateById(assignments, (a) => a.id).where((a) {
+      if (vendorId != null && vendorId.isNotEmpty && vendorId != 'All' && a.vendorId != vendorId) {
+        return false;
+      }
+      return a.status.trim().toLowerCase() != 'cancelled';
+    }).toList();
+  }
+
+  /// Authoritative financial site material issues/returns filter
+  /// (excludes Cancelled records and zero-financial RECEIPT_ACK physical acknowledgements).
+  static List<VendorMaterialTransaction> filterActiveSiteMaterials(
+    Iterable<VendorMaterialTransaction> materials, {
+    String? vendorId,
+    String? assignmentId,
+  }) {
+    return deduplicateById(materials, (m) => m.id).where((m) {
+      if (vendorId != null && vendorId.isNotEmpty && vendorId != 'All' && m.vendorId != vendorId) {
+        return false;
+      }
+      if (assignmentId != null && assignmentId.isNotEmpty && m.assignmentId != assignmentId) {
+        return false;
+      }
+      return m.isActive && !m.isReceiptAck;
+    }).toList();
+  }
+
+  /// Calculates total Approved Customer Payments in paise.
+  /// Strictly excludes Pending, Rejected, Void, and Cancelled records.
+  static double calculateApprovedCustomerPaymentTotal(
+    Iterable<VendorCustomerPayment> payments, {
+    String? vendorId,
+    String? assignmentId,
+    DateTime? fromDate,
+    DateTime? toDate,
+  }) {
+    int totalP = 0;
+    for (final p in deduplicateById(payments, (e) => e.id)) {
+      if (vendorId != null && vendorId.isNotEmpty && vendorId != 'All' && p.vendorId != vendorId) {
+        continue;
+      }
+      if (assignmentId != null && assignmentId.isNotEmpty && p.assignmentId != assignmentId) {
+        continue;
+      }
+      if (!p.isApproved) continue;
+      if ((fromDate != null || toDate != null) &&
+          !isWithinDateRange(p.paymentDate, fromDate: fromDate, toDate: toDate)) {
+        continue;
+      }
+      totalP += toPaise(p.amount);
+    }
+    return fromPaise(totalP);
   }
 
   /// Normalize any DateTime (including UTC timestamps) to local calendar midnight
@@ -492,14 +596,55 @@ class SubVendorFinancialEngine {
     final Map<double, int> gstBucketsPaise = {};
 
     for (final item in items) {
-      final row = calculateOutwardRow(
-        quantity: item.quantity,
-        ratePerUnit: item.unitRate,
-        gstPercentage: item.gstPercentage,
-        gstMode: item.gstMode,
-        taxSupplyType: item.taxSupplyType,
-        taxCategory: item.taxCategory,
-      );
+      // Preserve historical DB snapshot values when present; recompute dynamically otherwise.
+      final bool hasSavedSnapshot = item.id.trim().isNotEmpty &&
+          (item.totalPrice > 0.001 || item.baseAmount > 0.001) &&
+          ((item.taxCategory.trim().toUpperCase() == 'EXEMPT' ||
+                  item.taxCategory.trim().toUpperCase() == 'NIL_RATED')
+              ? item.gstAmount <= 0.001
+              : true);
+      final row = hasSavedSnapshot
+          ? (() {
+              final effPct = (item.taxCategory.trim().toUpperCase() == 'EXEMPT' ||
+                      item.taxCategory.trim().toUpperCase() == 'NIL_RATED')
+                  ? 0.0
+                  : item.gstPercentage;
+              final base = round2(item.baseAmount);
+              final gst = round2(item.gstAmount);
+              final isInter = item.taxSupplyType.trim().toUpperCase() == 'INTER_STATE';
+              final bool hasSplit = item.cgstAmount > 0.001 ||
+                  item.sgstAmount > 0.001 ||
+                  item.igstAmount > 0.001 ||
+                  gst <= 0.001;
+              final cgst = hasSplit ? round2(item.cgstAmount) : (isInter ? 0.0 : round2(gst / 2.0));
+              final sgst = hasSplit ? round2(item.sgstAmount) : (isInter ? 0.0 : round2(gst - cgst));
+              final igst = hasSplit ? round2(item.igstAmount) : (isInter ? gst : 0.0);
+              return MaterialOutwardRowCalculation(
+                quantity: item.quantity,
+                ratePerUnit: item.unitRate,
+                baseAmount: base,
+                gstPercentage: effPct,
+                cgstPercentage: item.cgstPercentage,
+                cgstAmount: cgst,
+                sgstPercentage: item.sgstPercentage,
+                sgstAmount: sgst,
+                igstPercentage: item.igstPercentage,
+                igstAmount: igst,
+                gstAmount: gst,
+                finalAmount: item.totalPrice > 0.001 ? round2(item.totalPrice) : round2(base + gst),
+                gstMode: item.gstMode,
+                taxSupplyType: item.taxSupplyType,
+                taxCategory: item.taxCategory,
+              );
+            })()
+          : calculateOutwardRow(
+              quantity: item.quantity,
+              ratePerUnit: item.unitRate,
+              gstPercentage: item.gstPercentage,
+              gstMode: item.gstMode,
+              taxSupplyType: item.taxSupplyType,
+              taxCategory: item.taxCategory,
+            );
       qtyPaise += toPaise(item.quantity);
       subPaise += toPaise(row.baseAmount);
       cgstPaise += toPaise(row.cgstAmount);
@@ -632,14 +777,26 @@ class SubVendorFinancialEngine {
       if (o.items.isNotEmpty) {
         for (var idx = 0; idx < o.items.length; idx++) {
           final item = o.items[idx];
+          final effMode = item.gstMode.trim().isNotEmpty ? item.gstMode : o.gstMode;
+          final effSupply = item.taxSupplyType.trim().isNotEmpty
+              ? item.taxSupplyType
+              : o.taxSupplyType;
+          final effTaxCat = item.taxCategory.trim().toUpperCase();
           final calc = calculateOutwardRow(
             quantity: item.quantity,
             ratePerUnit: item.unitRate,
             gstPercentage: item.gstPercentage,
+            gstMode: effMode,
+            taxSupplyType: effSupply,
+            taxCategory: effTaxCat,
           );
-          final category = (item.gstPercentage - 5.0).abs() < 0.01
+          final double effectiveRate =
+              (effTaxCat == 'EXEMPT' || effTaxCat == 'NIL_RATED')
+                  ? 0.0
+                  : item.gstPercentage;
+          final category = (effectiveRate - 5.0).abs() < 0.01
               ? 'SOLAR_PANEL'
-              : ((item.gstPercentage - 18.0).abs() < 0.01 ? 'BOS' : 'OTHER');
+              : ((effectiveRate - 18.0).abs() < 0.01 ? 'BOS' : 'OTHER');
           result.add(
             VendorMaterialTransaction(
               id: 'mo_item_${o.id}_${item.id.isNotEmpty ? item.id : idx}',
@@ -650,12 +807,14 @@ class SubVendorFinancialEngine {
               transactionDate: o.outwardDate,
               itemName: item.materialName,
               itemCategory: category,
-              gstRate: item.gstPercentage,
+              gstRate: effectiveRate,
               quantity: item.quantity,
               unit: item.unit,
               unitRate: item.unitRate,
               taxableAmount: item.baseAmount > 0 ? item.baseAmount : calc.baseAmount,
-              gstAmount: item.gstAmount > 0 ? item.gstAmount : calc.gstAmount,
+              gstAmount: (effTaxCat == 'EXEMPT' || effTaxCat == 'NIL_RATED')
+                  ? 0.0
+                  : (item.gstAmount > 0 ? item.gstAmount : calc.gstAmount),
               totalAmount: item.totalPrice > 0 ? item.totalPrice : calc.finalAmount,
               challanNumber: o.outwardNumber,
               remarks: o.remarks,
@@ -668,6 +827,10 @@ class SubVendorFinancialEngine {
         }
       } else if (o.totalValue > 0) {
         final taxable = o.subtotal > 0 ? o.subtotal : o.totalValue;
+        final inferredRate = inferGstRateFromHeader(taxable: taxable, gstAmount: o.totalGst);
+        final headerCat = (inferredRate - 5.0).abs() < 0.01
+            ? 'SOLAR_PANEL'
+            : ((inferredRate - 18.0).abs() < 0.01 ? 'BOS' : 'OTHER');
         result.add(
           VendorMaterialTransaction(
             id: 'mo_item_${o.id}',
@@ -677,8 +840,8 @@ class SubVendorFinancialEngine {
             transactionType: 'ISSUE',
             transactionDate: o.outwardDate,
             itemName: 'Material Outward (${o.totalItems > 0 ? o.totalItems : 1} items)',
-            itemCategory: 'OTHER',
-            gstRate: 0.0,
+            itemCategory: headerCat,
+            gstRate: inferredRate,
             quantity: o.totalQuantity > 0 ? o.totalQuantity : 1.0,
             unit: 'LOT',
             unitRate: taxable,
@@ -853,13 +1016,14 @@ class SubVendorFinancialEngine {
 
   /// Filters ledger entries strictly to pure Sub-Vendor Portal Material + Advance
   /// accounts (excluding CRM customer collection / loan mirror prefixes cp_, cpt_, a_coll_,
-  /// and legacy mirrored payout prefix vp_).
+  /// legacy mirrored payout prefix vp_, and site material tracking mirror prefix vmt_).
   static List<SubVendorAccountLedgerEntry> filterPureVendorPortalEntries(
     List<SubVendorAccountLedgerEntry> allEntries, {
     String? vendorId,
     bool includeCancelled = true,
   }) {
-    return allEntries
+    final deduped = deduplicateById(allEntries, (e) => e.id);
+    return deduped
         .map(normalizeLedgerEntryPolarity)
         .where((e) {
           if (vendorId != null && vendorId != 'All' && e.vendorId != vendorId) return false;
@@ -867,7 +1031,8 @@ class SubVendorFinancialEngine {
           if (e.id.startsWith('cp_') ||
               e.id.startsWith('cpt_') ||
               e.id.startsWith('a_coll_') ||
-              e.id.startsWith('vp_')) {
+              e.id.startsWith('vp_') ||
+              e.id.startsWith('vmt_')) {
             return false;
           }
           return true;
@@ -884,7 +1049,7 @@ class SubVendorFinancialEngine {
     DateTime? fromDate,
     DateTime? toDate,
   }) {
-    final active = allEntries
+    final active = deduplicateById(allEntries, (e) => e.id)
         .map(normalizeLedgerEntryPolarity)
         .where((e) => e.isActive && (vendorId == null || vendorId == 'All' || e.vendorId == vendorId))
         .toList()
@@ -903,12 +1068,17 @@ class SubVendorFinancialEngine {
     int openP = 0;
     int openMatP = 0;
     int openAdvP = 0;
+    int openPureAdvP = 0;
     int periodCrP = 0;
     int periodDrP = 0;
     int matOutP = 0;
     int matPayP = 0;
     int advGivenP = 0;
     int advRefundP = 0;
+    int custCollCrP = 0;
+    int siteMatNetDrP = 0;
+    int payoutsDrP = 0;
+    int pureAdvGivenP = 0;
 
     final DateTime? normFrom = fromDate != null ? normalizeDate(fromDate) : null;
     final DateTime? normTo = toDate != null ? normalizeDate(toDate) : null;
@@ -918,6 +1088,9 @@ class SubVendorFinancialEngine {
       final crP = toPaise(e.creditAmount);
       final drP = toPaise(e.debitAmount);
       final tType = e.transactionType.toUpperCase();
+      final bool isCustMirror = e.id.startsWith('cp_') || e.id.startsWith('cpt_') || e.id.startsWith('a_coll_');
+      final bool isSiteMatMirror = e.id.startsWith('vmt_');
+      final bool isPayoutMirror = e.id.startsWith('vp_');
 
       if (normFrom != null && d.isBefore(normFrom)) {
         openP += (crP - drP);
@@ -930,9 +1103,11 @@ class SubVendorFinancialEngine {
             break;
           case 'ADVANCE_GIVEN':
             openAdvP += drP;
+            if (!isPayoutMirror) openPureAdvP += drP;
             break;
           case 'ADVANCE_REFUND':
             openAdvP -= crP;
+            openPureAdvP -= crP;
             break;
         }
         continue;
@@ -944,6 +1119,14 @@ class SubVendorFinancialEngine {
       periodCrP += crP;
       periodDrP += drP;
 
+      if (isCustMirror) {
+        custCollCrP += crP;
+      } else if (isSiteMatMirror) {
+        siteMatNetDrP += (drP - crP);
+      } else if (isPayoutMirror) {
+        payoutsDrP += drP;
+      }
+
       switch (tType) {
         case 'MATERIAL_OUTWARD':
           matOutP += drP;
@@ -953,6 +1136,7 @@ class SubVendorFinancialEngine {
           break;
         case 'ADVANCE_GIVEN':
           advGivenP += drP;
+          if (!isPayoutMirror) pureAdvGivenP += drP;
           break;
         case 'ADVANCE_REFUND':
           advRefundP += crP;
@@ -962,6 +1146,7 @@ class SubVendorFinancialEngine {
 
     final closingMatP = openMatP + matOutP - matPayP;
     final closingAdvP = openAdvP + advGivenP - advRefundP;
+    final closingPureAdvP = openPureAdvP + pureAdvGivenP - advRefundP;
 
     return SubVendorSeparatedBalances(
       openingBalance: fromPaise(openP),
@@ -976,6 +1161,12 @@ class SubVendorFinancialEngine {
       totalAdvanceGiven: fromPaise(advGivenP),
       totalAdvanceRefundReceived: fromPaise(advRefundP),
       advanceBalance: fromPaise(closingAdvP),
+      customerCollectionsCredit: fromPaise(custCollCrP),
+      siteMaterialNetDebit: fromPaise(siteMatNetDrP),
+      payoutsDisbursedDebit: fromPaise(payoutsDrP),
+      pureAdvanceGiven: fromPaise(pureAdvGivenP),
+      pureAdvanceRefundReceived: fromPaise(advRefundP),
+      pureAdvanceBalance: fromPaise(closingPureAdvP),
     );
   }
 
@@ -998,8 +1189,45 @@ class SubVendorFinancialEngine {
       includeCancelled: true,
     );
 
+    // Ensure every active outward passed into Monthly Statement participates in
+    // Opening/Period/Closing Material Receivable even if not yet mirrored in ledgerEntries.
+    final Set<String> mirroredOutIds = {
+      for (final e in filteredLedger)
+        if (e.referenceId != null && e.referenceId!.isNotEmpty) e.referenceId!,
+    };
+    final Set<String> mirroredOutNos = {
+      for (final e in filteredLedger)
+        if (e.transactionType.toUpperCase() == 'MATERIAL_OUTWARD' && e.referenceNumber.trim().isNotEmpty)
+          e.referenceNumber.trim().toUpperCase(),
+    };
+    final List<SubVendorAccountLedgerEntry> effectiveLedger = List.from(filteredLedger);
+    for (final o in deduplicateById(outwards, (e) => e.id)) {
+      if (vendorId != null && vendorId != 'All' && o.vendorId != vendorId) continue;
+      if (!o.isActive) continue;
+      final outNo = o.outwardNumber.trim().toUpperCase();
+      if (mirroredOutIds.contains(o.id) || (outNo.isNotEmpty && mirroredOutNos.contains(outNo))) {
+        continue;
+      }
+      if (o.totalValue <= 0) continue;
+      effectiveLedger.add(SubVendorAccountLedgerEntry(
+        id: 'mo_${o.id}',
+        vendorId: o.vendorId,
+        vendorName: o.vendorName,
+        transactionDate: o.outwardDate,
+        transactionType: 'MATERIAL_OUTWARD',
+        category: 'MATERIAL',
+        debitAmount: o.totalValue,
+        referenceNumber: o.outwardNumber,
+        referenceId: o.id,
+        paymentMode: 'Inventory',
+        particulars: 'Material Outward Dispatch (${o.totalItems} items)',
+        status: o.status,
+      ));
+      mirroredOutIds.add(o.id);
+    }
+
     final balances = calculatePassbookBalances(
-      filteredLedger,
+      effectiveLedger,
       vendorId: vendorId,
       fromDate: start,
       toDate: end,

@@ -686,11 +686,15 @@ class MobileRecordService {
           final isLoanFromRecord = loanRequired.trim().toLowerCase() == 'yes';
           final assignments = await _client
               .from('vendor_site_assignments')
-              .select('id, payment_type, customer_paid_amount, site_capacity_kw, rate_per_kw, vendor_charges, ref_quotation_no, loan_bank_name, loan_sanctioned_amount')
+              .select('id, status, payment_type, total_customer_received, customer_paid_amount, site_capacity_kw, rate_per_kw, vendor_charges, ref_quotation_no, loan_bank_name, loan_sanctioned_amount')
               .eq('customer_id', recordId);
           for (final row in (assignments as List)) {
             final assignId = row['id']?.toString();
             if (assignId == null || assignId.isEmpty) continue;
+            if ((row['status']?.toString() ?? '').trim().toLowerCase() == 'cancelled') continue;
+            final storedPaid = (row['customer_paid_amount'] as num?)?.toDouble() ?? 0.0;
+            final totRecv = (row['total_customer_received'] as num?)?.toDouble() ?? 0.0;
+            final effPaid = storedPaid > totRecv ? storedPaid : totRecv;
             final existingType = row['payment_type']?.toString() ?? (isLoanFromRecord ? 'bank_loan' : 'cash');
             final sync = SubVendorQuotationSyncHelper.compute(
               quotationTotalAmount: totalAmount,
@@ -698,7 +702,7 @@ class MobileRecordService {
               siteCapacityKw: capKw ?? (row['site_capacity_kw'] as num?)?.toDouble(),
               ratePerKw: (row['rate_per_kw'] as num?)?.toDouble(),
               vendorCharges: (row['vendor_charges'] as num?)?.toDouble(),
-              customerPaidAmount: (row['customer_paid_amount'] as num?)?.toDouble() ?? 0.0,
+              customerPaidAmount: effPaid,
               refQuotationNo: row['ref_quotation_no']?.toString(),
               loanBankName: row['loan_bank_name']?.toString(),
               loanSanctionedAmount: (row['loan_sanctioned_amount'] as num?)?.toDouble(),

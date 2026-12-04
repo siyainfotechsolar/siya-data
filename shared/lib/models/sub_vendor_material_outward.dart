@@ -157,17 +157,21 @@ class SubVendorMaterialOutwardItem {
         ? SubVendorFinancialEngine.round2((json['total_price'] as num).toDouble())
         : rowCalc.finalAmount;
 
-    final hasExplicitSplit = (json['cgst_amount'] as num?)?.toDouble() != null ||
-        (json['sgst_amount'] as num?)?.toDouble() != null ||
-        (json['igst_amount'] as num?)?.toDouble() != null;
+    final rawCgst = (json['cgst_amount'] as num?)?.toDouble();
+    final rawSgst = (json['sgst_amount'] as num?)?.toDouble();
+    final rawIgst = (json['igst_amount'] as num?)?.toDouble();
+    final hasExplicitSplit = (rawCgst != null && rawCgst > 0.001) ||
+        (rawSgst != null && rawSgst > 0.001) ||
+        (rawIgst != null && rawIgst > 0.001) ||
+        gstAmt <= 0.001;
     final cgstAmt = hasExplicitSplit
-        ? SubVendorFinancialEngine.round2((json['cgst_amount'] as num?)?.toDouble() ?? 0.0)
+        ? SubVendorFinancialEngine.round2(rawCgst ?? 0.0)
         : rowCalc.cgstAmount;
     final sgstAmt = hasExplicitSplit
-        ? SubVendorFinancialEngine.round2((json['sgst_amount'] as num?)?.toDouble() ?? 0.0)
+        ? SubVendorFinancialEngine.round2(rawSgst ?? 0.0)
         : rowCalc.sgstAmount;
     final igstAmt = hasExplicitSplit
-        ? SubVendorFinancialEngine.round2((json['igst_amount'] as num?)?.toDouble() ?? 0.0)
+        ? SubVendorFinancialEngine.round2(rawIgst ?? 0.0)
         : rowCalc.igstAmount;
 
     return SubVendorMaterialOutwardItem(
@@ -377,23 +381,27 @@ class SubVendorMaterialOutward {
     final supply = (json['tax_supply_type']?.toString() ?? 'INTRA_STATE').toUpperCase();
     final mode = (json['gst_mode']?.toString() ?? 'EXCLUSIVE').toUpperCase();
 
-    final hasExplicitHeaderGstSplit = json['total_cgst'] != null ||
-        json['total_sgst'] != null ||
-        json['total_igst'] != null;
+    final rawHdrCgst = (json['total_cgst'] as num?)?.toDouble();
+    final rawHdrSgst = (json['total_sgst'] as num?)?.toDouble();
+    final rawHdrIgst = (json['total_igst'] as num?)?.toDouble();
+    final hasExplicitHeaderGstSplit = (rawHdrCgst != null && rawHdrCgst > 0.001) ||
+        (rawHdrSgst != null && rawHdrSgst > 0.001) ||
+        (rawHdrIgst != null && rawHdrIgst > 0.001) ||
+        totalGst <= 0.001;
     final double totalCgst = hasExplicitHeaderGstSplit
-        ? SubVendorFinancialEngine.round2((json['total_cgst'] as num?)?.toDouble() ?? 0.0)
+        ? SubVendorFinancialEngine.round2(rawHdrCgst ?? 0.0)
         : (parsedItems.isNotEmpty
             ? totals.totalCgst
             : (supply == 'INTER_STATE' ? 0.0 : SubVendorFinancialEngine.round2(totalGst / 2.0)));
     final double totalSgst = hasExplicitHeaderGstSplit
-        ? SubVendorFinancialEngine.round2((json['total_sgst'] as num?)?.toDouble() ?? 0.0)
+        ? SubVendorFinancialEngine.round2(rawHdrSgst ?? 0.0)
         : (parsedItems.isNotEmpty
             ? totals.totalSgst
             : (supply == 'INTER_STATE'
                 ? 0.0
                 : SubVendorFinancialEngine.round2(totalGst - totalCgst)));
     final double totalIgst = hasExplicitHeaderGstSplit
-        ? SubVendorFinancialEngine.round2((json['total_igst'] as num?)?.toDouble() ?? 0.0)
+        ? SubVendorFinancialEngine.round2(rawHdrIgst ?? 0.0)
         : (parsedItems.isNotEmpty
             ? totals.totalIgst
             : (supply == 'INTER_STATE' ? totalGst : 0.0));
@@ -512,15 +520,18 @@ class SubVendorMaterialOutward {
     String? createdBy,
   }) {
     final effectiveItems = items ?? this.items;
-    final totals = SubVendorFinancialEngine.calculateOutwardTotals(effectiveItems);
-    final effTotalItems = totalItems ?? effectiveItems.length;
-    final double effTotalQty = totalQuantity ?? totals.totalQuantity;
-    final double effSubtotal = subtotal ?? totals.subtotal;
-    final double effTotalCgst = totalCgst ?? totals.totalCgst;
-    final double effTotalSgst = totalSgst ?? totals.totalSgst;
-    final double effTotalIgst = totalIgst ?? totals.totalIgst;
-    final double effTotalGst = totalGst ?? totals.totalGst;
-    final double effTotalVal = totalValue ?? totals.grandTotal;
+    final bool preserveHeaderTotals = items == null && this.items.isEmpty;
+    final totals = preserveHeaderTotals
+        ? null
+        : SubVendorFinancialEngine.calculateOutwardTotals(effectiveItems);
+    final effTotalItems = totalItems ?? (preserveHeaderTotals ? this.totalItems : effectiveItems.length);
+    final double effTotalQty = totalQuantity ?? (preserveHeaderTotals ? this.totalQuantity : totals!.totalQuantity);
+    final double effSubtotal = subtotal ?? (preserveHeaderTotals ? this.subtotal : totals!.subtotal);
+    final double effTotalCgst = totalCgst ?? (preserveHeaderTotals ? this.totalCgst : totals!.totalCgst);
+    final double effTotalSgst = totalSgst ?? (preserveHeaderTotals ? this.totalSgst : totals!.totalSgst);
+    final double effTotalIgst = totalIgst ?? (preserveHeaderTotals ? this.totalIgst : totals!.totalIgst);
+    final double effTotalGst = totalGst ?? (preserveHeaderTotals ? this.totalGst : totals!.totalGst);
+    final double effTotalVal = totalValue ?? (preserveHeaderTotals ? this.totalValue : totals!.grandTotal);
 
     return SubVendorMaterialOutward(
       id: id ?? this.id,

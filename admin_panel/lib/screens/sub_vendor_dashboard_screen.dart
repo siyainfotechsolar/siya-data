@@ -937,6 +937,7 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
     }).toList();
 
     final filteredSiteIssues = _siteMaterials.where((m) {
+      if (!m.isActive || m.isReceiptAck) return false;
       if (_materialSiteFilter == 'Unassigned') {
         if (m.assignmentId.isNotEmpty) return false;
       } else if (_materialSiteFilter != 'All') {
@@ -1046,7 +1047,7 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
                     year: _selectedYear,
                     month: _selectedMonth,
                     vendorId: _vendor!.id,
-                    outwards: filtered,
+                    outwards: _activeOutwards,
                     ledgerEntries: _ledgerEntries,
                   );
                   final bytes = SubVendorStatementBuilder.buildMonthlyStatementExcel(
@@ -1278,9 +1279,10 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
   Widget _buildPaymentsTab() {
     final paymentRows = _ledgerEntries
         .where((e) =>
-            e.transactionType == 'MATERIAL_PAYMENT' ||
-            e.transactionType == 'ADVANCE_REFUND' ||
-            e.transactionType == 'ADVANCE_GIVEN')
+            e.isActive &&
+            (e.transactionType == 'MATERIAL_PAYMENT' ||
+                e.transactionType == 'ADVANCE_REFUND' ||
+                e.transactionType == 'ADVANCE_GIVEN'))
         .toList()
       ..sort((a, b) => b.transactionDate.compareTo(a.transactionDate));
 
@@ -1384,8 +1386,7 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
   // TAB 5: READ-ONLY CUSTOMER PAYMENTS FOR ASSIGNED SITES
   // ===========================================================================
   bool _isValidCustomerPayment(VendorCustomerPayment p) {
-    final st = p.status.trim().toLowerCase();
-    return st != 'cancelled' && st != 'rejected' && st != 'void';
+    return p.isApproved;
   }
 
   Widget _buildCustomerPaymentsTab() {
@@ -1393,16 +1394,15 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
     final filtered = _customerPayments.where((p) {
       if (_custPaySiteFilter != 'All' && p.assignmentId != _custPaySiteFilter) return false;
       final st = p.status.trim().toLowerCase();
-      if (_custPayStatusFilter == 'Approved' && st != 'approved' && st != 'verified' && st != 'valid') return false;
+      if (_custPayStatusFilter == 'Approved' && !p.isApproved) return false;
       if (_custPayStatusFilter == 'Pending' && st != 'pending') return false;
       if (_custPayStatusFilter == 'Cancelled' && st != 'cancelled' && st != 'rejected' && st != 'void') return false;
-      if (_filterFromDate != null) {
-        final d = DateTime(p.paymentDate.year, p.paymentDate.month, p.paymentDate.day);
-        if (d.isBefore(DateTime(_filterFromDate!.year, _filterFromDate!.month, _filterFromDate!.day))) return false;
-      }
-      if (_filterToDate != null) {
-        final d = DateTime(p.paymentDate.year, p.paymentDate.month, p.paymentDate.day);
-        if (d.isAfter(DateTime(_filterToDate!.year, _filterToDate!.month, _filterToDate!.day))) return false;
+      if (!SubVendorFinancialEngine.isWithinDateRange(
+        p.paymentDate,
+        fromDate: _filterFromDate,
+        toDate: _filterToDate,
+      )) {
+        return false;
       }
       if (_searchQuery.trim().isNotEmpty) {
         final q = _searchQuery.trim().toLowerCase();
@@ -2068,7 +2068,12 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
   }
 
   void _showMonthlySummaryBreakdownDialog(PeriodReconciliationSummary p, List<SubVendorMaterialOutward> filtered) {
-    final matches = filtered.where((o) => DateFormat('MMM yyyy').format(o.outwardDate) == p.periodLabel).toList();
+    final matches = filtered
+        .where((o) =>
+            o.isActive &&
+            DateFormat('MMM yyyy').format(SubVendorFinancialEngine.normalizeDate(o.outwardDate)) ==
+                p.periodLabel)
+        .toList();
     _showDetailDialogShell(
       title: '${p.periodLabel} Summary',
       subtitle: '${p.entryCount} outwards • ${_currency.format(p.grandTotal)}',

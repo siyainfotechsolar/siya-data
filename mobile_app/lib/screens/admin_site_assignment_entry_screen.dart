@@ -569,8 +569,13 @@ class _AdminSiteAssignmentEntryScreenState
               ))) {
         return false;
       }
-      if (_fromDate != null && a.assignedDate.isBefore(DateTime(_fromDate!.year, _fromDate!.month, _fromDate!.day))) return false;
-      if (_toDate != null && a.assignedDate.isAfter(DateTime(_toDate!.year, _toDate!.month, _toDate!.day, 23, 59, 59))) return false;
+      if (!SubVendorFinancialEngine.isWithinDateRange(
+        a.assignedDate,
+        fromDate: _fromDate,
+        toDate: _toDate,
+      )) {
+        return false;
+      }
       if (q.isEmpty) return true;
       return '${a.customerName ?? ''} ${a.consumerNo ?? ''} ${a.vendorName ?? ''} ${a.status} ${a.notes ?? ''}'
           .toLowerCase()

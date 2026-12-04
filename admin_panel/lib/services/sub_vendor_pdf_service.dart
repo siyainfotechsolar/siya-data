@@ -384,7 +384,7 @@ class SubVendorPdfService {
                       valueColor: PdfColors.red800,
                     ),
                     _settlementRow(
-                      'Less: SIYA Platform Charges (${a.siteCapacityKw} kW @ Rs. 1,000/kW):',
+                      'Less: SIYA Platform Charges (${a.siteCapacityKw} kW @ ${_currency.format(a.ratePerKw)}/kW):',
                       '- ${_currency.format(detail.vendorCharges)}',
                       isZebra: true,
                       valueColor: navyColor,
@@ -776,8 +776,16 @@ class SubVendorPdfService {
                       mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                       children: [
                         _subSummary('Site Quotation Base:', _currency.format(summary.totalSiteAmount)),
-                        _subSummary('Output GST (70:30):', _currency.format(summary.siteDetails.fold<double>(0.0, (acc, s) => acc + s.assignment.gstBreakdown.totalGstIncluded))),
-                        _subSummary('Eligible Input ITC:', '- ${_currency.format(summary.totalEligibleInputGst)}'),
+                        _subSummary('Output GST (70:30):', _currency.format(summary.totalOutputGst)),
+                        _subSummary(
+                          'Eligible Site ITC:',
+                          '- ${_currency.format(summary.totalEligibleInputGst)}',
+                        ),
+                        if (summary.totalOutwardInputGst > 0)
+                          _subSummary(
+                            'Unalloc. Outward ITC:',
+                            _currency.format(summary.totalOutwardInputGst),
+                          ),
                         _subSummary('Statutory Net GST:', _currency.format(summary.totalNetGstLiability), isBold: true),
                       ],
                     ),
@@ -1600,7 +1608,7 @@ class SubVendorPdfService {
                     decoration: const pw.BoxDecoration(color: zebraBgColor),
                     children: [
                       _td('4', align: pw.TextAlign.center),
-                      _td('SIYA Company Vendor Charges (${s.siteCapacityKw} kW × Rs. 1,000/kW)', isBold: true),
+                      _td('SIYA Company Vendor Charges (${s.siteCapacityKw} kW @ ${_currency.format(s.siteCapacityKw > 0 ? SubVendorFinancialEngine.round2(s.siyaVendorCharges / s.siteCapacityKw) : 1000.0)}/kW)', isBold: true),
                       _td('-'),
                       _td(_currency.format(s.siyaVendorCharges), isBold: true, align: pw.TextAlign.right),
                     ],
@@ -1945,6 +1953,11 @@ class SubVendorPdfService {
                         pw.Text('STATEMENT PERIOD & SUMMARY', style: pw.TextStyle(fontSize: 7.2, fontWeight: pw.FontWeight.bold, color: navyColor)),
                         pw.Divider(color: borderDarkColor, thickness: 0.4, height: 4),
                         _infoRow('Generated On:', _dateFormat.format(DateTime.now())),
+                        if (summary.openingBalance.abs() > 0.001)
+                          _infoRow(
+                            'Opening Balance:',
+                            '${_currency.format(summary.openingBalance.abs())} ${summary.openingBalance >= -0.001 ? "Cr" : "Dr"}',
+                          ),
                         _infoRow('Total Entries:', '${summary.entries.length} Transactions'),
                         _infoRow('Total Credits (Deposit):', _currency.format(summary.totalCredit)),
                         _infoRow('Total Debits (Deductions):', '- ${_currency.format(summary.totalDebit)}'),
@@ -2022,6 +2035,25 @@ class SubVendorPdfService {
                     _th('BALANCE (Rs.)', align: pw.TextAlign.right),
                   ],
                 ),
+                if (summary.openingBalance.abs() > 0.001)
+                  pw.TableRow(
+                    decoration: const pw.BoxDecoration(color: zebraBgColor),
+                    children: [
+                      _td('-', align: pw.TextAlign.center),
+                      _td(summary.fromDate != null ? _dateFormat.format(summary.fromDate!) : '-'),
+                      _td('Opening Balance'),
+                      _td('Opening Balance Brought Forward', isBold: true),
+                      _td('OP-BAL'),
+                      _td('-', align: pw.TextAlign.right),
+                      _td('-', align: pw.TextAlign.right),
+                      _td(
+                        _currency.format(summary.openingBalance),
+                        align: pw.TextAlign.right,
+                        isBold: true,
+                        color: summary.openingBalance >= 0 ? emeraldColor : PdfColors.red800,
+                      ),
+                    ],
+                  ),
                 if (summary.entries.isEmpty)
                   pw.TableRow(
                     children: [
@@ -2354,7 +2386,10 @@ class SubVendorPdfService {
                     crossAxisAlignment: pw.CrossAxisAlignment.start,
                     children: [
                       pw.Text('OPENING BALANCE', style: const pw.TextStyle(color: PdfColors.white, fontSize: 6.5)),
-                      pw.Text('Rs. 0.00 Cr', style: pw.TextStyle(color: PdfColors.white, fontSize: 9, fontWeight: pw.FontWeight.bold)),
+                      pw.Text(
+                        '${_currency.format(summary.openingBalance.abs())} ${summary.openingBalance >= -0.001 ? "Cr" : "Dr"}',
+                        style: pw.TextStyle(color: PdfColors.white, fontSize: 9, fontWeight: pw.FontWeight.bold),
+                      ),
                     ],
                   ),
                   pw.Container(width: 0.5, height: 22, color: PdfColors.white),
@@ -2425,6 +2460,31 @@ class SubVendorPdfService {
                     _th('CR/DR', align: pw.TextAlign.center),
                   ],
                 ),
+                if (summary.openingBalance.abs() > 0.001)
+                  pw.TableRow(
+                    decoration: const pw.BoxDecoration(color: zebraBgColor),
+                    children: [
+                      _td('-', align: pw.TextAlign.center),
+                      _td(summary.fromDate != null ? _dateFormat.format(summary.fromDate!) : '-'),
+                      _td(summary.fromDate != null ? _dateFormat.format(summary.fromDate!) : '-'),
+                      _td('OP-BAL', isBold: true),
+                      _td('OPENING BALANCE BROUGHT FORWARD', isBold: true),
+                      _td('-', align: pw.TextAlign.right),
+                      _td('-', align: pw.TextAlign.right),
+                      _td(
+                        _currency.format(summary.openingBalance.abs()),
+                        align: pw.TextAlign.right,
+                        isBold: true,
+                        color: summary.openingBalance >= 0 ? accentCrColor : accentDrColor,
+                      ),
+                      _td(
+                        summary.openingBalance >= -0.001 ? 'Cr' : 'Dr',
+                        align: pw.TextAlign.center,
+                        isBold: true,
+                        color: summary.openingBalance >= -0.001 ? accentCrColor : accentDrColor,
+                      ),
+                    ],
+                  ),
                 if (summary.entries.isEmpty)
                   pw.TableRow(
                     children: [

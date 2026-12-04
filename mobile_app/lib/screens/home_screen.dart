@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/supabase_service.dart';
+import '../services/sub_vendor_service.dart';
 import '../utils/back_navigation_helper.dart';
 import '../utils/tap_guard.dart';
 import 'login_screen.dart';
@@ -126,9 +127,21 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
       return;
     }
     final profile = await MobileRecordService.getCurrentStaffProfile();
-    final role = (profile?['role'] ?? SupabaseService.currentUser?.userMetadata?['role'])
+    if (profile != null) {
+      final st = (profile['status'] as String? ?? 'Active').toLowerCase();
+      final active = profile['is_active'] as bool? ?? true;
+      if (!active || st == 'inactive' || st == 'blocked' || st == 'suspended') {
+        await _handleSignOut();
+        return;
+      }
+    }
+    var role = (profile?['role'] ?? SupabaseService.currentUser?.userMetadata?['role'])
         ?.toString()
         .toLowerCase();
+    if (role == null || role.isEmpty) {
+      final sv = await SubVendorService.fetchCurrentVendorProfile();
+      if (sv != null) role = 'sub_vendor';
+    }
     if ((role == 'sub_vendor' || role == 'vendor') && mounted) {
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(builder: (_) => const SubVendorMobileDashboardScreen()),

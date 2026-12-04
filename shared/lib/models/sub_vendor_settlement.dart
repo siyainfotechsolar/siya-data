@@ -3,6 +3,7 @@ import '../services/sub_vendor_financial_engine.dart';
 import 'vendor_gst_recovery.dart';
 import 'vendor_site_assignment.dart';
 import 'vendor_material_transaction.dart';
+import 'sub_vendor_material_outward.dart';
 import 'vendor_payout.dart';
 import 'vendor_customer_payment.dart';
 import 'solar_quotation.dart';
@@ -201,6 +202,7 @@ class SubVendorSettlement {
     required VendorSiteAssignment assignment,
     required List<VendorMaterialTransaction> materials,
     required List<VendorPayout> previousPayouts,
+    List<SubVendorMaterialOutward> materialOutwards = const [],
     List<VendorCustomerPayment> customerPayments = const [],
     List<VendorGstRecovery> gstRecoveries = const [],
     bool includeUnlinkedPayouts = false,
@@ -231,11 +233,12 @@ class SubVendorSettlement {
     double actualLoan = assignment.totalLoanCredited;
     double actualCash = assignment.totalCashReceived;
 
-    if (customerPayments.isNotEmpty) {
+    final dedupCp = SubVendorFinancialEngine.deduplicateById(
+        customerPayments.where((p) => p.assignmentId == assignment.id), (e) => e.id);
+    if (dedupCp.isNotEmpty) {
       int pLoanP = 0;
       int pCashP = 0;
-      for (final p in customerPayments) {
-        if (p.assignmentId != assignment.id) continue;
+      for (final p in dedupCp) {
         if (p.isApproved) {
           if (p.isLoan) {
             pLoanP += SubVendorFinancialEngine.toPaise(p.amount);
@@ -246,14 +249,21 @@ class SubVendorSettlement {
       }
       final double pLoan = SubVendorFinancialEngine.fromPaise(pLoanP);
       final double pCash = SubVendorFinancialEngine.fromPaise(pCashP);
+      final double reconciledTotal = SubVendorFinancialEngine.reconcileSiteReceivedAmount(
+        assignment,
+        siteCustomerPayments: dedupCp,
+      );
       if (pLoan > 0 || pCash > 0) {
-        final double reconciledTotal = SubVendorFinancialEngine.reconcileSiteReceivedAmount(
-          assignment,
-          siteCustomerPayments: customerPayments,
-        );
         final double residualCash = _round(reconciledTotal - (pLoan + pCash));
         actualLoan = pLoan;
         actualCash = residualCash > 0.01 ? _round(pCash + residualCash) : pCash;
+      } else if (reconciledTotal > actualLoan + actualCash + 0.01) {
+        actualCash = _round(reconciledTotal - actualLoan);
+      }
+    } else {
+      final double eff = _round(assignment.effectiveReceivedAmount);
+      if (eff > actualLoan + actualCash + 0.01) {
+        actualCash = _round(eff - actualLoan);
       }
     }
 
@@ -274,8 +284,15 @@ class SubVendorSettlement {
         ? pendingLoan
         : ((totalQuotation - totalCollected) > 0 ? _round(totalQuotation - totalCollected) : 0.0);
 
-    // Unified Dynamic Material Costs & GST Breakdown (respects 0% GST & isItcEligible)
-    final matBreakdown = SubVendorFinancialEngine.classifySiteMaterialsGst(materials);
+    // Unified Dynamic Material Costs & GST Breakdown (direct site materials + site-allocated Material Outwards)
+    final allSiteMaterials = SubVendorFinancialEngine.deduplicateById([
+      ...materials.where((m) => m.assignmentId == assignment.id),
+      ...SubVendorFinancialEngine.outwardItemsAsSiteTransactions(
+        materialOutwards,
+        assignmentIdFilter: assignment.id,
+      ),
+    ], (m) => m.id);
+    final matBreakdown = SubVendorFinancialEngine.classifySiteMaterialsGst(allSiteMaterials);
     final double matTaxable = matBreakdown.totalTaxable;
     final double eligibleInputGst = matBreakdown.totalEligibleInputGst;
     final double totalMaterialCost = matBreakdown.totalMaterialCost;
@@ -315,10 +332,14 @@ class SubVendorSettlement {
         : 0.0;
 
     // Approved Contractual GST Recovery for this site (if supplied)
-    final double siteGstRecovery = gstRecoveries.isNotEmpty
+    final validSiteRecoveries = SubVendorFinancialEngine.deduplicateById(
+      gstRecoveries.where(
+          (r) => r.assignmentId == assignment.id && (r.isApproved || r.isCollected)),
+      (r) => r.id,
+    );
+    final double siteGstRecovery = validSiteRecoveries.isNotEmpty
         ? SubVendorFinancialEngine.sumPaise(
-            gstRecoveries.where(
-                (r) => r.assignmentId == assignment.id && (r.isApproved || r.isCollected)),
+            validSiteRecoveries,
             (r) => r.totalRecovery,
           )
         : _round(assignment.approvedGstRecoveryAmount);
@@ -350,7 +371,7 @@ class SubVendorSettlement {
 
     // Previous disbursed payouts to Sub-Vendor for this site (Approved / Paid only)
     int paidPaise = 0;
-    for (final p in previousPayouts) {
+    for (final p in SubVendorFinancialEngine.deduplicateById(previousPayouts, (e) => e.id)) {
       if (!SubVendorFinancialEngine.isDisbursedPayout(p)) continue;
       if (p.assignmentId == assignment.id ||
           (includeUnlinkedPayouts && p.assignmentId == null)) {

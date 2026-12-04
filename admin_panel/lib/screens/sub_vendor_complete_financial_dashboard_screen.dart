@@ -181,7 +181,10 @@ class _SubVendorCompleteFinancialDashboardScreenState
         'Total Quotation Gross (₹)',
         'Quotation Date',
       ],
-      for (final a in _assignments) ...[
+      for (final a in SubVendorFinancialEngine.filterActiveAssignments(
+        _assignments,
+        vendorId: widget.vendor.id,
+      )) ...[
         () {
           final gst = SolarQuotationGstBreakdown.calculate(a.effectiveSiteAmount);
           return [
@@ -227,7 +230,10 @@ class _SubVendorCompleteFinancialDashboardScreenState
         'Loan App ID',
         'Loan Status',
       ],
-      for (final a in _assignments)
+      for (final a in SubVendorFinancialEngine.filterActiveAssignments(
+        _assignments,
+        vendorId: widget.vendor.id,
+      ))
         [
           a.consumerNo ?? 'N/A',
           a.customerName ?? 'N/A',
@@ -327,31 +333,31 @@ class _SubVendorCompleteFinancialDashboardScreenState
         'Excess ITC Credit Balance (₹)',
         'Approved Contractual Recovery (₹)',
       ],
-      for (final a in _assignments) ...[
+      for (final a in SubVendorFinancialEngine.filterActiveAssignments(
+        _assignments,
+        vendorId: widget.vendor.id,
+      )) ...[
         () {
           final gst = SolarQuotationGstBreakdown.calculate(a.effectiveSiteAmount);
-          final siteMats = _materials.where((m) => m.assignmentId == a.id).toList();
-          double inputGst = 0.0;
-          double eligibleItc = 0.0;
-          double ineligibleGst = 0.0;
+          final siteMats = [
+            ..._materials.where((m) => m.assignmentId == a.id),
+            ...SubVendorFinancialEngine.outwardItemsAsSiteTransactions(
+              _materialOutwards,
+              assignmentIdFilter: a.id,
+            ),
+          ];
+          final matBreakdown = SubVendorFinancialEngine.classifySiteMaterialsGst(siteMats);
+          final double inputGst = matBreakdown.totalInvoiceGst;
+          final double eligibleItc = matBreakdown.totalEligibleInputGst;
+          final double ineligibleGst = matBreakdown.totalIneligibleInputGst;
 
-          for (final m in siteMats) {
-            final s = m.isReturn ? -1.0 : 1.0;
-            inputGst += s * m.gstAmount;
-            if (m.isItcEligible) {
-              eligibleItc += s * m.gstAmount;
-            } else {
-              ineligibleGst += s * m.gstAmount;
-            }
-          }
-
-          final estDiff = gst.totalGstIncluded - eligibleItc;
+          final estDiff = SubVendorFinancialEngine.round2(gst.totalGstIncluded - eligibleItc);
           final excessItc = estDiff < 0 ? estDiff.abs() : 0.0;
           final diffPayable = estDiff > 0 ? estDiff : 0.0;
 
           final siteRecoveries = _gstRecoveries
               .where((r) => r.assignmentId == a.id && (r.isApproved || r.isCollected))
-              .fold<double>(0.0, (sum, r) => sum + r.totalRecovery);
+              .fold<double>(0.0, (sum, r) => SubVendorFinancialEngine.round2(sum + r.totalRecovery));
 
           return [
             a.consumerNo ?? 'N/A',
@@ -918,26 +924,32 @@ class _SubVendorCompleteFinancialDashboardScreenState
     final s = _summary;
     if (s == null) return const Center(child: Text('No data'));
 
-    // Section A: Site Summary
-    final totalSites = _assignments.length;
-    final totalInstalledKw = _assignments.fold<double>(0.0, (acc, a) => acc + a.siteCapacityKw);
-    final totalQuotation = _assignments.fold<double>(0.0, (acc, a) => acc + a.effectiveSiteAmount);
-    final loanSitesCount = _assignments.where((a) => a.isBankLoan).length;
-    final cashSitesCount = _assignments.where((a) => !a.isBankLoan).length;
+    final activeAssigns = SubVendorFinancialEngine.filterActiveAssignments(
+      _assignments,
+      vendorId: widget.vendor.id,
+    );
+
+    // Section A: Site Summary (strictly active sites matching VendorFinancialSummary)
+    final totalSites = s.totalAssignedSites;
+    final totalInstalledKw = s.totalCapacityKw;
+    final totalQuotation = s.totalSiteAmount;
+    final loanSitesCount = activeAssigns.where((a) => a.isBankLoan).length;
+    final cashSitesCount = activeAssigns.where((a) => !a.isBankLoan).length;
 
     // Section B: Loan Summary
-    final expectedLoan90 = _assignments.fold<double>(0.0, (acc, a) => acc + a.expectedLoan);
-    final totalLoanCredited = _assignments.fold<double>(0.0, (acc, a) => acc + a.totalLoanCredited);
-    final totalRemaining10 = _assignments.fold<double>(0.0, (acc, a) => acc + a.remaining10);
-    final totalCashReceived = _assignments.fold<double>(0.0, (acc, a) => acc + a.totalCashReceived);
-    final totalLoanShortfall = _assignments.fold<double>(0.0, (acc, a) => acc + a.loanShortfallCalc);
-    final totalPendingMargin = _assignments.fold<double>(0.0, (acc, a) => acc + a.customerMarginPending);
+    final expectedLoan90 = SubVendorFinancialEngine.sumPaise(activeAssigns, (a) => a.expectedLoan);
+    final totalLoanCredited = s.totalLoanCredited;
+    final totalRemaining10 = SubVendorFinancialEngine.sumPaise(activeAssigns, (a) => a.remaining10);
+    final totalCashReceived = s.totalCashReceived;
+    final totalLoanShortfall = SubVendorFinancialEngine.sumPaise(activeAssigns, (a) => a.loanShortfallCalc);
+    final totalPendingMargin = SubVendorFinancialEngine.sumPaise(activeAssigns, (a) => a.customerMarginPending);
 
-    // Section C: GST Summary (Statutory 70:30 composite calculation)
-    final totalCustomerOutputGst = _assignments.fold<double>(0.0, (acc, a) => acc + a.gstBreakdown.totalGstIncluded);
-    final goodsGst5 = _assignments.fold<double>(0.0, (acc, a) => acc + a.gstBreakdown.gst5);
-    final servicesGst18 = _assignments.fold<double>(0.0, (acc, a) => acc + a.gstBreakdown.gst18);
+    // Section C: GST Summary (Authoritative 70:30 Output vs Site + Outward ITC from VendorFinancialSummary)
+    final totalCustomerOutputGst = s.totalOutputGst;
+    final goodsGst5 = s.totalOutputGst5On70;
+    final servicesGst18 = s.totalOutputGst18On30;
 
+    final calc = _computeCentralSettlement();
     final unifiedForGst = UnifiedSubVendorMaterialBuilder.build(
       siteMaterials: _materials,
       materialOutwards: _materialOutwards,
@@ -946,23 +958,32 @@ class _SubVendorCompleteFinancialDashboardScreenState
       vendorIdFilter: widget.vendor.id,
     );
     final totalMaterialGst = unifiedForGst.totalInputGst;
-    final totalEligibleItc = _materials.fold<double>(0.0, (acc, m) => acc + m.signedItcEligible);
-    final totalIneligibleGst = _materials.fold<double>(0.0, (acc, m) => acc + m.signedItcIneligible);
-    final estimatedGstDiff = totalCustomerOutputGst - totalEligibleItc;
+    final totalEligibleItc = calc.totalEligibleItc;
+    final activeMats = SubVendorFinancialEngine.filterActiveSiteMaterials(_materials, vendorId: widget.vendor.id);
+    final activeSiteMatBreakdown = SubVendorFinancialEngine.classifySiteMaterialsGst(activeMats);
+    final totalIneligibleGst = activeSiteMatBreakdown.totalIneligibleInputGst;
+    final estimatedGstDiff = SubVendorFinancialEngine.round2(totalCustomerOutputGst - totalEligibleItc);
 
-    final approvedGstRecovery = _gstRecoveries
-        .where((r) => r.isApproved || r.isCollected)
-        .fold<double>(0.0, (acc, r) => acc + r.totalRecovery);
-    final actualGstRecoveryCollected = _gstRecoveries
-        .where((r) => r.isCollected)
-        .fold<double>(0.0, (acc, r) => acc + r.totalRecovery);
+    final approvedGstRecovery = s.totalApprovedGstRecovery;
+    final actualGstRecoveryCollected = SubVendorFinancialEngine.sumPaise(
+      _gstRecoveries.where((r) => r.isCollected),
+      (r) => r.totalRecovery,
+    );
 
-    final calc = _computeCentralSettlement();
-
-    // Section D: Material Summary
+    // Section D: Material Summary (from centralized engine without cancelled/ack bloat)
     final totalMaterialCost = calc.combinedMaterialCost;
-    final materialIssuedValue = _materials.where((m) => m.isIssue).fold<double>(0.0, (acc, m) => acc + m.totalAmount) + calc.outwardMaterialCost;
-    final materialReturnedValue = _materials.where((m) => m.isReturn).fold<double>(0.0, (acc, m) => acc + m.totalAmount);
+    final materialIssuedValue = SubVendorFinancialEngine.round2(
+      SubVendorFinancialEngine.sumPaise(activeMats.where((m) => m.isIssue), (m) => m.totalAmount) +
+          calc.outwardMaterialCost +
+          SubVendorFinancialEngine.sumPaise(
+            _materialOutwards.where((o) => o.isActive && o.isSiteAllocated),
+            (o) => o.totalValue,
+          ),
+    );
+    final materialReturnedValue = SubVendorFinancialEngine.sumPaise(
+      activeMats.where((m) => m.isReturn),
+      (m) => m.totalAmount,
+    );
 
     // Section E: Settlement Summary
     final vendorCharges = calc.vendorCharges;
@@ -1391,11 +1412,14 @@ class _SubVendorCompleteFinancialDashboardScreenState
 
   Widget _buildLoanAccountTab() {
     final s = _summary;
+    final activeLoanAssigns = SubVendorFinancialEngine.filterActiveAssignments(
+      _assignments,
+      vendorId: widget.vendor.id,
+    );
     final totalSanc = s?.totalLoanSanctioned ?? 0.0;
     final totalCred = s?.totalLoanCredited ?? 0.0;
     final totalPend = s?.totalLoanPendingCredit ?? 0.0;
-    final totalQuotation = s?.totalSiteAmount ?? 0.0;
-    final expected90 = totalQuotation * 0.90;
+    final expected90 = SubVendorFinancialEngine.sumPaise(activeLoanAssigns, (a) => a.expectedLoan);
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16.0),
@@ -1474,9 +1498,9 @@ class _SubVendorCompleteFinancialDashboardScreenState
                   DataColumn(label: Text('Loan Status', style: TextStyle(fontWeight: FontWeight.bold))),
                   DataColumn(label: Text('Actions', style: TextStyle(fontWeight: FontWeight.bold))),
                 ],
-                rows: _assignments.map((a) {
-                  final expected = a.effectiveSiteAmount * 0.90;
-                  final diff10 = a.effectiveSiteAmount * 0.10;
+                rows: activeLoanAssigns.map((a) {
+                  final expected = a.expectedLoan;
+                  final diff10 = a.remaining10;
                   final diffRecv = a.totalCashReceived >= diff10;
 
                   return DataRow(
@@ -1948,14 +1972,24 @@ class _SubVendorCompleteFinancialDashboardScreenState
   }
 
   Widget _buildGstAccountTab() {
-    // Statutory 70:30 Composite Output GST Breakdown
-    final totalCustomerOutputGst = _assignments.fold<double>(0.0, (acc, a) => acc + a.gstBreakdown.totalGstIncluded);
-    final totalGoodsGst5 = _assignments.fold<double>(0.0, (acc, a) => acc + a.gstBreakdown.gst5);
-    final totalGoodTaxable70 = _assignments.fold<double>(0.0, (acc, a) => acc + a.gstBreakdown.taxable70);
-    final totalServicesGst18 = _assignments.fold<double>(0.0, (acc, a) => acc + a.gstBreakdown.gst18);
-    final totalServicesTaxable30 = _assignments.fold<double>(0.0, (acc, a) => acc + a.gstBreakdown.taxable30);
+    final s = _summary;
+    final activeAssigns = SubVendorFinancialEngine.filterActiveAssignments(
+      _assignments,
+      vendorId: widget.vendor.id,
+    );
+    // Statutory 70:30 Composite Output GST Breakdown from VendorFinancialSummary
+    final totalCustomerOutputGst = s?.totalOutputGst ??
+        SubVendorFinancialEngine.sumPaise(activeAssigns, (a) => a.gstBreakdown.totalGstIncluded);
+    final totalGoodsGst5 = s?.totalOutputGst5On70 ??
+        SubVendorFinancialEngine.sumPaise(activeAssigns, (a) => a.gstBreakdown.gst5);
+    final totalGoodTaxable70 =
+        SubVendorFinancialEngine.sumPaise(activeAssigns, (a) => a.gstBreakdown.taxable70);
+    final totalServicesGst18 = s?.totalOutputGst18On30 ??
+        SubVendorFinancialEngine.sumPaise(activeAssigns, (a) => a.gstBreakdown.gst18);
+    final totalServicesTaxable30 =
+        SubVendorFinancialEngine.sumPaise(activeAssigns, (a) => a.gstBreakdown.taxable30);
 
-    // Material Input GST & ITC (Site Allocated + Material Outwards)
+    // Material Input GST & ITC (Site Allocated + Material Outwards via central summary)
     final unifiedForGst = UnifiedSubVendorMaterialBuilder.build(
       siteMaterials: _materials,
       materialOutwards: _materialOutwards,
@@ -1963,18 +1997,27 @@ class _SubVendorCompleteFinancialDashboardScreenState
       vendorNameById: {widget.vendor.id: widget.vendor.name},
       vendorIdFilter: widget.vendor.id,
     );
+    final activeSiteMats = SubVendorFinancialEngine.filterActiveSiteMaterials(
+      _materials,
+      vendorId: widget.vendor.id,
+    );
     final totalMaterialGst = unifiedForGst.totalInputGst;
-    final totalEligibleItc = _materials.fold<double>(0.0, (acc, m) => acc + m.signedItcEligible);
-    final totalIneligibleGst = _materials.fold<double>(0.0, (acc, m) => acc + m.signedItcIneligible);
-    final estimatedGstDiff = totalCustomerOutputGst - totalEligibleItc;
+    final totalEligibleItc = s?.totalEligibleInputGst ??
+        SubVendorFinancialEngine.classifySiteMaterialsGst(activeSiteMats).totalEligibleInputGst;
+    final totalIneligibleGst =
+        SubVendorFinancialEngine.classifySiteMaterialsGst(activeSiteMats).totalIneligibleInputGst;
+    final estimatedGstDiff = SubVendorFinancialEngine.round2(totalCustomerOutputGst - totalEligibleItc);
 
     // Contractual Recoveries
-    final approvedGstRecovery = _gstRecoveries
-        .where((r) => r.isApproved || r.isCollected)
-        .fold<double>(0.0, (acc, r) => acc + r.totalRecovery);
-    final actualGstRecoveryCollected = _gstRecoveries
-        .where((r) => r.isCollected)
-        .fold<double>(0.0, (acc, r) => acc + r.totalRecovery);
+    final approvedGstRecovery = s?.totalApprovedGstRecovery ??
+        SubVendorFinancialEngine.sumPaise(
+          _gstRecoveries.where((r) => r.isApproved || r.isCollected),
+          (r) => r.totalRecovery,
+        );
+    final actualGstRecoveryCollected = SubVendorFinancialEngine.sumPaise(
+      _gstRecoveries.where((r) => r.isCollected),
+      (r) => r.totalRecovery,
+    );
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16.0),
@@ -2196,19 +2239,21 @@ class _SubVendorCompleteFinancialDashboardScreenState
                   DataColumn(label: Text('Eligible ITC (₹)', style: TextStyle(fontWeight: FontWeight.bold))),
                   DataColumn(label: Text('Estimated GST Diff (₹)', style: TextStyle(fontWeight: FontWeight.bold))),
                 ],
-                rows: _assignments.map((a) {
+                rows: activeAssigns.map((a) {
                   final gross = a.effectiveSiteAmount;
                   final gst = a.gstBreakdown;
 
-                  final siteMats = _materials.where((m) => m.assignmentId == a.id).toList();
-                  double inGst = 0.0;
-                  double eligibleItc = 0.0;
-                  for (final m in siteMats) {
-                    final s = m.isReturn ? -1.0 : 1.0;
-                    inGst += s * m.gstAmount;
-                    if (m.isItcEligible) eligibleItc += s * m.gstAmount;
-                  }
-                  final estDiff = gst.totalGstIncluded - eligibleItc;
+                  final siteMats = [
+                    ..._materials.where((m) => m.assignmentId == a.id),
+                    ...SubVendorFinancialEngine.outwardItemsAsSiteTransactions(
+                      _materialOutwards,
+                      assignmentIdFilter: a.id,
+                    ),
+                  ];
+                  final matBreak = SubVendorFinancialEngine.classifySiteMaterialsGst(siteMats);
+                  final double inGst = matBreak.totalInvoiceGst;
+                  final double eligibleItc = matBreak.totalEligibleInputGst;
+                  final estDiff = SubVendorFinancialEngine.round2(gst.totalGstIncluded - eligibleItc);
 
                   return DataRow(
                     cells: [
@@ -2327,10 +2372,13 @@ class _SubVendorCompleteFinancialDashboardScreenState
                   DataColumn(label: Text('Total Deductible (₹)', style: TextStyle(fontWeight: FontWeight.bold))),
                   DataColumn(label: Text('Status', style: TextStyle(fontWeight: FontWeight.bold))),
                 ],
-                rows: _assignments.map((a) {
-                  final charges = a.siteCapacityKw * a.ratePerKw;
-                  final expenses = a.otherExpenses;
-                  final totalDeduct = charges + expenses;
+                rows: SubVendorFinancialEngine.filterActiveAssignments(
+                  _assignments,
+                  vendorId: widget.vendor.id,
+                ).map((a) {
+                  final charges = SubVendorFinancialEngine.round2(a.siteCapacityKw * a.ratePerKw);
+                  final expenses = SubVendorFinancialEngine.round2(a.otherExpenses);
+                  final totalDeduct = SubVendorFinancialEngine.round2(charges + expenses);
 
                   return DataRow(
                     cells: [
@@ -2716,7 +2764,15 @@ class _SubVendorCompleteFinancialDashboardScreenState
                         assignmentIdFilter: a.id,
                       ),
                     ],
-                    payouts: _payouts.where((p) => p.assignmentId == a.id).toList(),
+                    payouts: _payouts
+                        .where((p) =>
+                            (p.assignmentId == a.id ||
+                                ((_summary?.totalAssignedSites ?? 0) == 1 && p.assignmentId == null)) &&
+                            SubVendorFinancialEngine.isDisbursedPayout(p))
+                        .toList(),
+                    customerPayments: _customerPayments.where((cp) => cp.assignmentId == a.id).toList(),
+                    gstRecoveries: _gstRecoveries.where((r) => r.assignmentId == a.id).toList(),
+                    includeUnlinkedPayouts: (_summary?.totalAssignedSites ?? 0) == 1,
                   ),
                 );
 
@@ -3916,8 +3972,17 @@ ${ledger.isPayable ? "(Final Payment Payable to Sub-Vendor)" : "(Amount Recovera
         assignment: assignment,
         vendor: widget.vendor,
         materials: siteMaterials,
-        customerPayments: _customerPayments.where((cp) => cp.assignmentId == assignment.id).toList(),
-        payouts: _payouts.where((p) => p.assignmentId == assignment.id).toList(),
+        customerPayments: _customerPayments
+            .where((cp) => cp.assignmentId == assignment.id && cp.isApproved)
+            .toList(),
+        payouts: _payouts
+            .where((p) =>
+                (p.assignmentId == assignment.id ||
+                    ((_summary?.totalAssignedSites ?? 0) == 1 && p.assignmentId == null)) &&
+                SubVendorFinancialEngine.isDisbursedPayout(p))
+            .toList(),
+        gstRecoveries: _gstRecoveries.where((r) => r.assignmentId == assignment.id).toList(),
+        includeUnlinkedPayouts: (_summary?.totalAssignedSites ?? 0) == 1,
         isAdmin: widget.isAdmin,
         onRefreshNeeded: _loadAllVendorData,
       ),
@@ -3935,6 +4000,8 @@ class _SiteComprehensiveDrillDownModal extends StatelessWidget {
   final List<VendorMaterialTransaction> materials;
   final List<VendorCustomerPayment> customerPayments;
   final List<VendorPayout> payouts;
+  final List<VendorGstRecovery> gstRecoveries;
+  final bool includeUnlinkedPayouts;
   final bool isAdmin;
   final VoidCallback onRefreshNeeded;
 
@@ -3944,6 +4011,8 @@ class _SiteComprehensiveDrillDownModal extends StatelessWidget {
     required this.materials,
     required this.customerPayments,
     required this.payouts,
+    this.gstRecoveries = const [],
+    this.includeUnlinkedPayouts = false,
     required this.isAdmin,
     required this.onRefreshNeeded,
   });
@@ -3955,6 +4024,9 @@ class _SiteComprehensiveDrillDownModal extends StatelessWidget {
       assignment: a,
       materials: materials,
       payouts: payouts,
+      customerPayments: customerPayments,
+      gstRecoveries: gstRecoveries,
+      includeUnlinkedPayouts: includeUnlinkedPayouts,
     );
 
     return Dialog(
@@ -4178,7 +4250,20 @@ class _SiteComprehensiveDrillDownModal extends StatelessWidget {
                             _buildMiniSummaryRow('Less: Statutory Net GST Liability', '- ${_currency.format(detail.netGstLiability)}', isPositive: false),
                             if (detail.otherExpenses > 0)
                               _buildMiniSummaryRow('Less: Other Site Expenses', '- ${_currency.format(detail.otherExpenses)}', isPositive: false),
-                            _buildMiniSummaryRow('Sub-Vendor Gross Entitlement', _currency.format(detail.effectiveCollection - detail.totalMaterialCost - detail.vendorCharges - detail.netGstLiability - detail.otherExpenses), isPositive: true),
+                            if (detail.approvedGstRecovery > 0)
+                              _buildMiniSummaryRow('Less: Approved Contractual GST Recovery', '- ${_currency.format(detail.approvedGstRecovery)}', isPositive: false),
+                            _buildMiniSummaryRow(
+                              'Sub-Vendor Gross Entitlement',
+                              _currency.format(SubVendorFinancialEngine.round2(
+                                detail.effectiveCollection -
+                                    detail.totalMaterialCost -
+                                    detail.vendorCharges -
+                                    detail.netGstLiability -
+                                    detail.otherExpenses -
+                                    detail.approvedGstRecovery,
+                              )),
+                              isPositive: true,
+                            ),
                             _buildMiniSummaryRow('Less: Disbursed Advances Paid to Date', '- ${_currency.format(detail.totalPaidToVendor)}', isPositive: false),
                             const Divider(height: 16),
                             Row(

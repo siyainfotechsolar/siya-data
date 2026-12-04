@@ -252,10 +252,16 @@ class SubVendorStatementBuilder {
                             ? '[CANCELLED: ${e.cancellationReason ?? ''}] ${e.particulars}'
                             : e.particulars),
                         _cell(e.paymentMode),
-                        _cell(e.creditAmount > 0 ? _rs.format(e.creditAmount) : '-',
-                            color: _green, align: pw.TextAlign.right),
-                        _cell(e.debitAmount > 0 ? _rs.format(e.debitAmount) : '-',
-                            color: _amber, align: pw.TextAlign.right),
+                        _cell(
+                          !e.isCancelled && e.creditAmount > 0 ? _rs.format(e.creditAmount) : '-',
+                          color: _green,
+                          align: pw.TextAlign.right,
+                        ),
+                        _cell(
+                          !e.isCancelled && e.debitAmount > 0 ? _rs.format(e.debitAmount) : '-',
+                          color: _amber,
+                          align: pw.TextAlign.right,
+                        ),
                       ],
                     )),
               ],
@@ -329,6 +335,32 @@ class SubVendorStatementBuilder {
       TextCellValue('Remarks'),
     ]);
     for (final o in statement.outwards) {
+      if (o.items.isEmpty) {
+        sheetOutward.appendRow([
+          TextCellValue(_df.format(o.outwardDate)),
+          TextCellValue(o.outwardNumber),
+          TextCellValue(o.customerName ?? 'General'),
+          TextCellValue('Material Outward (${o.totalItems > 0 ? o.totalItems : 1} items)'),
+          DoubleCellValue(o.totalQuantity),
+          TextCellValue('LOT'),
+          DoubleCellValue(o.subtotal > 0 ? o.subtotal : o.totalValue),
+          TextCellValue(o.gstMode),
+          TextCellValue(o.taxSupplyType),
+          DoubleCellValue(o.subtotal > 0 ? o.subtotal : o.totalValue),
+          DoubleCellValue(SubVendorFinancialEngine.inferGstRateFromHeader(
+            taxable: o.subtotal > 0 ? o.subtotal : o.totalValue,
+            gstAmount: o.totalGst,
+          )),
+          DoubleCellValue(o.totalCgst),
+          DoubleCellValue(o.totalSgst),
+          DoubleCellValue(o.totalIgst),
+          DoubleCellValue(o.totalGst),
+          DoubleCellValue(o.totalValue),
+          TextCellValue(o.status),
+          TextCellValue(o.remarks ?? ''),
+        ]);
+        continue;
+      }
       for (final item in o.items) {
         sheetOutward.appendRow([
           TextCellValue(_df.format(o.outwardDate)),
@@ -374,8 +406,8 @@ class SubVendorStatementBuilder {
         TextCellValue(e.category),
         TextCellValue(e.particulars),
         TextCellValue(e.paymentMode),
-        DoubleCellValue(e.creditAmount),
-        DoubleCellValue(e.debitAmount),
+        DoubleCellValue(e.isCancelled ? 0.0 : e.creditAmount),
+        DoubleCellValue(e.isCancelled ? 0.0 : e.debitAmount),
         TextCellValue(e.status),
         TextCellValue(e.isCancelled ? (e.cancellationReason ?? 'Cancelled') : (e.remarks ?? '')),
       ]);

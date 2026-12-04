@@ -212,11 +212,19 @@ class _AdminSubVendorEntryScreenState extends State<AdminSubVendorEntryScreen>
         vendorId: _selectedVendorId ?? '',
         vendorCode: _selectedVendor?.vendorCode ?? '',
         vendorName: _selectedVendor?.name ?? '',
-        assignments: _assignments,
-        allMaterials: _siteMaterials,
+        assignments: _assignments
+            .where((a) => _selectedVendorId == null || a.vendorId == _selectedVendorId)
+            .toList(),
+        allMaterials: _siteMaterials
+            .where((m) => _selectedVendorId == null || m.vendorId == _selectedVendorId)
+            .toList(),
         allPayouts: const [],
-        materialOutwards: _outwards,
-        accountLedgerEntries: _ledgerEntries,
+        materialOutwards: _outwards
+            .where((o) => _selectedVendorId == null || o.vendorId == _selectedVendorId)
+            .toList(),
+        accountLedgerEntries: _ledgerEntries
+            .where((e) => _selectedVendorId == null || e.vendorId == _selectedVendorId)
+            .toList(),
       );
 
   MaterialOutwardTotalsCalculation get _outwardPreview {

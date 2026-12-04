@@ -2140,5 +2140,282 @@ void main() {
       expect(find.textContaining('Unissued Material Site'), findsOneWidget);
       expect(find.textContaining('Issued Material Site'), findsNothing);
     });
+
+    testWidgets('31. My Profile displays expanded KYC/bank/sites fields & threaded Query messages', (tester) async {
+      final v = SubVendor(
+        id: 'v-31',
+        vendorCode: 'SIYA-VND-31',
+        name: 'Surya Partner',
+        contactPerson: 'Rajesh Sharma',
+        mobile: '9822334455',
+        email: 'surya@vendor.siyasolar.com',
+        address: 'Nashik Road, Nashik',
+        panNumber: 'ABCDE1234F',
+        gstNumber: '27ABCDE1234F1Z5',
+        bankName: 'HDFC Bank',
+        accountNumber: '123456789012',
+        ifscCode: 'HDFC0000123',
+        defaultRatePerKw: 1250.0,
+        status: 'Active',
+      );
+      final q = SubVendorQuery(
+        id: 'q-31',
+        queryNumber: 'QRY-31',
+        vendorId: v.id,
+        vendorName: v.name,
+        category: 'MATERIAL',
+        subject: 'Panel rate check',
+        description: 'Please verify outward invoice.',
+        status: 'In Review',
+        createdAt: DateTime(2026, 12, 1, 10, 0),
+        updatedAt: DateTime(2026, 12, 2, 11, 0),
+        messages: [
+          SubVendorQueryMessage(
+            id: 'qm-1',
+            queryId: 'q-31',
+            vendorId: v.id,
+            senderRole: 'admin',
+            senderName: 'Siya Admin',
+            message: 'Checked snapshot, rate is 5% GST.',
+            createdAt: DateTime(2026, 12, 2, 11, 0),
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SubVendorMobileDashboardScreen(
+            preloadedVendor: v,
+            preloadedAssignments: [
+              VendorSiteAssignment(
+                id: 'asg-31',
+                vendorId: v.id,
+                customerId: 'c-31',
+                customerName: 'Anil Kulkarni',
+                siteCapacityKw: 5.0,
+                assignedDate: DateTime(2026, 12, 1),
+                status: 'Assigned',
+              ),
+            ],
+            preloadedQueries: [q],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final profileTab = find.descendant(of: find.byType(TabBar), matching: find.text('My Profile'));
+      await tester.ensureVisible(profileTab);
+      await tester.tap(profileTab);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Rajesh Sharma'), findsOneWidget);
+      expect(find.text('surya@vendor.siyasolar.com'), findsOneWidget);
+      expect(find.text('ABCDE1234F'), findsOneWidget);
+      expect(find.text('27ABCDE1234F1Z5'), findsOneWidget);
+      expect(find.textContaining('HDFC Bank • A/C: ********9012'), findsOneWidget);
+      expect(find.text('123456789012'), findsNothing);
+
+      final qryTile = find.textContaining('QRY-31');
+      await tester.ensureVisible(qryTile);
+      await tester.tap(qryTile);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Conversation Thread'), findsOneWidget);
+      expect(find.text('Checked snapshot, rate is 5% GST.'), findsOneWidget);
+      expect(find.text('Reply'), findsOneWidget);
+    });
+
+    testWidgets('32. Ledger filters out synthetic vmt_ entries and masks vendor account number', (tester) async {
+      final v = SubVendor(
+        id: 'v-32',
+        vendorCode: 'SIYA-VND-32',
+        name: 'Ledger Check Vendor',
+        mobile: '9822001122',
+        email: 'v32@vendor.siyasolar.com',
+        bankName: 'SBI',
+        accountNumber: '987654321098',
+        ifscCode: 'SBIN0001234',
+        status: 'Active',
+      );
+      final ledger = [
+        SubVendorAccountLedgerEntry(
+          id: 'out_1',
+          vendorId: v.id,
+          vendorName: v.name,
+          transactionDate: DateTime(2026, 12, 1),
+          transactionType: 'MATERIAL_OUTWARD',
+          category: 'MATERIAL',
+          debitAmount: 50000,
+          runningBalance: -50000,
+          referenceNumber: 'OUT-001',
+          particulars: 'Material Dispatch 1',
+          status: 'Active',
+        ),
+        SubVendorAccountLedgerEntry(
+          id: 'vmt_synthetic',
+          vendorId: v.id,
+          vendorName: v.name,
+          transactionDate: DateTime(2026, 12, 2),
+          transactionType: 'MATERIAL_OUTWARD',
+          category: 'MATERIAL',
+          debitAmount: 99999,
+          runningBalance: -149999,
+          referenceNumber: 'VMT-001',
+          particulars: 'Synthetic VMT Should Not Double Count',
+          status: 'Active',
+        ),
+        SubVendorAccountLedgerEntry(
+          id: 'pay_1',
+          vendorId: v.id,
+          vendorName: v.name,
+          transactionDate: DateTime(2026, 12, 3),
+          transactionType: 'MATERIAL_PAYMENT',
+          category: 'MATERIAL',
+          creditAmount: 20000,
+          runningBalance: -30000,
+          referenceNumber: 'PAY-001',
+          particulars: 'NEFT Payment Received',
+          status: 'Active',
+        ),
+      ];
+
+      final filtered = SubVendorFinancialEngine.filterPureVendorPortalEntries(
+        ledger,
+        vendorId: v.id,
+        includeCancelled: true,
+      );
+      expect(filtered.any((e) => e.id == 'vmt_synthetic'), isFalse);
+      expect(filtered.length, equals(2));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SubVendorMobileDashboardScreen(
+            preloadedVendor: v,
+            preloadedLedgerEntries: ledger,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final ledgerTab = find.descendant(of: find.byType(TabBar), matching: find.textContaining('Ledger'));
+      await tester.ensureVisible(ledgerTab);
+      await tester.tap(ledgerTab);
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('SBI • A/C: ********1098'), findsOneWidget);
+      expect(find.text('987654321098'), findsNothing);
+      expect(find.textContaining('Synthetic VMT Should Not Double Count'), findsNothing);
+      expect(find.textContaining('NEFT Payment Received'), findsOneWidget);
+    });
+
+    testWidgets('33. Customer Payments separates Approved vs Pending status filters cleanly', (tester) async {
+      final v = SubVendor(
+        id: 'v-33',
+        vendorCode: 'SIYA-VND-33',
+        name: 'Pay Filter Vendor',
+        mobile: '9822001133',
+        email: 'v33@vendor.siyasolar.com',
+        status: 'Active',
+      );
+      final site = VendorSiteAssignment(
+        id: 'asg-33',
+        vendorId: v.id,
+        customerId: 'c-33',
+        customerName: 'Very Long Customer Enterprise Pvt Ltd Maharashtra Division',
+        consumerNo: 'CN-3300',
+        assignedDate: DateTime(2026, 12, 1),
+        status: 'Assigned',
+      );
+      final payments = [
+        VendorCustomerPayment(
+          id: 'cp-app',
+          assignmentId: site.id,
+          vendorId: v.id,
+          customerId: site.customerId,
+          customerName: site.customerName,
+          consumerNo: site.consumerNo,
+          paymentType: 'CASH',
+          paymentStage: 'PARTIAL',
+          amount: 25000,
+          paymentDate: DateTime(2026, 12, 2),
+          referenceNumber: 'UTR-APP-01',
+          status: 'Approved',
+        ),
+        VendorCustomerPayment(
+          id: 'cp-pen',
+          assignmentId: site.id,
+          vendorId: v.id,
+          customerId: site.customerId,
+          customerName: site.customerName,
+          consumerNo: site.consumerNo,
+          paymentType: 'BANK_LOAN',
+          paymentStage: 'LOAN_CREDIT',
+          amount: 15000,
+          paymentDate: DateTime(2026, 12, 3),
+          referenceNumber: 'UTR-PEN-02',
+          status: 'Pending',
+        ),
+      ];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SubVendorMobileDashboardScreen(
+            preloadedVendor: v,
+            preloadedAssignments: [site],
+            preloadedCustomerPayments: payments,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final cpTab = find.descendant(of: find.byType(TabBar), matching: find.text('Customer Payments'));
+      await tester.ensureVisible(cpTab);
+      await tester.tap(cpTab);
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('UTR-APP-01'), findsOneWidget);
+      expect(find.textContaining('UTR-PEN-02'), findsOneWidget);
+
+      await tester.tap(find.text('All Statuses'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pending').last);
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('UTR-PEN-02'), findsOneWidget);
+      expect(find.textContaining('UTR-APP-01'), findsNothing);
+    });
+
+    test('34. SubVendor.isBlocked blocks both Blocked status and inactive accounts', () {
+      const blocked = SubVendor(
+        id: 'v-blk',
+        vendorCode: 'SIYA-VND-BLK',
+        name: 'Blocked Vendor',
+        mobile: '9999999999',
+        email: 'blk@vendor.siyasolar.com',
+        isActive: true,
+        status: 'Blocked',
+      );
+      const inactive = SubVendor(
+        id: 'v-ina',
+        vendorCode: 'SIYA-VND-INA',
+        name: 'Inactive Vendor',
+        mobile: '8888888888',
+        email: 'ina@vendor.siyasolar.com',
+        isActive: false,
+        status: 'Active',
+      );
+      const active = SubVendor(
+        id: 'v-act',
+        vendorCode: 'SIYA-VND-ACT',
+        name: 'Active Vendor',
+        mobile: '7777777777',
+        email: 'act@vendor.siyasolar.com',
+        isActive: true,
+        status: 'Active',
+      );
+      expect(blocked.isBlocked, isTrue);
+      expect(inactive.isBlocked, isTrue);
+      expect(active.isBlocked, isFalse);
+    });
   });
 }

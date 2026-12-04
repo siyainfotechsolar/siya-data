@@ -198,7 +198,9 @@ class _AdminMaterialReceiptReturnScreenState
       _selectedVendor = vendor ?? _selectedVendor;
       _selectedSite = site;
       _selectedOutward = outward;
-      _entryKind = tx.isReturn ? 'PHYSICAL_RETURN' : 'RECEIPT_ACK';
+      _entryKind = (tx.isReceiptAck || tx.transactionType.toUpperCase() == 'RECEIPT')
+          ? 'RECEIPT_ACK'
+          : 'PHYSICAL_RETURN';
       _itemCategory = tx.itemCategory;
       _unit = tx.unit;
       _materialCondition = tx.materialCondition;
@@ -243,7 +245,7 @@ class _AdminMaterialReceiptReturnScreenState
     }
 
     final maxAvail = _outstandingQty;
-    if ((maxAvail > 0 || _selectedOutward != null) && qty > maxAvail + 0.001) {
+    if ((maxAvail > 0 || _selectedOutward != null || _outwards.isNotEmpty) && qty > maxAvail + 0.001) {
       _showMsg(
         'Quantity (${qty.toStringAsFixed(2)}) exceeds outstanding dispatched quantity (${maxAvail.toStringAsFixed(2)} $_unit).',
         isError: true,
@@ -639,7 +641,9 @@ class _AdminMaterialReceiptReturnScreenState
                 ],
                 onChanged: (v) => setState(() {
                   _itemCategory = v ?? 'BOS';
-                  _gstRateCtrl.text = (_itemCategory == 'SOLAR_PANEL' || _itemCategory == 'INVERTER') ? '5' : '18';
+                  if (_selectedOutward == null) {
+                    _gstRateCtrl.text = (_itemCategory == 'SOLAR_PANEL' || _itemCategory == 'INVERTER') ? '5' : '18';
+                  }
                 }),
               ),
             ),
@@ -741,8 +745,13 @@ class _AdminMaterialReceiptReturnScreenState
   Widget _buildHistory() {
     final q = _searchQuery.trim().toLowerCase();
     final filtered = _transactions.where((t) {
-      if (_fromDate != null && t.transactionDate.isBefore(DateTime(_fromDate!.year, _fromDate!.month, _fromDate!.day))) return false;
-      if (_toDate != null && t.transactionDate.isAfter(DateTime(_toDate!.year, _toDate!.month, _toDate!.day, 23, 59, 59))) return false;
+      if (!SubVendorFinancialEngine.isWithinDateRange(
+        t.transactionDate,
+        fromDate: _fromDate,
+        toDate: _toDate,
+      )) {
+        return false;
+      }
       if (q.isEmpty) return true;
       return '${t.itemName} ${t.customerName ?? ''} ${t.challanNumber ?? ''} ${t.entryKind} ${t.remarks ?? ''}'
           .toLowerCase()

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/record_service.dart';
+import '../services/sub_vendor_service.dart';
 import '../services/supabase_service.dart';
 import 'home_screen.dart';
 import 'sub_vendor_dashboard_screen.dart';
@@ -120,11 +121,24 @@ class _MobileLoginScreenState extends State<MobileLoginScreen> {
 
       TextInput.finishAutofillContext();
 
-      // Check role & navigate to appropriate screen
+      // Check role & verify linked Sub-Vendor status before navigating
       if (user != null) {
-        final role = (profile?['role'] ?? user.userMetadata?['role'])
+        var role = (profile?['role'] ?? user.userMetadata?['role'])
             ?.toString()
             .toLowerCase();
+        if (role == 'sub_vendor' || role == 'vendor' || profile == null) {
+          final sv = await SubVendorService.fetchCurrentVendorProfile();
+          if (sv != null) {
+            if (sv.isBlocked) {
+              await SupabaseService.signOut();
+              throw Exception('Your Sub-Vendor account is blocked or inactive. Please contact Admin.');
+            }
+            role = 'sub_vendor';
+          } else if (role == 'sub_vendor' || role == 'vendor') {
+            await SupabaseService.signOut();
+            throw Exception('No active Sub-Vendor profile is linked to this login.');
+          }
+        }
         if (role == 'sub_vendor' || role == 'vendor') {
           try {
             await SupabaseService.client.rpc('record_sub_vendor_login');

@@ -12,6 +12,7 @@ import 'services/app_update_service.dart';
 import 'utils/tap_guard.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'services/record_service.dart';
+import 'services/sub_vendor_service.dart';
 import 'services/supabase_service.dart';
 import 'services/share_intent_service.dart';
 import 'services/offline_task_sync_service.dart';
@@ -367,6 +368,7 @@ class _AuthenticatedRoleRouter extends StatefulWidget {
 
 class _AuthenticatedRoleRouterState extends State<_AuthenticatedRoleRouter> {
   String? _resolvedRole;
+  bool _accessBlocked = false;
 
   @override
   void initState() {
@@ -377,15 +379,36 @@ class _AuthenticatedRoleRouterState extends State<_AuthenticatedRoleRouter> {
   Future<void> _resolve() async {
     try {
       final profile = await MobileRecordService.getCurrentStaffProfile();
-      final role = (profile?['role'] ?? SupabaseService.currentUser?.userMetadata?['role'])
+      if (profile != null) {
+        final st = (profile['status'] as String? ?? 'Active').toLowerCase();
+        final isActive = profile['is_active'] as bool? ?? true;
+        if (!isActive || st == 'inactive' || st == 'suspended' || st == 'blocked') {
+          await SupabaseService.signOut();
+          if (mounted) setState(() { _accessBlocked = true; _resolvedRole = 'login'; });
+          return;
+        }
+      }
+      var role = (profile?['role'] ?? SupabaseService.currentUser?.userMetadata?['role'])
           ?.toString()
           .toLowerCase();
+      if (role == null || role.isEmpty || role == 'sub_vendor' || role == 'vendor') {
+        final sv = await SubVendorService.fetchCurrentVendorProfile();
+        if (sv != null) {
+          if (sv.isBlocked) {
+            await SupabaseService.signOut();
+            if (mounted) setState(() { _accessBlocked = true; _resolvedRole = 'login'; });
+            return;
+          }
+          role = 'sub_vendor';
+        }
+      }
       if (mounted) {
-        setState(() => _resolvedRole = role ?? 'staff');
+        setState(() => _resolvedRole = role ?? (profile == null ? 'login' : 'staff'));
       }
     } catch (_) {
+      final metaRole = SupabaseService.currentUser?.userMetadata?['role']?.toString().toLowerCase();
       if (mounted) {
-        setState(() => _resolvedRole = 'staff');
+        setState(() => _resolvedRole = (metaRole == 'sub_vendor' || metaRole == 'vendor') ? metaRole : 'staff');
       }
     }
   }
@@ -396,6 +419,9 @@ class _AuthenticatedRoleRouterState extends State<_AuthenticatedRoleRouter> {
       return const Scaffold(
         body: Center(child: CircularProgressIndicator()),
       );
+    }
+    if (_accessBlocked || _resolvedRole == 'login') {
+      return const MobileLoginScreen();
     }
     if (_resolvedRole == 'sub_vendor' || _resolvedRole == 'vendor') {
       return const SubVendorMobileDashboardScreen();

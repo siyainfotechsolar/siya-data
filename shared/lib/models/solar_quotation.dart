@@ -1051,22 +1051,24 @@ class SolarQuotationGstBreakdown {
     required this.grandTotal,
   });
 
+  static double _round2(double v) => double.parse(v.toStringAsFixed(2));
+
   factory SolarQuotationGstBreakdown.calculate(double amount) {
-    final validAmount = amount > 0 ? amount : 0.0;
+    final validAmount = amount > 0 ? _round2(amount) : 0.0;
 
     // 70% Portion @ 5% GST
-    final p70 = validAmount * 0.70;
-    final g5 = p70 * 5.0 / 105.0;
-    final t70 = p70 - g5;
+    final p70 = _round2(validAmount * 0.70);
+    final g5 = _round2(p70 * 5.0 / 105.0);
+    final t70 = _round2(p70 - g5);
 
     // 30% Portion @ 18% GST
-    final p30 = validAmount * 0.30;
-    final g18 = p30 * 18.0 / 118.0;
-    final t30 = p30 - g18;
+    final p30 = _round2(validAmount - p70);
+    final g18 = _round2(p30 * 18.0 / 118.0);
+    final t30 = _round2(p30 - g18);
 
-    // Total GST Included & Taxable Value
-    final totalGst = g5 + g18;
-    final totalTaxable = validAmount - totalGst;
+    // Total GST Included & Taxable Value (exact paise sum)
+    final totalGst = _round2(g5 + g18);
+    final totalTaxable = _round2(validAmount - totalGst);
 
     return SolarQuotationGstBreakdown(
       totalAmount: validAmount,

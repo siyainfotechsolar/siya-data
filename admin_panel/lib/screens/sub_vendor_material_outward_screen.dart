@@ -2261,6 +2261,8 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
                                   quantityCtrl: TextEditingController(text: '1'),
                                   rateCtrl: TextEditingController(text: mat != null && mat.defaultRate > 0 ? mat.defaultRate.toStringAsFixed(2) : '0'),
                                   gstPercentage: 0.0,
+                                  gstMode: editGstMode,
+                                  taxSupplyType: editSupplyType,
                                 ));
                               });
                             },
@@ -2320,6 +2322,9 @@ class _SubVendorMaterialOutwardScreenState extends State<SubVendorMaterialOutwar
                         unit: r.selectedUnit,
                         quantity: r.quantity,
                         unitRate: r.rate,
+                        gstMode: r.gstMode,
+                        taxSupplyType: r.taxSupplyType,
+                        taxCategory: r.taxCategory,
                         baseAmount: r.baseAmount,
                         gstPercentage: r.gstPercentage,
                         gstAmount: r.gstAmount,

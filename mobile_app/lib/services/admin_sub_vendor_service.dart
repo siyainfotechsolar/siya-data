@@ -715,6 +715,16 @@ class AdminSubVendorService {
     }
 
     final isReceipt = normKind == 'RECEIPT_ACK';
+    final returnCalc = (!isReceipt && outward != null)
+        ? SubVendorFinancialEngine.calculateOutwardRow(
+            quantity: quantity,
+            ratePerUnit: unitRate,
+            gstPercentage: gstRate,
+            gstMode: outward.gstMode,
+            taxSupplyType: outward.taxSupplyType,
+            taxCategory: gstRate <= 0 ? 'NIL_RATED' : 'TAXABLE',
+          )
+        : null;
     final effectiveRemarks = _formatReceiptOrReturnRemarks(
       isReceipt: isReceipt,
       condition: materialCondition,
@@ -733,7 +743,7 @@ class AdminSubVendorService {
       gstRate: isReceipt ? 0.0 : gstRate,
       quantity: quantity,
       unit: unit,
-      unitRate: isReceipt ? 0.0 : unitRate,
+      unitRate: isReceipt ? 0.0 : (returnCalc != null && outward!.gstMode.toUpperCase() == 'INCLUSIVE' ? SubVendorFinancialEngine.round2(returnCalc.baseAmount / quantity) : unitRate),
       challanNumber: challanNumber?.trim().isNotEmpty == true
           ? challanNumber!.trim()
           : outward?.outwardNumber,
@@ -745,8 +755,15 @@ class AdminSubVendorService {
       entryKind: normKind,
       materialCondition: materialCondition,
     );
+    final adjustedTx = (returnCalc != null && !isReceipt)
+        ? tx.copyWith(
+            taxableAmount: returnCalc.baseAmount,
+            gstAmount: returnCalc.gstAmount,
+            totalAmount: returnCalc.finalAmount,
+          )
+        : tx;
 
-    final saved = await _insertOrUpdateVmtSafe(tx, isUpdate: false);
+    final saved = await _insertOrUpdateVmtSafe(adjustedTx, isUpdate: false);
     await _insertAuditLog(
       vendorId: vendor.id,
       entityType: 'MATERIAL_RECEIPT_RETURN',
@@ -800,7 +817,7 @@ class AdminSubVendorService {
       outwards: allOutwards,
       existingTxs: existingTxs,
     );
-    if (maxAllowed > 0 || outward != null || existing.outwardId != null) {
+    if (outward != null || existing.outwardId != null || maxAllowed > 0 || allOutwards.isNotEmpty) {
       if (quantity > maxAllowed + 0.001) {
         throw ArgumentError(
           'Updated quantity (${quantity.toStringAsFixed(2)}) exceeds outstanding quantity '
@@ -810,9 +827,24 @@ class AdminSubVendorService {
     }
 
     final isReceipt = normKind == 'RECEIPT_ACK';
-    final taxable = isReceipt ? 0.0 : SubVendorFinancialEngine.round2(quantity * unitRate);
-    final gst = isReceipt ? 0.0 : SubVendorFinancialEngine.round2(taxable * (gstRate / 100.0));
-    final total = isReceipt ? 0.0 : SubVendorFinancialEngine.round2(taxable + gst);
+    final matchedOutward = outward ??
+        allOutwards.cast<SubVendorMaterialOutward?>().firstWhere(
+              (o) => o != null && o.id == existing.outwardId,
+              orElse: () => null,
+            );
+    final returnCalc = isReceipt
+        ? null
+        : SubVendorFinancialEngine.calculateOutwardRow(
+            quantity: quantity,
+            ratePerUnit: unitRate,
+            gstPercentage: gstRate,
+            gstMode: matchedOutward?.gstMode ?? 'EXCLUSIVE',
+            taxSupplyType: matchedOutward?.taxSupplyType ?? 'INTRA_STATE',
+            taxCategory: gstRate <= 0 ? 'NIL_RATED' : 'TAXABLE',
+          );
+    final taxable = isReceipt ? 0.0 : returnCalc!.baseAmount;
+    final gst = isReceipt ? 0.0 : returnCalc!.gstAmount;
+    final total = isReceipt ? 0.0 : returnCalc!.finalAmount;
 
     final updated = existing.copyWith(
       assignmentId: assignment.id,
@@ -1418,7 +1450,7 @@ class AdminSubVendorService {
     } catch (e) {
       if (e.toString().contains('column') || e.toString().contains('vendor_payouts_status_check')) {
         await client.from('vendor_payouts').update({
-          'status': 'Pending',
+          'status': 'Rejected',
           'remarks': '${existing.remarks ?? ''} [Cancelled: $trimmed]'.trim(),
         }).eq('id', existing.id);
       } else {
@@ -1464,11 +1496,17 @@ class AdminSubVendorService {
 
     final ledger = await client
         .from('sub_vendor_account_ledger')
-        .select('id')
+        .select('id, reference_id')
         .eq('vendor_id', vendorId)
         .eq('status', 'Active')
         .ilike('reference_number', clean);
-    if ((ledger as List<dynamic>).isNotEmpty) {
+    for (final row in (ledger as List<dynamic>)) {
+      final map = Map<String, dynamic>.from(row as Map);
+      final rowId = map['id']?.toString() ?? '';
+      final refId = map['reference_id']?.toString();
+      if (excludeId != null && (rowId == excludeId || refId == excludeId || rowId == 'vp_$excludeId')) {
+        continue;
+      }
       throw ArgumentError('Duplicate Reference / UTR "$clean" already exists in Sub-Vendor Ledger.');
     }
   }
@@ -1559,12 +1597,15 @@ class AdminSubVendorService {
         );
       }
 
-      final existingSameCancelled = await client
+      final existingSameCancelledRows = await client
           .from('vendor_site_assignments')
           .select('id')
           .eq('vendor_id', vendor.id)
           .eq('customer_id', customer.id)
-          .maybeSingle();
+          .limit(1);
+      final existingSameCancelled = (existingSameCancelledRows as List<dynamic>).isNotEmpty
+          ? Map<String, dynamic>.from(existingSameCancelledRows.first as Map)
+          : null;
 
       final rowData = {
         'assigned_date': dateStr,
@@ -1572,6 +1613,13 @@ class AdminSubVendorService {
         'rate_per_kw': ratePerKw,
         'vendor_charges': charges,
         'other_expenses': otherExpenses,
+        'total_customer_site_amount': customer.totalAmount,
+        'payment_type': customer.loanRequired.toLowerCase() == 'yes'
+            ? 'Bank Loan Customer'
+            : 'Cash Customer',
+        'completion_date': null,
+        'financial_approved': false,
+        'settlement_approved': false,
         'status': 'Assigned',
         'notes': remarks?.trim().isEmpty == true ? null : remarks?.trim(),
         'updated_by': SupabaseService.currentUser?.id,
@@ -1798,12 +1846,23 @@ class AdminSubVendorService {
       throw ArgumentError('Amount must be greater than zero.');
     }
     final cleanRef = (referenceNumber ?? '').trim().isEmpty ? existing.referenceNumber : referenceNumber!.trim();
+    final client = _client!;
+    if (cleanRef.isNotEmpty && cleanRef != '-' && cleanRef.toUpperCase() != 'ADV-REF') {
+      final dup = await client
+          .from('sub_vendor_account_ledger')
+          .select('id')
+          .eq('vendor_id', existing.vendorId)
+          .eq('status', 'Active')
+          .ilike('reference_number', cleanRef)
+          .neq('id', existing.id);
+      if ((dup as List<dynamic>).isNotEmpty) {
+        throw ArgumentError('Duplicate Reference / UTR "$cleanRef" already exists.');
+      }
+    }
     final dateStr = SubVendorFinancialEngine.normalizeDate(transactionDate).toIso8601String().split('T').first;
     final particulars = normType == 'ADVANCE_GIVEN'
         ? 'Advance / Deposit Given to Sub-Vendor'
         : 'Advance / Deposit Refund Received from Sub-Vendor';
-
-    final client = _client!;
     await client.rpc('update_sub_vendor_ledger_entry', params: {
       'p_entry_id': existing.id,
       'p_transaction_date': dateStr,

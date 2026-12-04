@@ -39,8 +39,32 @@ class SubVendorAccountLedgerPdfService {
     final pdfTheme = await SolarQuotationFontHelper.loadPdfTheme();
     final pdf = pw.Document(theme: pdfTheme);
 
-    final activeEntries = entries.where((e) => e.isActive).toList()
-      ..sort((a, b) => a.transactionDate.compareTo(b.transactionDate));
+    final activeEntries = SubVendorFinancialEngine.deduplicateById(
+      entries.where((e) => e.isActive),
+      (e) => e.id,
+    ).map(SubVendorFinancialEngine.normalizeLedgerEntryPolarity).toList()
+      ..sort((a, b) {
+        final dCmp = SubVendorFinancialEngine.normalizeDate(a.transactionDate)
+            .compareTo(SubVendorFinancialEngine.normalizeDate(b.transactionDate));
+        if (dCmp != 0) return dCmp;
+        final cA = a.createdAt;
+        final cB = b.createdAt;
+        if (cA != null && cB != null) {
+          final cCmp = cA.compareTo(cB);
+          if (cCmp != 0) return cCmp;
+        }
+        return a.id.compareTo(b.id);
+      });
+
+    int runningP = SubVendorFinancialEngine.toPaise(openingBalance);
+    final List<SubVendorAccountLedgerEntry> recomputedEntries = [];
+    for (final e in activeEntries) {
+      runningP += SubVendorFinancialEngine.toPaise(e.creditAmount) -
+          SubVendorFinancialEngine.toPaise(e.debitAmount);
+      recomputedEntries.add(
+        e.copyWith(runningBalance: SubVendorFinancialEngine.fromPaise(runningP)),
+      );
+    }
 
     pdf.addPage(
       pw.MultiPage(
@@ -114,7 +138,7 @@ class SubVendorAccountLedgerPdfService {
                   ],
                 ),
                 // Transaction Rows
-                ...activeEntries.map((e) {
+                ...recomputedEntries.map((e) {
                   return pw.TableRow(
                     children: [
                       _buildCell(_dateFormat.format(e.transactionDate), align: pw.TextAlign.center),
@@ -171,7 +195,20 @@ class SubVendorAccountLedgerPdfService {
       ['-', 'OP-BAL', 'Opening Balance Brought Forward', '-', '-', 0.0, 0.0, openingBalance, 'Active', ''],
     ];
 
-    for (final e in entries) {
+    final activeExportEntries = SubVendorFinancialEngine.deduplicateById(
+      entries.where((e) => e.isActive),
+      (e) => e.id,
+    ).map(SubVendorFinancialEngine.normalizeLedgerEntryPolarity).toList()
+      ..sort((a, b) {
+        final dCmp = SubVendorFinancialEngine.normalizeDate(a.transactionDate)
+            .compareTo(SubVendorFinancialEngine.normalizeDate(b.transactionDate));
+        if (dCmp != 0) return dCmp;
+        return a.id.compareTo(b.id);
+      });
+    int runCsvP = SubVendorFinancialEngine.toPaise(openingBalance);
+    for (final e in activeExportEntries) {
+      runCsvP += SubVendorFinancialEngine.toPaise(e.creditAmount) -
+          SubVendorFinancialEngine.toPaise(e.debitAmount);
       rows.add([
         _dateFormat.format(e.transactionDate),
         e.referenceNumber,
@@ -180,7 +217,7 @@ class SubVendorAccountLedgerPdfService {
         e.paymentMode,
         e.creditAmount > 0 ? e.creditAmount : 0.0,
         e.debitAmount > 0 ? e.debitAmount : 0.0,
-        e.runningBalance,
+        SubVendorFinancialEngine.fromPaise(runCsvP),
         e.status,
         e.remarks ?? '',
       ]);

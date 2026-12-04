@@ -1,9 +1,12 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -66,6 +69,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
   static const Color _red = Color(0xFFDC2626);
   static const String _prefLangKey = 'sub_vendor_mobile_language';
   static const String _prefCachePrefix = 'sv_mobile_offline_cache_';
+  static const String _prefLastVendorPrefix = 'sv_mobile_last_vendor_';
 
   SubVendor? _vendor;
   List<VendorSiteAssignment> _assignments = [];
@@ -74,17 +78,27 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
   List<VendorPayout> _payouts = [];
   List<SubVendorAccountLedgerEntry> _ledgerEntries = [];
   List<VendorCustomerPayment> _customerPayments = [];
+  List<VendorGstRecovery> _gstRecoveries = [];
   List<SubVendorNotification> _notifications = [];
   List<SubVendorQuery> _queries = [];
   List<SubVendorTransactionAudit> _audits = [];
   List<CompanyBankAccount> _companyBanks = [];
   RealtimeChannel? _realtimeChannel;
+  Timer? _realtimeDebounce;
+
+  final TextEditingController _sitesSearchCtrl = TextEditingController();
+  final TextEditingController _materialSearchCtrl = TextEditingController();
+  final TextEditingController _custPaySearchCtrl = TextEditingController();
 
   bool _isLoading = true;
   bool _isExporting = false;
   DateTime? _lastBackPressTime;
   String? _errorMessage;
   String _searchQuery = '';
+  String _materialSearchQuery = '';
+  String _custPaySearchQuery = '';
+  DateTime? _materialFromDate;
+  DateTime? _materialToDate;
   String _siteTypeFilter = 'All'; // 'All', 'Cash', 'Loan'
   String _materialStatusFilter = 'All';
   String _materialSiteFilter = 'All'; // 'All', 'Unassigned', or assignmentId
@@ -155,7 +169,12 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
 
   @override
   void dispose() {
+    _realtimeDebounce?.cancel();
     _realtimeChannel?.unsubscribe();
+    _realtimeChannel = null;
+    _sitesSearchCtrl.dispose();
+    _materialSearchCtrl.dispose();
+    _custPaySearchCtrl.dispose();
     _tabController.dispose();
     super.dispose();
   }
@@ -183,14 +202,35 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
     try {
       final client = SupabaseService.client;
       final channel = client.channel('sub_vendor_mobile_$vendorId');
-      void onDbChange(_) => _loadDashboardData(silent: true);
+      void onDbChange(_) {
+        _realtimeDebounce?.cancel();
+        _realtimeDebounce = Timer(const Duration(milliseconds: 500), () {
+          if (mounted) _loadDashboardData(silent: true);
+        });
+      }
+
+      channel.onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'sub_vendors',
+        filter: PostgresChangeFilter(
+          type: PostgresChangeFilterType.eq,
+          column: 'id',
+          value: vendorId,
+        ),
+        callback: onDbChange,
+      );
 
       for (final tbl in const [
         'vendor_site_assignments',
+        'vendor_material_transactions',
         'sub_vendor_material_outwards',
+        'vendor_payouts',
+        'vendor_gst_recoveries',
         'sub_vendor_account_ledger',
         'sub_vendor_notifications',
         'sub_vendor_queries',
+        'sub_vendor_query_messages',
         'vendor_customer_payments',
       ]) {
         channel.onPostgresChanges(
@@ -231,30 +271,58 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
   Future<void> _saveOfflineSnapshot(SubVendor vendor) async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      final authUid = SupabaseService.currentUser?.id;
+      if (authUid != null && authUid.isNotEmpty) {
+        await prefs.setString('$_prefLastVendorPrefix$authUid', vendor.id);
+      }
       await prefs.setString(
         '$_prefCachePrefix${vendor.id}',
         jsonEncode({
           'vendor': vendor.toJson(),
           'assignments': _assignments.map((a) => a.toJson()).toList(),
+          'site_materials': _siteMaterials.map((m) => m.toJson()).toList(),
           'outwards': _outwards.map((o) => o.toJson()).toList(),
+          'payouts': _payouts.map((p) => p.toJson()).toList(),
+          'customer_payments': _customerPayments.map((c) => c.toJson()).toList(),
+          'gst_recoveries': _gstRecoveries.map((g) => g.toJson()).toList(),
           'ledger': _ledgerEntries.map((e) => e.toJson()).toList(),
         }),
       );
     } catch (_) {}
   }
 
-  Future<bool> _restoreOfflineSnapshot(String vendorId) async {
+  Future<bool> _restoreOfflineSnapshot(String? vendorId) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString('$_prefCachePrefix$vendorId');
+      var resolvedVendorId = vendorId;
+      if (resolvedVendorId == null || resolvedVendorId.isEmpty) {
+        final authUid = SupabaseService.currentUser?.id;
+        if (authUid != null && authUid.isNotEmpty) {
+          resolvedVendorId = prefs.getString('$_prefLastVendorPrefix$authUid');
+        }
+      }
+      if (resolvedVendorId == null || resolvedVendorId.isEmpty) return false;
+      final raw = prefs.getString('$_prefCachePrefix$resolvedVendorId');
       if (raw == null || raw.isEmpty) return false;
       final decoded = jsonDecode(raw) as Map<String, dynamic>;
       _vendor = SubVendor.fromJson(Map<String, dynamic>.from(decoded['vendor'] as Map));
       _assignments = (decoded['assignments'] as List? ?? [])
           .map((e) => VendorSiteAssignment.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
+      _siteMaterials = (decoded['site_materials'] as List? ?? [])
+          .map((e) => VendorMaterialTransaction.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
       _outwards = (decoded['outwards'] as List? ?? [])
           .map((e) => SubVendorMaterialOutward.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+      _payouts = (decoded['payouts'] as List? ?? [])
+          .map((e) => VendorPayout.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+      _customerPayments = (decoded['customer_payments'] as List? ?? [])
+          .map((e) => VendorCustomerPayment.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+      _gstRecoveries = (decoded['gst_recoveries'] as List? ?? [])
+          .map((e) => VendorGstRecovery.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
       _ledgerEntries = (decoded['ledger'] as List? ?? [])
           .map((e) => SubVendorAccountLedgerEntry.fromJson(Map<String, dynamic>.from(e as Map)))
@@ -273,7 +341,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
       });
     }
     try {
-      final v = _vendor ?? await SubVendorService.fetchCurrentVendorProfile();
+      final v = await SubVendorService.fetchCurrentVendorProfile(rethrowOnError: true);
       if (v == null) {
         if (mounted) {
           setState(() {
@@ -285,6 +353,9 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
       }
 
       if (v.isBlocked) {
+        _realtimeDebounce?.cancel();
+        await _realtimeChannel?.unsubscribe();
+        _realtimeChannel = null;
         await SupabaseService.signOut();
         if (mounted) {
           Navigator.of(context).pushAndRemoveUntil(
@@ -299,21 +370,33 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
       await SubVendorService.recordLastLogin();
       _subscribeRealtime(v.id);
 
-      final assignmentsRaw = await SubVendorService.fetchAssignments(vendorId: v.id);
+      final assignmentsRaw = await SubVendorService.fetchAssignments(
+        vendorId: v.id,
+        rethrowOnError: true,
+      );
       final assignments = assignmentsRaw
           .where((a) => a.vendorId == v.id && a.status.toLowerCase() != 'cancelled')
           .toList();
-      final materialsRaw = await SubVendorService.fetchVendorMaterials(v.id);
+      final materialsRaw = await SubVendorService.fetchVendorMaterials(
+        v.id,
+        rethrowOnError: true,
+      );
       final payoutsRaw = await SubVendorService.fetchVendorPayouts(v.id);
       final companyBanks = await SubVendorService.fetchCompanyBankAccounts();
       final customerPayments = await SubVendorService.fetchCustomerPayments(
         v.id,
         assignments: assignments,
+        rethrowOnError: true,
       );
-      final outwardsRaw = await SubVendorService.fetchVendorMaterialOutwards(v.id);
+      final outwardsRaw = await SubVendorService.fetchVendorMaterialOutwards(
+        v.id,
+        rethrowOnError: true,
+      );
+      final gstRecoveries = await SubVendorService.fetchVendorGstRecoveries(v.id);
       final ledgerRaw = await SubVendorService.fetchVendorLedgerEntries(
         v.id,
         preloadedOutwards: outwardsRaw,
+        rethrowOnError: true,
       );
       final notifications = await SubVendorService.fetchNotifications(v.id);
       final queries = await SubVendorService.fetchQueries(v.id);
@@ -341,21 +424,25 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
           _payouts = payoutsRaw.where((p) => p.vendorId == v.id).toList();
           _companyBanks = companyBanks;
           _customerPayments = customerPayments;
+          _gstRecoveries = gstRecoveries;
           _outwards = outwards;
           _ledgerEntries = ledgerEntries;
           _notifications = notifications;
           _queries = queries;
           _audits = audits;
+          _errorMessage = null;
           _isLoading = false;
         });
       }
       await _saveOfflineSnapshot(v);
     } catch (e) {
-      final restored = _vendor != null && await _restoreOfflineSnapshot(_vendor!.id);
+      final restored = await _restoreOfflineSnapshot(_vendor?.id);
       if (mounted) {
         setState(() {
           _isLoading = false;
-          if (!restored) _errorMessage = e.toString();
+          _errorMessage = restored
+              ? 'Offline / sync issue: showing cached snapshot. Pull to refresh.'
+              : e.toString();
         });
       }
     }
@@ -374,6 +461,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
         allMaterials: _siteMaterials,
         allPayouts: _payouts,
         customerPayments: _customerPayments,
+        gstRecoveries: _gstRecoveries,
         materialOutwards: _outwards,
         accountLedgerEntries: _ledgerEntries,
       );
@@ -406,7 +494,17 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
       );
       if (ok != true || !mounted) return;
     }
+    _realtimeDebounce?.cancel();
     await _realtimeChannel?.unsubscribe();
+    _realtimeChannel = null;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      for (final key in prefs.getKeys()) {
+        if (key.startsWith(_prefCachePrefix) || key.startsWith(_prefLastVendorPrefix)) {
+          await prefs.remove(key);
+        }
+      }
+    } catch (_) {}
     await SupabaseService.signOut();
     if (mounted) {
       Navigator.of(context).pushAndRemoveUntil(
@@ -421,9 +519,47 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
     final file = File('${dir.path}/$fileName');
     await file.writeAsBytes(bytes, flush: true);
     try {
-      await OpenFilex.open(file.path);
+      final res = await OpenFilex.open(file.path);
+      if (res.type != ResultType.done) {
+        await SharePlus.instance.share(ShareParams(files: [XFile(file.path)], text: fileName));
+      }
     } catch (_) {
       await SharePlus.instance.share(ShareParams(files: [XFile(file.path)], text: fileName));
+    }
+  }
+
+  String _maskAccountNumber(String? acc) {
+    final cleaned = acc?.trim() ?? '';
+    if (cleaned.isEmpty) return '—';
+    if (cleaned.length <= 4) return cleaned;
+    return '${'*' * (cleaned.length - 4)}${cleaned.substring(cleaned.length - 4)}';
+  }
+
+  Future<void> _openReceiptAttachment(String storagePath) async {
+    try {
+      final url = await SubVendorService.getSignedAttachmentUrl(storagePath);
+      if (url == null || url.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Attachment URL unavailable.'), backgroundColor: _amber),
+          );
+        }
+        return;
+      }
+      final uri = Uri.tryParse(url);
+      if (uri != null && await canLaunchUrl(uri)) {
+        await launchUrl(uri, mode: LaunchMode.externalApplication);
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Unable to open attachment on this device.'), backgroundColor: _red),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to open receipt: $e'), backgroundColor: _red),
+        );
+      }
     }
   }
 
@@ -528,22 +664,43 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
           ? const Center(child: CircularProgressIndicator())
           : _errorMessage != null && _vendor == null
               ? _buildErrorState()
-              : RefreshIndicator(
-                  onRefresh: () => _loadDashboardData(),
-                  child: TabBarView(
-                    controller: _tabController,
-                    children: [
-                      _buildDashboardTab(),
-                      _buildSitesTab(),
-                      _buildMaterialsTab(),
-                      _buildPaymentsTab(),
-                      _buildCustomerPaymentsTab(),
-                      _buildLedgerTab(),
-                      _buildMonthlyStatementTab(),
-                      _buildNotificationsTab(),
-                      _buildProfileAndQueriesTab(),
-                    ],
-                  ),
+              : Column(
+                  children: [
+                    if (_errorMessage != null)
+                      MaterialBanner(
+                        backgroundColor: const Color(0xFFFEF3C7),
+                        leading: const Icon(Icons.wifi_off, color: _amber, size: 18),
+                        content: Text(
+                          _errorMessage!,
+                          style: const TextStyle(fontSize: 12, color: Color(0xFF92400E)),
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => _loadDashboardData(),
+                            child: const Text('Retry'),
+                          ),
+                        ],
+                      ),
+                    Expanded(
+                      child: RefreshIndicator(
+                        onRefresh: () => _loadDashboardData(),
+                        child: TabBarView(
+                          controller: _tabController,
+                          children: [
+                            _buildDashboardTab(),
+                            _buildSitesTab(),
+                            _buildMaterialsTab(),
+                            _buildPaymentsTab(),
+                            _buildCustomerPaymentsTab(),
+                            _buildLedgerTab(),
+                            _buildMonthlyStatementTab(),
+                            _buildNotificationsTab(),
+                            _buildProfileAndQueriesTab(),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
       ),
     );
@@ -579,7 +736,10 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
     final b = _balances;
     final f = _financialSummary;
     final payments = _ledgerEntries
-        .where((e) => e.transactionType == 'MATERIAL_PAYMENT' || e.transactionType == 'ADVANCE_REFUND')
+        .where((e) =>
+            e.isActive &&
+            (e.transactionType.toUpperCase() == 'MATERIAL_PAYMENT' ||
+                e.transactionType.toUpperCase() == 'ADVANCE_REFUND'))
         .toList()
       ..sort((a, c) => c.transactionDate.compareTo(a.transactionDate));
     final recentOutwards = List<SubVendorMaterialOutward>.from(_outwards)
@@ -970,11 +1130,21 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               TextField(
-                decoration: const InputDecoration(
+                controller: _sitesSearchCtrl,
+                decoration: InputDecoration(
                   hintText: 'Search Site ID, Customer Name, Consumer No, Bank...',
-                  prefixIcon: Icon(Icons.search, size: 18),
+                  prefixIcon: const Icon(Icons.search, size: 18),
+                  suffixIcon: _searchQuery.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.clear, size: 16),
+                          onPressed: () {
+                            _sitesSearchCtrl.clear();
+                            setState(() => _searchQuery = '');
+                          },
+                        )
+                      : null,
                   isDense: true,
-                  border: OutlineInputBorder(),
+                  border: const OutlineInputBorder(),
                   filled: true,
                   fillColor: Colors.white,
                 ),
@@ -1182,7 +1352,14 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
       } else if (_materialSiteFilter != 'All') {
         if (o.assignmentId != _materialSiteFilter) return false;
       }
-      final q = _searchQuery.trim().toLowerCase();
+      if (!SubVendorFinancialEngine.isWithinDateRange(
+        o.outwardDate,
+        fromDate: _materialFromDate,
+        toDate: _materialToDate,
+      )) {
+        return false;
+      }
+      final q = _materialSearchQuery.trim().toLowerCase();
       if (q.isNotEmpty) {
         final hdr = o.outwardNumber.toLowerCase().contains(q) ||
             (o.customerName?.toLowerCase().contains(q) ?? false) ||
@@ -1195,12 +1372,20 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
     }).toList();
 
     final filteredSiteIssues = _siteMaterials.where((m) {
+      if (!m.isActive || m.isReceiptAck) return false;
       if (_materialSiteFilter == 'Unassigned') {
         if (m.assignmentId.isNotEmpty) return false;
       } else if (_materialSiteFilter != 'All') {
         if (m.assignmentId != _materialSiteFilter) return false;
       }
-      final q = _searchQuery.trim().toLowerCase();
+      if (!SubVendorFinancialEngine.isWithinDateRange(
+        m.transactionDate,
+        fromDate: _materialFromDate,
+        toDate: _materialToDate,
+      )) {
+        return false;
+      }
+      final q = _materialSearchQuery.trim().toLowerCase();
       if (q.isNotEmpty) {
         final blob = '${m.itemName} ${m.customerName ?? ''} ${m.consumerNo ?? ''} ${m.challanNumber ?? ''} ${m.remarks ?? ''}'.toLowerCase();
         if (!blob.contains(q)) return false;
@@ -1231,8 +1416,8 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
       final matchedSite = _matchAssignmentInText('${e.particulars} ${e.remarks ?? ''}', _assignments);
       if (_materialSiteFilter == 'Unassigned') return matchedSite == null;
       if (_materialSiteFilter != 'All') return matchedSite?.id == _materialSiteFilter;
-      if (_searchQuery.trim().isNotEmpty) {
-        final q = _searchQuery.trim().toLowerCase();
+      if (_materialSearchQuery.trim().isNotEmpty) {
+        final q = _materialSearchQuery.trim().toLowerCase();
         if (!'${e.particulars} ${e.referenceNumber} ${e.remarks ?? ''} ${matchedSite?.customerName ?? ''}'.toLowerCase().contains(q)) {
           return false;
         }
@@ -1243,8 +1428,33 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
 
     final Map<String, Map<String, dynamic>> matSummaryMap = {};
     for (final o in filtered.where((e) => e.isActive)) {
+      if (o.items.isEmpty && o.totalValue > 0) {
+        const key = 'Header-Only Material Outward (LOT)';
+        final cur = matSummaryMap.putIfAbsent(key, () => {
+              'name': 'Material Outward (Consolidated)',
+              'unit': 'LOT',
+              'qtyP': 0,
+              'taxP': 0,
+              'gstP': 0,
+              'totP': 0,
+            });
+        cur['qtyP'] = (cur['qtyP'] as int) + SubVendorFinancialEngine.toPaise(o.totalQuantity > 0 ? o.totalQuantity : 1.0);
+        cur['taxP'] = (cur['taxP'] as int) + SubVendorFinancialEngine.toPaise(o.subtotal > 0 ? o.subtotal : o.totalValue);
+        cur['gstP'] = (cur['gstP'] as int) + SubVendorFinancialEngine.toPaise(o.totalGst);
+        cur['totP'] = (cur['totP'] as int) + SubVendorFinancialEngine.toPaise(o.totalValue);
+        continue;
+      }
       for (final it in o.items) {
-        final key = '${it.materialName} (${it.unit})';
+        final calc = SubVendorFinancialEngine.calculateOutwardRow(
+          quantity: it.quantity,
+          ratePerUnit: it.unitRate,
+          gstPercentage: it.gstPercentage,
+          gstMode: it.gstMode.trim().isNotEmpty ? it.gstMode : o.gstMode,
+          taxSupplyType: it.taxSupplyType.trim().isNotEmpty ? it.taxSupplyType : o.taxSupplyType,
+          taxCategory: it.taxCategory,
+        );
+        final hasSnap = it.id.isNotEmpty && (it.baseAmount > 0 || it.totalPrice > 0);
+        final key = '${it.materialName.trim()} (${it.unit})';
         final cur = matSummaryMap.putIfAbsent(key, () => {
               'name': it.materialName,
               'unit': it.unit,
@@ -1254,9 +1464,9 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
               'totP': 0,
             });
         cur['qtyP'] = (cur['qtyP'] as int) + SubVendorFinancialEngine.toPaise(it.quantity);
-        cur['taxP'] = (cur['taxP'] as int) + SubVendorFinancialEngine.toPaise(it.baseAmount);
-        cur['gstP'] = (cur['gstP'] as int) + SubVendorFinancialEngine.toPaise(it.gstAmount);
-        cur['totP'] = (cur['totP'] as int) + SubVendorFinancialEngine.toPaise(it.totalPrice);
+        cur['taxP'] = (cur['taxP'] as int) + SubVendorFinancialEngine.toPaise(hasSnap ? it.baseAmount : calc.baseAmount);
+        cur['gstP'] = (cur['gstP'] as int) + SubVendorFinancialEngine.toPaise(hasSnap ? it.gstAmount : calc.gstAmount);
+        cur['totP'] = (cur['totP'] as int) + SubVendorFinancialEngine.toPaise(hasSnap ? it.totalPrice : calc.finalAmount);
       }
     }
     final monthlyList = SubVendorFinancialEngine.buildOutwardPeriodSummary(filtered, grouping: 'MONTHLY');
@@ -1341,16 +1551,58 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
                 children: [
                   Expanded(
                     child: TextField(
-                      decoration: const InputDecoration(
+                      controller: _materialSearchCtrl,
+                      decoration: InputDecoration(
                         hintText: 'Search material, issue site or voucher no...',
-                        prefixIcon: Icon(Icons.search, size: 16),
+                        prefixIcon: const Icon(Icons.search, size: 16),
+                        suffixIcon: _materialSearchQuery.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(Icons.clear, size: 16),
+                                onPressed: () {
+                                  _materialSearchCtrl.clear();
+                                  setState(() => _materialSearchQuery = '');
+                                },
+                              )
+                            : null,
                         isDense: true,
-                        border: OutlineInputBorder(),
+                        border: const OutlineInputBorder(),
                       ),
-                      onChanged: (v) => setState(() => _searchQuery = v),
+                      onChanged: (v) => setState(() => _materialSearchQuery = v),
                     ),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 4),
+                  IconButton(
+                    icon: Icon(
+                      Icons.date_range,
+                      color: (_materialFromDate != null || _materialToDate != null) ? _green : _navy,
+                    ),
+                    tooltip: 'Filter Dates',
+                    onPressed: () async {
+                      final picked = await showDateRangePicker(
+                        context: context,
+                        firstDate: DateTime(2020),
+                        lastDate: DateTime(2030),
+                        initialDateRange: (_materialFromDate != null && _materialToDate != null)
+                            ? DateTimeRange(start: _materialFromDate!, end: _materialToDate!)
+                            : null,
+                      );
+                      if (picked != null && mounted) {
+                        setState(() {
+                          _materialFromDate = picked.start;
+                          _materialToDate = picked.end;
+                        });
+                      }
+                    },
+                  ),
+                  if (_materialFromDate != null || _materialToDate != null)
+                    IconButton(
+                      icon: const Icon(Icons.clear, size: 18, color: _red),
+                      tooltip: 'Clear Date Filter',
+                      onPressed: () => setState(() {
+                        _materialFromDate = null;
+                        _materialToDate = null;
+                      }),
+                    ),
                   IconButton(
                     icon: const Icon(Icons.picture_as_pdf, color: _navy),
                     tooltip: s.downloadPdf,
@@ -1358,8 +1610,8 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
                   ),
                   IconButton(
                     icon: const Icon(Icons.table_view, color: _green),
-                    tooltip: s.downloadExcel,
-                    onPressed: _downloadCurrentMonthlyExcel,
+                    tooltip: 'Export Filtered Materials (CSV)',
+                    onPressed: () => _exportFilteredMaterialsCsv(filtered),
                   ),
                 ],
               ),
@@ -1675,9 +1927,10 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
   Widget _buildPaymentsTab() {
     final rows = _ledgerEntries
         .where((e) =>
-            e.transactionType == 'MATERIAL_PAYMENT' ||
-            e.transactionType == 'ADVANCE_REFUND' ||
-            e.transactionType == 'ADVANCE_GIVEN')
+            e.isActive &&
+            (e.transactionType.toUpperCase() == 'MATERIAL_PAYMENT' ||
+                e.transactionType.toUpperCase() == 'ADVANCE_REFUND' ||
+                e.transactionType.toUpperCase() == 'ADVANCE_GIVEN'))
         .where((e) => _paymentFilter == 'All' || e.transactionType.toUpperCase() == _paymentFilter)
         .toList()
       ..sort((a, b) => b.transactionDate.compareTo(a.transactionDate));
@@ -1754,12 +2007,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
                               Text('Cancel Reason: ${p.cancellationReason}', style: const TextStyle(color: _red)),
                             if (p.attachmentUrl != null && p.attachmentUrl!.isNotEmpty)
                               InkWell(
-                                onTap: () async {
-                                  final url = await SubVendorService.getSignedAttachmentUrl(p.attachmentUrl!);
-                                  if (url != null) {
-                                    await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-                                  }
-                                },
+                                onTap: () => _openReceiptAttachment(p.attachmentUrl!),
                                 child: Text('📎 View Receipt (${p.attachmentName ?? 'Download'})',
                                     style: const TextStyle(color: _navy, decoration: TextDecoration.underline)),
                               ),
@@ -1794,28 +2042,29 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
   // TAB 5: CUSTOMER PAYMENTS (READ-ONLY FOR ASSIGNED SITES ONLY)
   // ===========================================================================
   bool _isValidCustomerPayment(VendorCustomerPayment p) {
-    final st = p.status.trim().toLowerCase();
-    return st != 'cancelled' && st != 'rejected' && st != 'void';
+    return p.isApproved;
   }
 
   Widget _buildCustomerPaymentsTab() {
     final s = _s;
+    final validCustSiteIds = <String>{'All', ..._assignments.map((a) => a.id)};
+    final activeCustSiteFilter =
+        validCustSiteIds.contains(_custPaySiteFilter) ? _custPaySiteFilter : 'All';
     final filtered = _customerPayments.where((p) {
-      if (_custPaySiteFilter != 'All' && p.assignmentId != _custPaySiteFilter) return false;
+      if (activeCustSiteFilter != 'All' && p.assignmentId != activeCustSiteFilter) return false;
       final st = p.status.trim().toLowerCase();
-      if (_custPayStatusFilter == 'Approved' && st != 'approved' && st != 'verified' && st != 'valid') return false;
+      if (_custPayStatusFilter == 'Approved' && !p.isApproved) return false;
       if (_custPayStatusFilter == 'Pending' && st != 'pending') return false;
       if (_custPayStatusFilter == 'Cancelled' && st != 'cancelled' && st != 'rejected' && st != 'void') return false;
-      if (_custPayFromDate != null) {
-        final d = DateTime(p.paymentDate.year, p.paymentDate.month, p.paymentDate.day);
-        if (d.isBefore(DateTime(_custPayFromDate!.year, _custPayFromDate!.month, _custPayFromDate!.day))) return false;
+      if (!SubVendorFinancialEngine.isWithinDateRange(
+        p.paymentDate,
+        fromDate: _custPayFromDate,
+        toDate: _custPayToDate,
+      )) {
+        return false;
       }
-      if (_custPayToDate != null) {
-        final d = DateTime(p.paymentDate.year, p.paymentDate.month, p.paymentDate.day);
-        if (d.isAfter(DateTime(_custPayToDate!.year, _custPayToDate!.month, _custPayToDate!.day))) return false;
-      }
-      if (_searchQuery.trim().isNotEmpty) {
-        final q = _searchQuery.trim().toLowerCase();
+      if (_custPaySearchQuery.trim().isNotEmpty) {
+        final q = _custPaySearchQuery.trim().toLowerCase();
         final blob = '${p.customerName ?? ''} ${p.consumerNo ?? ''} ${p.assignmentId} ${p.id} ${p.referenceNumber ?? ''} ${p.remarks ?? ''}'.toLowerCase();
         if (!blob.contains(q)) return false;
       }
@@ -1850,26 +2099,48 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
               Text(s.customerPaymentsReadOnlyNote, style: TextStyle(fontSize: 11, color: Colors.grey.shade700)),
               const SizedBox(height: 8),
               TextField(
-                decoration: const InputDecoration(
+                controller: _custPaySearchCtrl,
+                decoration: InputDecoration(
                   hintText: 'Search customer, site, receipt, UTR...',
-                  prefixIcon: Icon(Icons.search, size: 18),
+                  prefixIcon: const Icon(Icons.search, size: 18),
+                  suffixIcon: _custPaySearchQuery.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.clear, size: 16),
+                          onPressed: () {
+                            _custPaySearchCtrl.clear();
+                            setState(() => _custPaySearchQuery = '');
+                          },
+                        )
+                      : null,
                   isDense: true,
-                  border: OutlineInputBorder(),
+                  border: const OutlineInputBorder(),
                 ),
-                onChanged: (v) => setState(() => _searchQuery = v),
+                onChanged: (v) => setState(() => _custPaySearchQuery = v),
               ),
               const SizedBox(height: 8),
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(
                   children: [
-                    DropdownButton<String>(
-                      value: _custPaySiteFilter,
-                      items: [
-                        const DropdownMenuItem(value: 'All', child: Text('All Assigned Sites')),
-                        ..._assignments.map((a) => DropdownMenuItem(value: a.id, child: Text(a.customerName ?? a.id))),
-                      ],
-                      onChanged: (v) => setState(() => _custPaySiteFilter = v ?? 'All'),
+                    SizedBox(
+                      width: 190,
+                      child: DropdownButton<String>(
+                        isExpanded: true,
+                        value: activeCustSiteFilter,
+                        items: [
+                          const DropdownMenuItem(
+                            value: 'All',
+                            child: Text('All Assigned Sites', overflow: TextOverflow.ellipsis),
+                          ),
+                          ..._assignments.map(
+                            (a) => DropdownMenuItem(
+                              value: a.id,
+                              child: Text(a.customerName ?? a.id, overflow: TextOverflow.ellipsis),
+                            ),
+                          ),
+                        ],
+                        onChanged: (v) => setState(() => _custPaySiteFilter = v ?? 'All'),
+                      ),
                     ),
                     const SizedBox(width: 8),
                     DropdownButton<String>(
@@ -1885,12 +2156,33 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
                     const SizedBox(width: 8),
                     OutlinedButton.icon(
                       onPressed: () async {
-                        final r = await showDateRangePicker(context: context, firstDate: DateTime(2020), lastDate: DateTime.now().add(const Duration(days: 365)));
-                        if (r != null) setState(() { _custPayFromDate = r.start; _custPayToDate = r.end; });
+                        final r = await showDateRangePicker(
+                          context: context,
+                          firstDate: DateTime(2020),
+                          lastDate: DateTime.now().add(const Duration(days: 365)),
+                          initialDateRange: (_custPayFromDate != null && _custPayToDate != null)
+                              ? DateTimeRange(start: _custPayFromDate!, end: _custPayToDate!)
+                              : null,
+                        );
+                        if (r != null) {
+                          setState(() {
+                            _custPayFromDate = r.start;
+                            _custPayToDate = r.end;
+                          });
+                        }
                       },
                       icon: const Icon(Icons.date_range, size: 15),
                       label: Text(_custPayFromDate == null ? 'Dates' : '${_dateFormat.format(_custPayFromDate!)} - ${_dateFormat.format(_custPayToDate!)}'),
                     ),
+                    if (_custPayFromDate != null || _custPayToDate != null)
+                      IconButton(
+                        icon: const Icon(Icons.clear, size: 18, color: _red),
+                        tooltip: 'Clear Date Filter',
+                        onPressed: () => setState(() {
+                          _custPayFromDate = null;
+                          _custPayToDate = null;
+                        }),
+                      ),
                   ],
                 ),
               ),
@@ -2148,7 +2440,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
             const Divider(),
             if (hasVendorBank) ...[
               Text(
-                'Vendor Bank: ${v?.bankName ?? 'Registered'} • A/C: ${v?.accountNumber ?? '—'} • IFSC: ${v?.ifscCode ?? '—'}'
+                'Vendor Bank: ${v?.bankName ?? 'Registered'} • A/C: ${_maskAccountNumber(v?.accountNumber)} • IFSC: ${v?.ifscCode ?? '—'}'
                 '${v?.upiId != null && v!.upiId!.trim().isNotEmpty ? ' • UPI: ${v.upiId}' : ''}',
                 style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)),
               ),
@@ -2616,7 +2908,12 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
   }
 
   void _showMonthlySummaryBreakdownSheet(PeriodReconciliationSummary p, List<SubVendorMaterialOutward> filtered) {
-    final matches = filtered.where((o) => DateFormat('MMM yyyy').format(o.outwardDate) == p.periodLabel).toList();
+    final matches = filtered
+        .where((o) =>
+            o.isActive &&
+            DateFormat('MMM yyyy').format(SubVendorFinancialEngine.normalizeDate(o.outwardDate)) ==
+                p.periodLabel)
+        .toList();
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -2715,12 +3012,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
             ElevatedButton.icon(
               icon: const Icon(Icons.attachment, size: 16),
               label: Text('Open ${p.attachmentName ?? 'Receipt'}'),
-              onPressed: () async {
-                final url = await SubVendorService.getSignedAttachmentUrl(p.attachmentUrl!);
-                if (url != null) {
-                  await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-                }
-              },
+              onPressed: () => _openReceiptAttachment(p.attachmentUrl!),
             ),
         ],
       ),
@@ -2768,12 +3060,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
             ElevatedButton.icon(
               icon: const Icon(Icons.attachment, size: 16),
               label: const Text('View Receipt'),
-              onPressed: () async {
-                final url = await SubVendorService.getSignedAttachmentUrl(p.attachmentUrl!);
-                if (url != null) {
-                  await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-                }
-              },
+              onPressed: () => _openReceiptAttachment(p.attachmentUrl!),
             ),
         ],
       ),
@@ -2827,12 +3114,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
             ElevatedButton.icon(
               icon: const Icon(Icons.attachment, size: 16),
               label: Text('Open ${e.attachmentName ?? 'Attachment'}'),
-              onPressed: () async {
-                final url = await SubVendorService.getSignedAttachmentUrl(e.attachmentUrl!);
-                if (url != null) {
-                  await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-                }
-              },
+              onPressed: () => _openReceiptAttachment(e.attachmentUrl!),
             ),
         ],
       ),
@@ -2927,6 +3209,44 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
   // ===========================================================================
   // TAB 6: MONTHLY STATEMENT + PDF & EXCEL DOWNLOAD
   // ===========================================================================
+  Future<pw.ThemeData?> _tryLoadMobilePdfTheme() async {
+    try {
+      final regData = await rootBundle.load('assets/fonts/NotoSansDevanagari-Regular.ttf');
+      final regular = pw.Font.ttf(regData);
+      pw.Font bold = regular;
+      try {
+        final boldData = await rootBundle.load('assets/fonts/NotoSansDevanagari-Bold.ttf');
+        bold = pw.Font.ttf(boldData);
+      } catch (_) {}
+      return pw.ThemeData.withFont(base: regular, bold: bold);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _exportFilteredMaterialsCsv(List<SubVendorMaterialOutward> filtered) async {
+    if (_vendor == null) return;
+    final buf = StringBuffer()
+      ..writeln('Outward Number,Date,Site,Item Name,Unit,Qty,Base Amount,GST %,GST Amount,Total Amount,Status');
+    for (final o in filtered.where((e) => e.isActive)) {
+      if (o.items.isEmpty) {
+        buf.writeln(
+          '"${o.outwardNumber}","${_dateFormat.format(o.outwardDate)}","${_outwardSiteLabel(o).replaceAll('"', '""')}","Material Outward (${o.totalItems} items)","LOT",${o.totalQuantity},${o.subtotal},0,${o.totalGst},${o.totalValue},"${o.status}"',
+        );
+      } else {
+        for (final it in o.items) {
+          buf.writeln(
+            '"${o.outwardNumber}","${_dateFormat.format(o.outwardDate)}","${_outwardSiteLabel(o).replaceAll('"', '""')}","${it.materialName.replaceAll('"', '""')}","${it.unit}",${it.quantity},${it.baseAmount},${it.gstPercentage},${it.gstAmount},${it.totalPrice},"${o.status}"',
+          );
+        }
+      }
+    }
+    await _saveAndOpenOrShareBytes(
+      Uint8List.fromList(utf8.encode(buf.toString())),
+      'Materials_${_vendor!.vendorCode}_${DateTime.now().millisecondsSinceEpoch}.csv',
+    );
+  }
+
   Future<void> _downloadCurrentMonthlyPdf() async {
     if (_vendor == null) return;
     final stmt = SubVendorFinancialEngine.calculateMonthlyStatement(
@@ -2936,9 +3256,11 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
       outwards: _outwards,
       ledgerEntries: _ledgerEntries,
     );
+    final pdfTheme = await _tryLoadMobilePdfTheme();
     final bytes = await SubVendorStatementBuilder.buildMonthlyStatementPdf(
       vendor: _vendor!,
       statement: stmt,
+      pdfTheme: pdfTheme,
     );
     await Printing.layoutPdf(
       onLayout: (_) => bytes,
@@ -2998,7 +3320,11 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
               child: DropdownButtonFormField<int>(
                 value: _selectedYear,
                 decoration: const InputDecoration(labelText: 'Year', border: OutlineInputBorder(), isDense: true),
-                items: List.generate(5, (i) => DateTime.now().year - 2 + i)
+                items: ({
+                  ...List.generate(6, (i) => DateTime.now().year - 4 + i),
+                  _selectedYear,
+                }.toList()
+                      ..sort())
                     .map((y) => DropdownMenuItem(value: y, child: Text('$y')))
                     .toList(),
                 onChanged: (v) {
@@ -3130,12 +3456,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
                         title: Text(n.title, style: TextStyle(fontWeight: n.isRead ? FontWeight.normal : FontWeight.bold)),
                         subtitle: Text('${n.message}\n${DateFormat('dd-MM-yyyy hh:mm a').format(n.createdAt.toLocal())}'),
                         isThreeLine: true,
-                        onTap: () async {
-                          if (!n.isRead) {
-                            await SubVendorService.markNotificationRead(n.id);
-                            await _loadDashboardData(silent: true);
-                          }
-                        },
+                        onTap: () => _showNotificationDetailSheet(n),
                       ),
                     );
                   },
@@ -3151,6 +3472,9 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
   Widget _buildProfileAndQueriesTab() {
     final s = _s;
     final v = _vendor;
+    final cashSitesCount = _assignments.where((a) => !a.isBankLoan).length;
+    final loanSitesCount = _assignments.where((a) => a.isBankLoan).length;
+    final totalCapKw = _assignments.fold<double>(0.0, (sum, a) => sum + a.siteCapacityKw);
     return ListView(
       padding: const EdgeInsets.all(14),
       children: [
@@ -3166,8 +3490,22 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
                 const Divider(),
                 _kv('Sub Vendor Name', v?.name ?? '-'),
                 _kv('Username / Code', v?.vendorCode ?? '-'),
+                _kv('Contact Person', (v?.contactPerson?.trim().isNotEmpty ?? false) ? v!.contactPerson! : '-'),
                 _kv('Mobile Number', v?.mobile ?? '-'),
+                _kv('Email', (v?.email.trim().isNotEmpty ?? false) ? v!.email : '-'),
                 _kv('Address', v?.address ?? '-'),
+                _kv('PAN No.', (v?.panNumber?.trim().isNotEmpty ?? false) ? v!.panNumber! : '-'),
+                _kv('GSTIN / GST No.', (v?.gstNumber?.trim().isNotEmpty ?? false) ? v!.gstNumber! : '-'),
+                _kv('Default Rate / kW', _currency.format(v?.defaultRatePerKw ?? 1000.0)),
+                _kv(
+                  'Registered Bank',
+                  '${v?.bankName ?? '—'} • A/C: ${_maskAccountNumber(v?.accountNumber)} • IFSC: ${v?.ifscCode ?? '—'}'
+                  '${v?.upiId != null && v!.upiId!.trim().isNotEmpty ? ' • UPI: ${v.upiId}' : ''}',
+                ),
+                _kv(
+                  'Assigned Sites Summary',
+                  '${_assignments.length} Sites (${totalCapKw.toStringAsFixed(2)} kW • $cashSitesCount Cash • $loanSitesCount Loan)',
+                ),
                 _kv(s.accountStatus, v?.status ?? 'Active'),
                 _kv(
                   s.lastLogin,
@@ -3234,35 +3572,180 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
                 if (_queries.isEmpty)
                   const Padding(padding: EdgeInsets.all(12), child: Center(child: Text('No queries raised yet.')))
                 else
-                  ..._queries.map((q) => Card(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        child: ExpansionTile(
-                          title: Text('${q.queryNumber} • ${q.subject}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                          subtitle: Text('${q.category} • ${q.status}${q.referenceNumber != null ? ' • Ref: ${q.referenceNumber}' : ''}'),
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.all(10),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(q.description),
-                                  if (q.adminResponse != null && q.adminResponse!.isNotEmpty) ...[
-                                    const Divider(),
-                                    Text('Admin Response: ${q.adminResponse}',
-                                        style: const TextStyle(fontWeight: FontWeight.bold, color: _green)),
-                                  ],
+                  ..._queries.map((q) {
+                    final sortedMsgs = List<SubVendorQueryMessage>.from(q.messages)
+                      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      child: ExpansionTile(
+                        title: Text('${q.queryNumber} • ${q.subject}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                        subtitle: Text('${q.category} • ${q.status}${q.referenceNumber != null ? ' • Ref: ${q.referenceNumber}' : ''}'),
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.all(10),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(q.description),
+                                if (q.adminResponse != null && q.adminResponse!.isNotEmpty) ...[
+                                  const Divider(),
+                                  Text('Admin Response: ${q.adminResponse}',
+                                      style: const TextStyle(fontWeight: FontWeight.bold, color: _green)),
                                 ],
-                              ),
+                                if (sortedMsgs.isNotEmpty) ...[
+                                  const Divider(),
+                                  const Text('Conversation Thread',
+                                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: _navy)),
+                                  const SizedBox(height: 6),
+                                  ...sortedMsgs.map((m) {
+                                    final isAdminMsg = m.senderRole.toLowerCase() == 'admin';
+                                    return Container(
+                                      margin: const EdgeInsets.only(bottom: 6),
+                                      padding: const EdgeInsets.all(8),
+                                      decoration: BoxDecoration(
+                                        color: isAdminMsg ? const Color(0xFFECFDF5) : const Color(0xFFEFF6FF),
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(
+                                          color: isAdminMsg ? const Color(0xFFA7F3D0) : const Color(0xFFBFDBFE),
+                                        ),
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                            children: [
+                                              Text(
+                                                '${isAdminMsg ? 'Admin' : (m.senderName.isNotEmpty ? m.senderName : 'You')}',
+                                                style: TextStyle(
+                                                  fontWeight: FontWeight.bold,
+                                                  fontSize: 11,
+                                                  color: isAdminMsg ? _green : _navy,
+                                                ),
+                                              ),
+                                              Text(
+                                                DateFormat('dd-MM HH:mm').format(m.createdAt.toLocal()),
+                                                style: const TextStyle(fontSize: 10, color: Color(0xFF64748B)),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(m.message, style: const TextStyle(fontSize: 12)),
+                                        ],
+                                      ),
+                                    );
+                                  }),
+                                ],
+                                const SizedBox(height: 6),
+                                Align(
+                                  alignment: Alignment.centerRight,
+                                  child: OutlinedButton.icon(
+                                    icon: const Icon(Icons.reply, size: 15),
+                                    label: const Text('Reply'),
+                                    onPressed: () => _showReplyQueryDialog(q),
+                                  ),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
-                      )),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
               ],
             ),
           ),
         ),
       ],
     );
+  }
+
+  Future<void> _showReplyQueryDialog(SubVendorQuery q) async {
+    final msgCtrl = TextEditingController();
+    bool isSubmitting = false;
+    String? formError;
+
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDlgState) => PopScope(
+            canPop: !isSubmitting,
+            child: AlertDialog(
+              title: Text('Reply to ${q.queryNumber}'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: msgCtrl,
+                    enabled: !isSubmitting,
+                    maxLines: 3,
+                    decoration: const InputDecoration(
+                      labelText: 'Your Message *',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  if (formError != null) ...[
+                    const SizedBox(height: 8),
+                    Text(formError!, style: const TextStyle(color: _red, fontSize: 12)),
+                  ],
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
+                  child: const Text('Cancel'),
+                ),
+                ElevatedButton(
+                  onPressed: isSubmitting
+                      ? null
+                      : () async {
+                          if (msgCtrl.text.trim().isEmpty) {
+                            setDlgState(() => formError = 'Please enter a message.');
+                            return;
+                          }
+                          final v = _vendor;
+                          if (v == null) return;
+                          setDlgState(() {
+                            isSubmitting = true;
+                            formError = null;
+                          });
+                          try {
+                            await SubVendorService.addQueryMessage(
+                              queryId: q.id,
+                              vendorId: v.id,
+                              vendorName: v.name,
+                              message: msgCtrl.text.trim(),
+                            );
+                            await _loadDashboardData(silent: true);
+                            if (ctx.mounted) Navigator.pop(ctx);
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('Reply sent to Admin!'), backgroundColor: _green),
+                              );
+                            }
+                          } catch (e) {
+                            if (ctx.mounted) {
+                              setDlgState(() {
+                                isSubmitting = false;
+                                formError = 'Failed: $e';
+                              });
+                            }
+                          }
+                        },
+                  child: isSubmitting
+                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Text('Send Reply'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    } finally {
+      msgCtrl.dispose();
+    }
   }
 
   Widget _kv(String k, String v) {
@@ -3725,12 +4208,14 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
             _detailKvRow('Less: Unallocated Material Outward (-)', _currency.format(f.totalMaterialOutwardCost), valueColor: _red),
           _detailKvRow('Less: SIYA Per-kW Charges (-)', _currency.format(f.totalVendorCharges), valueColor: _red),
           _detailKvRow('Less: Net GST Liability (-)', _currency.format(f.totalNetGstLiability), valueColor: _red),
+          if (f.totalApprovedGstRecovery > 0)
+            _detailKvRow('Less: Approved Contractual GST Recovery (-)', _currency.format(f.totalApprovedGstRecovery), valueColor: _red),
           if (f.totalOtherExpenses > 0)
             _detailKvRow('Less: Approved Expenses (-)', _currency.format(f.totalOtherExpenses), valueColor: _red),
           _detailKvRow('Less: Payouts & Advances Paid (-)', _currency.format(f.combinedPaidAndAdvances), valueColor: _red),
           const Divider(),
-          _detailKvRow('Passbook Material Receivable Due', _currency.format(b.materialReceivableBalance.abs()), bold: true),
-          _detailKvRow('Passbook Advance Balance', _currency.format(b.advanceBalance.abs()), bold: true),
+          _detailKvRow('Material Receivable Due', _currency.format(b.materialReceivableBalance.abs()), bold: true),
+          _detailKvRow('Pure Advance Balance (Ledger)', _currency.format(b.pureAdvanceBalance.abs()), bold: true),
           _detailKvRow('Customer Site Pending (All Sites)', _currency.format(f.totalCustomerOutstanding), bold: true),
         ],
       ),

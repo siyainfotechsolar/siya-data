@@ -11,6 +11,7 @@ import '../services/sub_vendor_pdf_service.dart';
 import '../services/sub_vendor_portal_service.dart';
 import '../widgets/sub_vendor_dialogs.dart';
 import 'sub_vendor_account_dashboard_screen.dart';
+import 'sub_vendor_calculation_reconciliation_screen.dart';
 import 'sub_vendor_complete_financial_dashboard_screen.dart';
 import 'sub_vendor_material_outward_screen.dart';
 import '../utils/universal_file_saver.dart';
@@ -336,6 +337,11 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                 tooltip: 'Transaction Audit History',
                 onPressed: _showAuditHistoryDialog,
               ),
+              IconButton(
+                icon: const Icon(Icons.rule_folder_outlined, color: Color(0xFF86EFAC)),
+                tooltip: 'Admin Calculation Reconciliation',
+                onPressed: _openCalculationReconciliationScreen,
+              ),
             ] else
               PopupMenuButton<String>(
                 icon: const Icon(Icons.support_agent, color: Color(0xFFFDE047)),
@@ -344,11 +350,13 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                   if (val == 'notice') _showSendNotificationDialog();
                   if (val == 'queries') _showQueriesInboxDialog();
                   if (val == 'audit') _showAuditHistoryDialog();
+                  if (val == 'reconcile') _openCalculationReconciliationScreen();
                 },
                 itemBuilder: (_) => const [
                   PopupMenuItem(value: 'notice', child: Text('Send Notice')),
                   PopupMenuItem(value: 'queries', child: Text('Disputes & Queries')),
                   PopupMenuItem(value: 'audit', child: Text('Audit History')),
+                  PopupMenuItem(value: 'reconcile', child: Text('Calculation Reconciliation')),
                 ],
               ),
             const SizedBox(width: 6),
@@ -578,14 +586,32 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                       final v = _filteredVendors[index];
                       final isBlocked = v.isBlocked;
 
-                      // Live aggregated metrics for this vendor across all sites
-                      final vendorAssignments = _assignments.where((a) => a.vendorId == v.id).toList();
+                      // Live aggregated metrics for this vendor across active (non-cancelled) sites
+                      final vendorAssignments = SubVendorFinancialEngine.filterActiveAssignments(
+                        _assignments,
+                        vendorId: v.id,
+                      );
                       final totalSites = vendorAssignments.length;
-                      final totalKw = vendorAssignments.fold<double>(0.0, (sum, a) => sum + a.siteCapacityKw);
-                      final totalQuotation = vendorAssignments.fold<double>(0.0, (sum, a) => sum + a.effectiveSiteAmount);
-                      final totalReceivable = vendorAssignments.fold<double>(0.0, (sum, a) => sum + a.effectiveReceivedAmount);
-                      final totalLoanCredited = vendorAssignments.fold<double>(0.0, (sum, a) => sum + a.totalLoanCredited);
-                      final totalPending = vendorAssignments.fold<double>(0.0, (sum, a) => sum + a.effectiveCustomerOutstanding);
+                      final totalKw = SubVendorFinancialEngine.sumPaise(
+                        vendorAssignments,
+                        (a) => a.siteCapacityKw,
+                      );
+                      final totalQuotation = SubVendorFinancialEngine.sumPaise(
+                        vendorAssignments,
+                        (a) => a.effectiveSiteAmount,
+                      );
+                      final totalReceivable = SubVendorFinancialEngine.sumPaise(
+                        vendorAssignments,
+                        (a) => a.effectiveReceivedAmount,
+                      );
+                      final totalLoanCredited = SubVendorFinancialEngine.sumPaise(
+                        vendorAssignments,
+                        (a) => a.totalLoanCredited,
+                      );
+                      final totalPending = SubVendorFinancialEngine.sumPaise(
+                        vendorAssignments,
+                        (a) => a.effectiveCustomerOutstanding,
+                      );
 
                       return Card(
                         elevation: 0,
@@ -1977,14 +2003,16 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
     double totalLoanPending = 0.0;
     double totalOutstanding = 0.0;
 
-    for (final a in _assignments) {
-      if (_selectedVendorFilter != null && a.vendorId != _selectedVendorFilter) continue;
-      totalCash += a.totalCashReceived;
-      totalLoanCredited += a.totalLoanCredited;
-      totalLoanSanctioned += a.loanSanctionedAmount;
-      totalLoanPending += a.loanPendingCredit;
-      totalCollection += a.effectiveReceivedAmount;
-      totalOutstanding += a.effectiveCustomerOutstanding;
+    for (final a in SubVendorFinancialEngine.filterActiveAssignments(
+      _assignments,
+      vendorId: _selectedVendorFilter,
+    )) {
+      totalCash = SubVendorFinancialEngine.round2(totalCash + a.totalCashReceived);
+      totalLoanCredited = SubVendorFinancialEngine.round2(totalLoanCredited + a.totalLoanCredited);
+      totalLoanSanctioned = SubVendorFinancialEngine.round2(totalLoanSanctioned + a.loanSanctionedAmount);
+      totalLoanPending = SubVendorFinancialEngine.round2(totalLoanPending + a.loanPendingCredit);
+      totalCollection = SubVendorFinancialEngine.round2(totalCollection + a.effectiveReceivedAmount);
+      totalOutstanding = SubVendorFinancialEngine.round2(totalOutstanding + a.effectiveCustomerOutstanding);
     }
 
     final filtered = _allCustomerPayments.where((p) {
@@ -2607,14 +2635,18 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                             foregroundColor: Colors.white,
                           ),
                           onPressed: () {
-                            if (vendorAssignments.isNotEmpty) {
+                            final activeSites = SubVendorFinancialEngine.filterActiveAssignments(
+                              vendorAssignments,
+                              vendorId: v.id,
+                            );
+                            if (activeSites.isNotEmpty) {
                               showDialog(
                                 context: context,
-                                builder: (_) => SubVendorFinalSettlementCalculatorDialog(assignment: vendorAssignments.first),
+                                builder: (_) => SubVendorFinalSettlementCalculatorDialog(assignment: activeSites.first),
                               ).then((_) => _loadAllData());
                             } else {
                               ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('No sites assigned to this sub-vendor yet.')),
+                                const SnackBar(content: Text('No active sites assigned to this sub-vendor yet.')),
                               );
                             }
                           },
@@ -3163,6 +3195,24 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
               child: const Text('Save Response'),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  void _openCalculationReconciliationScreen() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => SubVendorCalculationReconciliationScreen(
+          preloadedVendors: widget.debugVendors,
+          preloadedAssignments: widget.debugAssignments,
+          preloadedMaterials: widget.debugMaterials,
+          preloadedOutwards: widget.debugOutwards,
+          preloadedPayouts: widget.debugPayouts,
+          preloadedCustomerPayments: widget.debugCustomerPayments,
+          preloadedGstRecoveries: widget.debugGstRecoveries,
+          preloadedLedgerEntries: widget.debugVendors != null ? _allLedgerEntries : null,
+          initialVendorId: _selectedVendorFilter,
         ),
       ),
     );

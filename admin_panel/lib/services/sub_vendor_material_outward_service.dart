@@ -1056,7 +1056,19 @@ class SubVendorMaterialOutwardService {
           quantity: item.quantity,
           ratePerUnit: item.unitRate,
           gstPercentage: item.gstPercentage,
+          gstMode: item.gstMode.trim().isNotEmpty ? item.gstMode : entry.gstMode,
+          taxSupplyType: item.taxSupplyType.trim().isNotEmpty ? item.taxSupplyType : entry.taxSupplyType,
+          taxCategory: item.taxCategory,
         );
+        final double effBase = item.id.isNotEmpty && (item.baseAmount > 0 || item.totalPrice > 0)
+            ? SubVendorFinancialEngine.round2(item.baseAmount)
+            : calc.baseAmount;
+        final double effGst = item.id.isNotEmpty && (item.baseAmount > 0 || item.totalPrice > 0)
+            ? SubVendorFinancialEngine.round2(item.gstAmount)
+            : calc.gstAmount;
+        final double effTotal = item.id.isNotEmpty && (item.baseAmount > 0 || item.totalPrice > 0)
+            ? SubVendorFinancialEngine.round2(item.totalPrice)
+            : calc.finalAmount;
         rows.add({
           'outward_number': entry.outwardNumber,
           'outward_date': SubVendorFinancialEngine.normalizeDate(entry.outwardDate),
@@ -1066,10 +1078,10 @@ class SubVendorMaterialOutwardService {
           'unit': item.unit,
           'quantity': item.quantity,
           'unit_rate': calc.ratePerUnit,
-          'base_amount': calc.baseAmount,
+          'base_amount': effBase,
           'gst_percentage': calc.gstPercentage,
-          'gst_amount': calc.gstAmount,
-          'total_price': calc.finalAmount,
+          'gst_amount': effGst,
+          'total_price': effTotal,
           'remarks': entry.remarks ?? '',
           // Site-link fields (null when unallocated)
           'assignment_id': entry.assignmentId,
@@ -1120,11 +1132,17 @@ class SubVendorMaterialOutwardService {
           quantity: item.quantity,
           ratePerUnit: item.unitRate,
           gstPercentage: item.gstPercentage,
+          gstMode: item.gstMode.trim().isNotEmpty ? item.gstMode : entry.gstMode,
+          taxSupplyType: item.taxSupplyType.trim().isNotEmpty ? item.taxSupplyType : entry.taxSupplyType,
+          taxCategory: item.taxCategory,
         );
+        final double effTotal = item.id.isNotEmpty && (item.baseAmount > 0 || item.totalPrice > 0)
+            ? SubVendorFinancialEngine.round2(item.totalPrice)
+            : calc.finalAmount;
         matSummary[item.materialName] =
             SubVendorFinancialEngine.round2((matSummary[item.materialName] ?? 0.0) + item.quantity);
         matValSummary[item.materialName] =
-            SubVendorFinancialEngine.round2((matValSummary[item.materialName] ?? 0.0) + calc.finalAmount);
+            SubVendorFinancialEngine.round2((matValSummary[item.materialName] ?? 0.0) + effTotal);
       }
 
       (v['transactions'] as List<Map<String, dynamic>>).add({
@@ -1154,7 +1172,19 @@ class SubVendorMaterialOutwardService {
           quantity: item.quantity,
           ratePerUnit: item.unitRate,
           gstPercentage: item.gstPercentage,
+          gstMode: item.gstMode.trim().isNotEmpty ? item.gstMode : entry.gstMode,
+          taxSupplyType: item.taxSupplyType.trim().isNotEmpty ? item.taxSupplyType : entry.taxSupplyType,
+          taxCategory: item.taxCategory,
         );
+        final double effBase = item.id.isNotEmpty && (item.baseAmount > 0 || item.totalPrice > 0)
+            ? SubVendorFinancialEngine.round2(item.baseAmount)
+            : calc.baseAmount;
+        final double effGst = item.id.isNotEmpty && (item.baseAmount > 0 || item.totalPrice > 0)
+            ? SubVendorFinancialEngine.round2(item.gstAmount)
+            : calc.gstAmount;
+        final double effTotal = item.id.isNotEmpty && (item.baseAmount > 0 || item.totalPrice > 0)
+            ? SubVendorFinancialEngine.round2(item.totalPrice)
+            : calc.finalAmount;
         final key = item.materialName.trim();
         if (!matMap.containsKey(key)) {
           matMap[key] = {
@@ -1173,9 +1203,9 @@ class SubVendorMaterialOutwardService {
 
         final m = matMap[key]!;
         m['total_quantity'] = SubVendorFinancialEngine.round2((m['total_quantity'] as double) + item.quantity);
-        m['total_taxable'] = SubVendorFinancialEngine.round2((m['total_taxable'] as double) + calc.baseAmount);
-        m['total_gst'] = SubVendorFinancialEngine.round2((m['total_gst'] as double) + calc.gstAmount);
-        m['total_value'] = SubVendorFinancialEngine.round2((m['total_value'] as double) + calc.finalAmount);
+        m['total_taxable'] = SubVendorFinancialEngine.round2((m['total_taxable'] as double) + effBase);
+        m['total_gst'] = SubVendorFinancialEngine.round2((m['total_gst'] as double) + effGst);
+        m['total_value'] = SubVendorFinancialEngine.round2((m['total_value'] as double) + effTotal);
         m['total_outwards'] = (m['total_outwards'] as int) + 1;
 
         final vBreakdown = m['vendor_breakdown'] as Map<String, double>;

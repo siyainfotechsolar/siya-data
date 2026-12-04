@@ -737,10 +737,24 @@ class _AdminMaterialOutwardScreenState extends State<AdminMaterialOutwardScreen>
                     row.materialId = picked.id;
                     row.nameCtrl.text = picked.itemName;
                     row.itemCodeCtrl.text = AdminSubVendorService.defaultItemCode(picked);
-                    row.unit = picked.unit;
+                    final upperUnit = picked.unit.trim().toUpperCase();
+                    const unitAliases = {
+                      'SETS': 'SET',
+                      'SET': 'SET',
+                      'MTRS': 'MTR',
+                      'METERS': 'MTR',
+                      'MTR': 'MTR',
+                      'NOS': 'NOS',
+                      'NO': 'NOS',
+                      'PCS': 'PCS',
+                      'KG': 'KG',
+                      'BOX': 'BOX',
+                    };
+                    row.unit = unitAliases[upperUnit] ?? 'NOS';
                     row.rateCtrl.text = picked.defaultRate.toStringAsFixed(2);
                     row.availableStock = picked.availableStock;
-                    row.gstPercentage = picked.category.toUpperCase().contains('BOS') ? 18.0 : 5.0;
+                    final cat = picked.category.toUpperCase();
+                    row.gstPercentage = (cat.contains('BOS') || cat.contains('OTHER')) ? 18.0 : 5.0;
                   });
                 }
               },
@@ -792,15 +806,19 @@ class _AdminMaterialOutwardScreenState extends State<AdminMaterialOutwardScreen>
                 const SizedBox(width: 8),
                 Expanded(
                   child: DropdownButtonFormField<String>(
-                    value: ['NOS', 'SETS', 'MTRS', 'KG', 'BOX', 'PCS'].contains(row.unit.toUpperCase())
+                    value: ['NOS', 'SET', 'MTR', 'KG', 'BOX', 'PCS'].contains(row.unit.toUpperCase())
                         ? row.unit.toUpperCase()
-                        : 'NOS',
+                        : (row.unit.toUpperCase() == 'SETS'
+                            ? 'SET'
+                            : (row.unit.toUpperCase() == 'MTRS' || row.unit.toUpperCase() == 'METERS'
+                                ? 'MTR'
+                                : 'NOS')),
                     isExpanded: true,
                     decoration: const InputDecoration(labelText: 'Unit', isDense: true, border: OutlineInputBorder()),
                     items: const [
                       DropdownMenuItem(value: 'NOS', child: Text('NOS', overflow: TextOverflow.ellipsis)),
-                      DropdownMenuItem(value: 'SETS', child: Text('SETS', overflow: TextOverflow.ellipsis)),
-                      DropdownMenuItem(value: 'MTRS', child: Text('MTRS', overflow: TextOverflow.ellipsis)),
+                      DropdownMenuItem(value: 'SET', child: Text('SET', overflow: TextOverflow.ellipsis)),
+                      DropdownMenuItem(value: 'MTR', child: Text('MTR', overflow: TextOverflow.ellipsis)),
                       DropdownMenuItem(value: 'KG', child: Text('KG', overflow: TextOverflow.ellipsis)),
                       DropdownMenuItem(value: 'BOX', child: Text('BOX', overflow: TextOverflow.ellipsis)),
                       DropdownMenuItem(value: 'PCS', child: Text('PCS', overflow: TextOverflow.ellipsis)),
@@ -842,18 +860,17 @@ class _AdminMaterialOutwardScreenState extends State<AdminMaterialOutwardScreen>
                 const SizedBox(width: 8),
                 Expanded(
                   child: DropdownButtonFormField<double>(
-                    value: [0.0, 5.0, 12.0, 18.0, 28.0].contains(row.gstPercentage)
+                    value: {0.0, 5.0, 12.0, 18.0, 28.0, row.gstPercentage}.contains(row.gstPercentage)
                         ? row.gstPercentage
                         : 5.0,
                     isExpanded: true,
                     decoration: const InputDecoration(labelText: 'GST %', isDense: true, border: OutlineInputBorder()),
-                    items: const [
-                      DropdownMenuItem(value: 0.0, child: Text('0%', overflow: TextOverflow.ellipsis)),
-                      DropdownMenuItem(value: 5.0, child: Text('5%', overflow: TextOverflow.ellipsis)),
-                      DropdownMenuItem(value: 12.0, child: Text('12%', overflow: TextOverflow.ellipsis)),
-                      DropdownMenuItem(value: 18.0, child: Text('18%', overflow: TextOverflow.ellipsis)),
-                      DropdownMenuItem(value: 28.0, child: Text('28%', overflow: TextOverflow.ellipsis)),
-                    ],
+                    items: ({0.0, 5.0, 12.0, 18.0, 28.0, row.gstPercentage}.toList()..sort())
+                        .map((slab) => DropdownMenuItem<double>(
+                              value: slab,
+                              child: Text('${slab % 1 == 0 ? slab.toStringAsFixed(0) : slab.toStringAsFixed(2)}%', overflow: TextOverflow.ellipsis),
+                            ))
+                        .toList(),
                     onChanged: row.taxCategory != 'TAXABLE'
                         ? null
                         : (v) => setState(() => row.gstPercentage = v ?? 5.0),
@@ -877,10 +894,11 @@ class _AdminMaterialOutwardScreenState extends State<AdminMaterialOutwardScreen>
   Widget _buildHistoryList() {
     final q = _searchQuery.trim().toLowerCase();
     final filtered = _outwards.where((o) {
-      if (_fromDate != null && o.outwardDate.isBefore(DateTime(_fromDate!.year, _fromDate!.month, _fromDate!.day))) {
-        return false;
-      }
-      if (_toDate != null && o.outwardDate.isAfter(DateTime(_toDate!.year, _toDate!.month, _toDate!.day, 23, 59, 59))) {
+      if (!SubVendorFinancialEngine.isWithinDateRange(
+        o.outwardDate,
+        fromDate: _fromDate,
+        toDate: _toDate,
+      )) {
         return false;
       }
       if (q.isEmpty) return true;

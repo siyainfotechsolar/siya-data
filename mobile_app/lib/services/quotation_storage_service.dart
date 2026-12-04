@@ -135,11 +135,15 @@ class QuotationStorageService {
           if (quotation.grandTotal > 0) {
             final assignments = await client
                 .from('vendor_site_assignments')
-                .select('id, payment_type, customer_paid_amount, site_capacity_kw, rate_per_kw, vendor_charges, loan_sanctioned_amount')
+                .select('id, status, payment_type, total_customer_received, customer_paid_amount, site_capacity_kw, rate_per_kw, vendor_charges, loan_sanctioned_amount')
                 .eq('customer_id', customerId);
             for (final row in (assignments as List)) {
               final assignId = row['id']?.toString();
               if (assignId == null || assignId.isEmpty) continue;
+              if ((row['status']?.toString() ?? '').trim().toLowerCase() == 'cancelled') continue;
+              final storedPaid = (row['customer_paid_amount'] as num?)?.toDouble() ?? 0.0;
+              final totRecv = (row['total_customer_received'] as num?)?.toDouble() ?? 0.0;
+              final effPaid = storedPaid > totRecv ? storedPaid : totRecv;
               final capKw = SubVendorQuotationSyncHelper.parseCapacityKw(quotation.systemCapacity) ??
                   (row['site_capacity_kw'] as num?)?.toDouble();
               final sync = SubVendorQuotationSyncHelper.compute(
@@ -148,7 +152,7 @@ class QuotationStorageService {
                 siteCapacityKw: capKw,
                 ratePerKw: (row['rate_per_kw'] as num?)?.toDouble(),
                 vendorCharges: (row['vendor_charges'] as num?)?.toDouble(),
-                customerPaidAmount: (row['customer_paid_amount'] as num?)?.toDouble() ?? 0.0,
+                customerPaidAmount: effPaid,
                 customTaxableAmount: quotation.totalSystemCost > 0 ? quotation.totalSystemCost : null,
                 customGstAmount: quotation.gstAmount >= 0 && quotation.totalSystemCost > 0 ? quotation.gstAmount : null,
                 refQuotationNo: quotation.quotationNo,

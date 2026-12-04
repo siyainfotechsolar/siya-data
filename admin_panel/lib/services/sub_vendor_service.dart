@@ -808,6 +808,7 @@ class SubVendorService {
         fetchVendorPayouts(assignment.vendorId),
         fetchCustomerPayments(assignmentId: assignment.id),
         fetchVendorGstRecoveries(assignment.vendorId),
+        fetchAssignments(vendorId: assignment.vendorId),
         () async {
           try {
             final moRes = await _client
@@ -827,7 +828,13 @@ class SubVendorService {
       final payouts = results[1] as List<VendorPayout>;
       final customerPayments = results[2] as List<VendorCustomerPayment>;
       final gstRecoveries = results[3] as List<VendorGstRecovery>;
-      final siteOutwards = results[4] as List<SubVendorMaterialOutward>;
+      final vendorAssignments = results[4] as List<VendorSiteAssignment>;
+      final siteOutwards = results[5] as List<SubVendorMaterialOutward>;
+      final bool isSingleActiveSite = SubVendorFinancialEngine.filterActiveAssignments(
+            vendorAssignments,
+            vendorId: assignment.vendorId,
+          ).length ==
+          1;
       final combinedSiteMaterials = [
         ...materials,
         ...SubVendorFinancialEngine.outwardItemsAsSiteTransactions(
@@ -840,11 +847,13 @@ class SubVendorService {
         materials: combinedSiteMaterials,
         payouts: payouts
             .where((p) =>
-                p.assignmentId == assignment.id &&
+                (p.assignmentId == assignment.id ||
+                    (isSingleActiveSite && p.assignmentId == null)) &&
                 SubVendorFinancialEngine.isDisbursedPayout(p))
             .toList(),
         customerPayments: customerPayments,
         gstRecoveries: gstRecoveries,
+        includeUnlinkedPayouts: isSingleActiveSite,
       );
     } catch (e, stack) {
       debugPrint('Error in SubVendorService.getSiteFinancialDetail: $e\n$stack');
@@ -858,10 +867,10 @@ class SubVendorService {
     String? vendorId,
     Set<String> knownRawIds = const {},
   }) async {
-    double outwardCost = 0.0;
-    double directPayments = 0.0;
-    double directAdvancesGiven = 0.0;
-    double directAdvanceRefunds = 0.0;
+    int outwardCostP = 0;
+    int directPaymentsP = 0;
+    int directAdvancesGivenP = 0;
+    int directAdvanceRefundsP = 0;
 
     final Set<String> outwardIds = {};
     final Set<String> outwardNumbers = {};
@@ -882,7 +891,8 @@ class SubVendorService {
         if (outNo.isNotEmpty) outwardNumbers.add(outNo);
         // Only count unallocated outwards (assignment_id IS NULL) in central cost
         if (map['assignment_id'] == null) {
-          outwardCost += (map['total_value'] as num?)?.toDouble() ?? 0.0;
+          outwardCostP += SubVendorFinancialEngine.toPaise(
+              (map['total_value'] as num?)?.toDouble() ?? 0.0);
         }
       }
     } catch (e) {
@@ -901,6 +911,15 @@ class SubVendorService {
       final Set<String> allKnownRefs = {...knownRawIds, ...outwardIds};
       for (final row in (ledgerRes as List<dynamic>)) {
         final map = row as Map<String, dynamic>;
+        final rowId = (map['id'] as String? ?? '');
+        if (rowId.startsWith('cp_') ||
+            rowId.startsWith('cpt_') ||
+            rowId.startsWith('a_coll_') ||
+            rowId.startsWith('vp_') ||
+            rowId.startsWith('vmt_') ||
+            rowId.startsWith('mo_')) {
+          continue;
+        }
         final refId = map['reference_id'] as String?;
         if (refId != null && allKnownRefs.contains(refId)) continue;
         final tType = (map['transaction_type'] as String? ?? '').toUpperCase();
@@ -911,13 +930,13 @@ class SubVendorService {
         final credit = (map['credit_amount'] as num?)?.toDouble() ?? 0.0;
         final debit = (map['debit_amount'] as num?)?.toDouble() ?? 0.0;
         if (tType == 'MATERIAL_PAYMENT') {
-          directPayments += debit > 0 ? debit : credit;
+          directPaymentsP += SubVendorFinancialEngine.toPaise(credit > 0.001 ? credit : debit);
         } else if (tType == 'ADVANCE_GIVEN') {
-          directAdvancesGiven += debit > 0 ? debit : credit;
+          directAdvancesGivenP += SubVendorFinancialEngine.toPaise(debit > 0.001 ? debit : credit);
         } else if (tType == 'ADVANCE_REFUND') {
-          directAdvanceRefunds += credit > 0 ? credit : debit;
+          directAdvanceRefundsP += SubVendorFinancialEngine.toPaise(credit > 0.001 ? credit : debit);
         } else if (tType == 'MATERIAL_OUTWARD') {
-          outwardCost += credit > 0 ? credit : debit;
+          outwardCostP += SubVendorFinancialEngine.toPaise(debit > 0.001 ? debit : credit);
         }
       }
     } catch (e) {
@@ -925,10 +944,10 @@ class SubVendorService {
     }
 
     return {
-      'materialOutwardCost': double.parse(outwardCost.toStringAsFixed(2)),
-      'directVendorPayments': double.parse(directPayments.toStringAsFixed(2)),
-      'directAdvancesGiven': double.parse(directAdvancesGiven.toStringAsFixed(2)),
-      'directAdvanceRefunds': double.parse(directAdvanceRefunds.toStringAsFixed(2)),
+      'materialOutwardCost': SubVendorFinancialEngine.fromPaise(outwardCostP),
+      'directVendorPayments': SubVendorFinancialEngine.fromPaise(directPaymentsP),
+      'directAdvancesGiven': SubVendorFinancialEngine.fromPaise(directAdvancesGivenP),
+      'directAdvanceRefunds': SubVendorFinancialEngine.fromPaise(directAdvanceRefundsP),
     };
   }
 
@@ -985,6 +1004,15 @@ class SubVendorService {
         final map = row as Map<String, dynamic>;
         final vid = map['vendor_id'] as String? ?? '';
         if (vid.isEmpty) continue;
+        final rowId = (map['id'] as String? ?? '');
+        if (rowId.startsWith('cp_') ||
+            rowId.startsWith('cpt_') ||
+            rowId.startsWith('a_coll_') ||
+            rowId.startsWith('vp_') ||
+            rowId.startsWith('vmt_') ||
+            rowId.startsWith('mo_')) {
+          continue;
+        }
         final refId = map['reference_id'] as String?;
         if (refId != null && allKnownRefs.contains(refId)) continue;
         final tType = (map['transaction_type'] as String? ?? '').toUpperCase();
@@ -996,13 +1024,17 @@ class SubVendorService {
         final debit = (map['debit_amount'] as num?)?.toDouble() ?? 0.0;
         final b = _bucket(vid);
         if (tType == 'MATERIAL_PAYMENT') {
-          b['directVendorPayments'] = (b['directVendorPayments'] ?? 0.0) + (debit > 0 ? debit : credit);
+          b['directVendorPayments'] = SubVendorFinancialEngine.round2(
+              (b['directVendorPayments'] ?? 0.0) + (credit > 0.001 ? credit : debit));
         } else if (tType == 'ADVANCE_GIVEN') {
-          b['directAdvancesGiven'] = (b['directAdvancesGiven'] ?? 0.0) + (debit > 0 ? debit : credit);
+          b['directAdvancesGiven'] = SubVendorFinancialEngine.round2(
+              (b['directAdvancesGiven'] ?? 0.0) + (debit > 0.001 ? debit : credit));
         } else if (tType == 'ADVANCE_REFUND') {
-          b['directAdvanceRefunds'] = (b['directAdvanceRefunds'] ?? 0.0) + (credit > 0 ? credit : debit);
+          b['directAdvanceRefunds'] = SubVendorFinancialEngine.round2(
+              (b['directAdvanceRefunds'] ?? 0.0) + (credit > 0.001 ? credit : debit));
         } else if (tType == 'MATERIAL_OUTWARD') {
-          b['materialOutwardCost'] = (b['materialOutwardCost'] ?? 0.0) + (credit > 0 ? credit : debit);
+          b['materialOutwardCost'] = SubVendorFinancialEngine.round2(
+              (b['materialOutwardCost'] ?? 0.0) + (debit > 0.001 ? debit : credit));
         }
       }
     } catch (e) {
@@ -1315,7 +1347,9 @@ class SubVendorService {
       final oldTotal = ((existing['quotation_total_amount'] as num?)?.toDouble() ??
               (existing['total_customer_site_amount'] as num?)?.toDouble() ??
               0.0);
-      final paid = (existing['customer_paid_amount'] as num?)?.toDouble() ?? 0.0;
+      final storedPaid = (existing['customer_paid_amount'] as num?)?.toDouble() ?? 0.0;
+      final totCustRecv = (existing['total_customer_received'] as num?)?.toDouble() ?? 0.0;
+      final paid = storedPaid > totCustRecv ? storedPaid : totCustRecv;
       final existingCapacity = (existing['site_capacity_kw'] as num?)?.toDouble();
       final existingRate = (existing['rate_per_kw'] as num?)?.toDouble();
       final existingVendorCharges = (existing['vendor_charges'] as num?)?.toDouble();
@@ -1495,22 +1529,47 @@ class SubVendorService {
         fetchVendorPayouts(assignment.vendorId),
         fetchCustomerPayments(assignmentId: assignment.id),
         fetchVendorGstRecoveries(assignment.vendorId),
+        fetchAssignments(vendorId: assignment.vendorId),
+        () async {
+          try {
+            final moRes = await _client
+                .from('sub_vendor_material_outwards')
+                .select('*, sub_vendor_material_outward_items(*)')
+                .eq('assignment_id', assignment.id)
+                .eq('status', 'Active');
+            return (moRes as List<dynamic>)
+                .map((e) => SubVendorMaterialOutward.fromJson(e as Map<String, dynamic>))
+                .toList();
+          } catch (_) {
+            return <SubVendorMaterialOutward>[];
+          }
+        }(),
       ]);
       final materials = results[0] as List<VendorMaterialTransaction>;
       final payouts = results[1] as List<VendorPayout>;
       final payments = results[2] as List<VendorCustomerPayment>;
       final gstRecoveries = results[3] as List<VendorGstRecovery>;
+      final vendorAssignments = results[4] as List<VendorSiteAssignment>;
+      final siteOutwards = results[5] as List<SubVendorMaterialOutward>;
+      final bool isSingleActiveSite = SubVendorFinancialEngine.filterActiveAssignments(
+            vendorAssignments,
+            vendorId: assignment.vendorId,
+          ).length ==
+          1;
 
       return SubVendorSettlement.compute(
         assignment: assignment,
         materials: materials,
+        materialOutwards: siteOutwards,
         previousPayouts: payouts
             .where((p) =>
-                p.assignmentId == assignment.id &&
+                (p.assignmentId == assignment.id ||
+                    (isSingleActiveSite && p.assignmentId == null)) &&
                 SubVendorFinancialEngine.isDisbursedPayout(p))
             .toList(),
         customerPayments: payments,
         gstRecoveries: gstRecoveries,
+        includeUnlinkedPayouts: isSingleActiveSite,
         settlementMode: settlementMode,
         expectedLoanPercent: expectedLoanPercent,
         use7030GstRule: use7030GstRule,

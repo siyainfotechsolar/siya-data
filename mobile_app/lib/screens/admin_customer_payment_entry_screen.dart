@@ -504,8 +504,13 @@ class _AdminCustomerPaymentEntryScreenState
   Widget _buildHistory() {
     final q = _searchQuery.trim().toLowerCase();
     final filtered = _payments.where((p) {
-      if (_fromDate != null && p.paymentDate.isBefore(DateTime(_fromDate!.year, _fromDate!.month, _fromDate!.day))) return false;
-      if (_toDate != null && p.paymentDate.isAfter(DateTime(_toDate!.year, _toDate!.month, _toDate!.day, 23, 59, 59))) return false;
+      if (!SubVendorFinancialEngine.isWithinDateRange(
+        p.paymentDate,
+        fromDate: _fromDate,
+        toDate: _toDate,
+      )) {
+        return false;
+      }
       if (q.isEmpty) return true;
       return '${p.customerName ?? ''} ${p.consumerNo ?? ''} ${p.vendorName ?? ''} ${p.receiptNumber ?? ''} ${p.referenceNumber ?? ''} ${p.remarks ?? ''}'
           .toLowerCase()

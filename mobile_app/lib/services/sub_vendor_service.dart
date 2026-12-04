@@ -14,63 +14,103 @@ class SubVendorService {
     }
   }
 
+  static String _lastTenDigits(String raw) {
+    final digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
+    return digits.length > 10 ? digits.substring(digits.length - 10) : digits;
+  }
+
+  /// Paginates PostgREST queries in 1000-row batches so no records are silently dropped.
+  static Future<List<Map<String, dynamic>>> _fetchAllPages(
+    Future<List<dynamic>> Function(int from, int to) pageLoader, {
+    int pageSize = 1000,
+  }) async {
+    final List<Map<String, dynamic>> all = [];
+    int offset = 0;
+    while (true) {
+      final page = await pageLoader(offset, offset + pageSize - 1);
+      for (final row in page) {
+        all.add(Map<String, dynamic>.from(row as Map));
+      }
+      if (page.length < pageSize) break;
+      offset += pageSize;
+    }
+    return all;
+  }
+
   // ============================================================================
   // 1. SUB-VENDOR PROFILE RESOLUTION
   // ============================================================================
 
-  /// Fetch sub-vendor profile associated with the currently signed-in user
-  static Future<SubVendor?> fetchCurrentVendorProfile() async {
+  /// Fetch sub-vendor profile associated with the currently signed-in user.
+  /// Resolves auth_user_id -> email -> normalized 10-digit mobile via
+  /// SECURITY DEFINER RPC `get_or_link_my_sub_vendor()` first, falling back cleanly.
+  static Future<SubVendor?> fetchCurrentVendorProfile({
+    bool rethrowOnError = false,
+  }) async {
     final client = _client;
     if (client == null) return null;
     final user = SupabaseService.currentUser;
     if (user == null) return null;
 
     try {
+      // 0. Preferred: SECURITY DEFINER RPC (bypasses RLS catch-22 on unlinked rows & self-links)
+      try {
+        final rpcRes = await client.rpc('get_or_link_my_sub_vendor');
+        if (rpcRes is List && rpcRes.isNotEmpty) {
+          return SubVendor.fromJson(Map<String, dynamic>.from(rpcRes.first as Map));
+        }
+        if (rpcRes is Map && rpcRes.isNotEmpty) {
+          return SubVendor.fromJson(Map<String, dynamic>.from(rpcRes));
+        }
+      } catch (rpcErr) {
+        debugPrint('Notice: get_or_link_my_sub_vendor fallback ($rpcErr)');
+      }
+
       // 1. Try match by auth_user_id
-      final response = await client
+      final byUid = await client
           .from('sub_vendors')
           .select('*')
           .eq('auth_user_id', user.id)
-          .maybeSingle();
-
-      if (response != null) {
-        return SubVendor.fromJson(response as Map<String, dynamic>);
+          .limit(1);
+      if ((byUid as List).isNotEmpty) {
+        return SubVendor.fromJson(Map<String, dynamic>.from(byUid.first as Map));
       }
 
-      // 2. Fallback: match by email or mobile
-      final userEmail = user.email;
-      if (userEmail != null && userEmail.trim().isNotEmpty) {
+      // 2. Fallback: case-insensitive email match
+      final userEmail = user.email?.trim() ?? '';
+      if (userEmail.isNotEmpty) {
         final byEmail = await client
             .from('sub_vendors')
             .select('*')
-            .eq('email', userEmail.trim().toLowerCase())
-            .maybeSingle();
-        if (byEmail != null) {
-          return SubVendor.fromJson(byEmail as Map<String, dynamic>);
+            .ilike('email', userEmail)
+            .limit(1);
+        if ((byEmail as List).isNotEmpty) {
+          return SubVendor.fromJson(Map<String, dynamic>.from(byEmail.first as Map));
         }
       }
 
-      // 3. Fallback: match by profiles.mobile
+      // 3. Fallback: match by normalized profiles.mobile
       final profileRes = await client
           .from('profiles')
           .select('mobile')
           .eq('id', user.id)
           .maybeSingle();
-      final mobile = profileRes?['mobile'] as String?;
-      if (mobile != null && mobile.trim().isNotEmpty) {
+      final normMobile = _lastTenDigits(profileRes?['mobile']?.toString() ?? '');
+      if (normMobile.length == 10) {
         final byMobile = await client
             .from('sub_vendors')
             .select('*')
-            .eq('mobile', mobile.trim())
-            .maybeSingle();
-        if (byMobile != null) {
-          return SubVendor.fromJson(byMobile as Map<String, dynamic>);
+            .ilike('mobile', '%$normMobile')
+            .limit(1);
+        if ((byMobile as List).isNotEmpty) {
+          return SubVendor.fromJson(Map<String, dynamic>.from(byMobile.first as Map));
         }
       }
 
       return null;
     } catch (e) {
       debugPrint('Error in SubVendorService.fetchCurrentVendorProfile: $e');
+      if (rethrowOnError) rethrow;
       return null;
     }
   }
@@ -79,28 +119,27 @@ class SubVendorService {
   // 2. SITE ASSIGNMENTS
   // ============================================================================
 
-  /// Fetch site assignments for a specific sub-vendor (enforced by RLS)
+  /// Fetch site assignments for a specific sub-vendor (enforced by RLS, paginated)
   static Future<List<VendorSiteAssignment>> fetchAssignments({
     required String vendorId,
     String? status,
+    bool rethrowOnError = false,
   }) async {
     final client = _client;
     if (client == null) return [];
     try {
-      var query = client
-          .from('vendor_site_assignments')
-          .select('*, consumer_records!customer_id(*)')
-          .eq('vendor_id', vendorId);
+      final data = await _fetchAllPages((from, to) {
+        var query = client
+            .from('vendor_site_assignments')
+            .select('*, consumer_records!customer_id(*)')
+            .eq('vendor_id', vendorId);
+        if (status != null && status != 'All') {
+          query = query.eq('status', status);
+        }
+        return query.order('assigned_date', ascending: false).range(from, to);
+      });
 
-      if (status != null && status != 'All') {
-        query = query.eq('status', status);
-      }
-
-      final response = await query.order('assigned_date', ascending: false);
-      final List<dynamic> data = response as List<dynamic>;
-
-      return data.map((json) {
-        final map = Map<String, dynamic>.from(json as Map);
+      return data.map((map) {
         if (map['consumer_records'] == null && map['customer'] is Map) {
           map['consumer_records'] = map['customer'];
         }
@@ -115,6 +154,7 @@ class SubVendorService {
       }).toList();
     } catch (e, stack) {
       debugPrint('Error in SubVendorService.fetchAssignments: $e\n$stack');
+      if (rethrowOnError) rethrow;
       return [];
     }
   }
@@ -123,28 +163,27 @@ class SubVendorService {
   // 3. DYNAMIC MATERIAL TRANSACTIONS (ISSUES & RETURNS)
   // ============================================================================
 
-  /// Fetch dynamic material transactions for a vendor or specific site
+  /// Fetch dynamic material transactions for a vendor or specific site (paginated)
   static Future<List<VendorMaterialTransaction>> fetchVendorMaterials(
     String vendorId, {
     String? assignmentId,
+    bool rethrowOnError = false,
   }) async {
     final client = _client;
     if (client == null) return [];
     try {
-      var query = client
-          .from('vendor_material_transactions')
-          .select('*, customer:consumer_records(name, consumer_no)')
-          .eq('vendor_id', vendorId);
+      final data = await _fetchAllPages((from, to) {
+        var query = client
+            .from('vendor_material_transactions')
+            .select('*, customer:consumer_records(name, consumer_no)')
+            .eq('vendor_id', vendorId);
+        if (assignmentId != null && assignmentId.isNotEmpty) {
+          query = query.eq('assignment_id', assignmentId);
+        }
+        return query.order('transaction_date', ascending: false).range(from, to);
+      });
 
-      if (assignmentId != null && assignmentId.isNotEmpty) {
-        query = query.eq('assignment_id', assignmentId);
-      }
-
-      final response = await query.order('transaction_date', ascending: false);
-      final List<dynamic> data = response as List<dynamic>;
-
-      return data.map((json) {
-        final map = Map<String, dynamic>.from(json as Map);
+      return data.map((map) {
         if (map['customer'] != null && map['customer'] is Map) {
           final cust = map['customer'] as Map;
           map['customer_name'] = cust['name'] ?? cust['customer_name'];
@@ -154,37 +193,41 @@ class SubVendorService {
       }).toList();
     } catch (e, stack) {
       debugPrint('Error in SubVendorService.fetchVendorMaterials: $e\n$stack');
+      if (rethrowOnError) rethrow;
       return [];
     }
   }
 
-  /// Fetch Material Outward Dispatches (both Active and Cancelled for Spec 15 audit transparency)
-  /// with linked Site / Consumer info when available.
-  static Future<List<SubVendorMaterialOutward>> fetchVendorMaterialOutwards(String vendorId) async {
+  /// Fetch Material Outward Dispatches (Active + Cancelled for audit transparency, paginated)
+  static Future<List<SubVendorMaterialOutward>> fetchVendorMaterialOutwards(
+    String vendorId, {
+    bool rethrowOnError = false,
+  }) async {
     final client = _client;
     if (client == null) return [];
     try {
-      dynamic response;
-      try {
-        response = await client
-            .from('sub_vendor_material_outwards')
-            .select('*, sub_vendor_material_outward_items(*), vendor_site_assignments(id, customer_id, payment_type, loan_bank_name, consumer_records(name, consumer_no))')
-            .eq('vendor_id', vendorId)
-            .order('outward_date', ascending: false);
-      } catch (_) {
-        response = await client
-            .from('sub_vendor_material_outwards')
-            .select('*, sub_vendor_material_outward_items(*)')
-            .eq('vendor_id', vendorId)
-            .order('outward_date', ascending: false);
-      }
+      final data = await _fetchAllPages((from, to) async {
+        try {
+          return await client
+              .from('sub_vendor_material_outwards')
+              .select('*, sub_vendor_material_outward_items(*), vendor_site_assignments(id, customer_id, payment_type, loan_bank_name, consumer_records(name, consumer_no))')
+              .eq('vendor_id', vendorId)
+              .order('outward_date', ascending: false)
+              .range(from, to);
+        } catch (_) {
+          return await client
+              .from('sub_vendor_material_outwards')
+              .select('*, sub_vendor_material_outward_items(*)')
+              .eq('vendor_id', vendorId)
+              .order('outward_date', ascending: false)
+              .range(from, to);
+        }
+      });
 
-      final List<dynamic> data = response as List<dynamic>;
-      return data
-          .map((json) => SubVendorMaterialOutward.fromJson(Map<String, dynamic>.from(json as Map)))
-          .toList();
+      return data.map((map) => SubVendorMaterialOutward.fromJson(map)).toList();
     } catch (e, stack) {
       debugPrint('Error in SubVendorService.fetchVendorMaterialOutwards: $e\n$stack');
+      if (rethrowOnError) rethrow;
       return [];
     }
   }
@@ -245,24 +288,29 @@ class SubVendorService {
   static Future<List<SubVendorAccountLedgerEntry>> fetchVendorLedgerEntries(
     String vendorId, {
     List<SubVendorMaterialOutward>? preloadedOutwards,
+    List<VendorMaterialTransaction>? preloadedSiteMaterials,
+    bool includeSiteMaterials = false,
+    bool rethrowOnError = false,
   }) async {
     final client = _client;
     if (client == null) return [];
     try {
-      final response = await client
-          .from('sub_vendor_account_ledger')
-          .select('*')
-          .eq('vendor_id', vendorId)
-          .order('transaction_date', ascending: true)
-          .order('created_at', ascending: true);
-      final List<dynamic> data = response as List<dynamic>;
+      final data = await _fetchAllPages((from, to) {
+        return client
+            .from('sub_vendor_account_ledger')
+            .select('*')
+            .eq('vendor_id', vendorId)
+            .order('transaction_date', ascending: true)
+            .order('created_at', ascending: true)
+            .range(from, to);
+      });
       final directRows = data
           .map((e) => SubVendorFinancialEngine.normalizeLedgerEntryPolarity(
-                SubVendorAccountLedgerEntry.fromJson(Map<String, dynamic>.from(e as Map)),
+                SubVendorAccountLedgerEntry.fromJson(e),
               ))
           .toList();
 
-      final outwards = preloadedOutwards ?? await fetchVendorMaterialOutwards(vendorId);
+      final outwards = preloadedOutwards ?? await fetchVendorMaterialOutwards(vendorId, rethrowOnError: rethrowOnError);
       final Set<String> mirroredRefIds = {
         for (final e in directRows)
           if (e.referenceId != null && e.referenceId!.isNotEmpty) e.referenceId!,
@@ -281,6 +329,10 @@ class SubVendorService {
           continue;
         }
         if (o.totalValue <= 0) continue;
+        final base = 'Material Outward Dispatch (${o.totalItems} items, Qty: ${o.totalQuantity})';
+        final part = (o.customerName != null && o.customerName!.trim().isNotEmpty)
+            ? '$base | Site: ${o.customerName}'
+            : base;
         combined.add(SubVendorAccountLedgerEntry(
           id: 'mo_${o.id}',
           vendorId: o.vendorId,
@@ -292,34 +344,76 @@ class SubVendorService {
           referenceNumber: o.outwardNumber,
           referenceId: o.id,
           paymentMode: 'Inventory',
-          particulars: 'Material Outward Dispatch (${o.totalItems} items, Qty: ${o.totalQuantity})',
+          particulars: part,
+          taxableAmount: o.subtotal,
+          gstAmount: o.totalGst,
+          cgstAmount: o.totalCgst,
+          sgstAmount: o.totalSgst,
+          igstAmount: o.totalIgst,
           remarks: o.remarks,
           status: o.status,
           createdAt: o.createdAt ?? o.outwardDate,
           updatedAt: o.updatedAt,
         ));
+        mirroredRefIds.add(o.id);
       }
 
-      combined.sort((a, b) {
-        final dCmp = SubVendorFinancialEngine.normalizeDate(a.transactionDate)
-            .compareTo(SubVendorFinancialEngine.normalizeDate(b.transactionDate));
-        if (dCmp != 0) return dCmp;
-        return (a.createdAt ?? a.transactionDate).compareTo(b.createdAt ?? b.transactionDate);
-      });
+      if (includeSiteMaterials) {
+        final siteMaterials = preloadedSiteMaterials ?? await fetchVendorMaterials(vendorId, rethrowOnError: rethrowOnError);
+        for (final vmt in siteMaterials) {
+          if (!vmt.isActive || vmt.isReceiptAck) continue;
+          if (vmt.totalAmount <= 0) continue;
+          final synthId = 'vmt_${vmt.id}';
+          if (mirroredRefIds.contains(vmt.id) || combined.any((e) => e.id == synthId)) {
+            continue;
+          }
+          combined.add(SubVendorAccountLedgerEntry(
+            id: synthId,
+            vendorId: vmt.vendorId,
+            vendorName: '',
+            transactionDate: vmt.transactionDate,
+            transactionType: vmt.isReturn ? 'MATERIAL_PAYMENT' : 'MATERIAL_OUTWARD',
+            category: 'MATERIAL',
+            creditAmount: vmt.isReturn ? vmt.totalAmount : 0.0,
+            debitAmount: vmt.isReturn ? 0.0 : vmt.totalAmount,
+            referenceNumber: vmt.challanNumber ?? vmt.invoiceNumber ?? 'SITE-${vmt.assignmentId.length >= 8 ? vmt.assignmentId.substring(0, 8) : vmt.assignmentId}',
+            referenceId: vmt.id,
+            paymentMode: 'Inventory',
+            particulars: vmt.isReturn
+                ? 'Site Material Return: ${vmt.itemName} (${vmt.quantity} ${vmt.unit})'
+                : 'Site Material Given: ${vmt.itemName} (${vmt.quantity} ${vmt.unit})',
+            taxableAmount: vmt.taxableAmount,
+            gstAmount: vmt.gstAmount,
+            remarks: vmt.remarks,
+            status: 'Active',
+            createdAt: vmt.createdAt ?? vmt.transactionDate,
+          ));
+          mirroredRefIds.add(vmt.id);
+        }
+      }
+
+      final deduped = SubVendorFinancialEngine.deduplicateById(combined, (e) => e.id)
+        ..sort((a, b) {
+          final dCmp = SubVendorFinancialEngine.normalizeDate(a.transactionDate)
+              .compareTo(SubVendorFinancialEngine.normalizeDate(b.transactionDate));
+          if (dCmp != 0) return dCmp;
+          return (a.createdAt ?? a.transactionDate).compareTo(b.createdAt ?? b.transactionDate);
+        });
 
       int runningPaise = 0;
-      for (var i = 0; i < combined.length; i++) {
-        final e = combined[i];
+      for (var i = 0; i < deduped.length; i++) {
+        final e = deduped[i];
         if (e.isActive) {
           runningPaise += SubVendorFinancialEngine.toPaise(e.creditAmount) -
               SubVendorFinancialEngine.toPaise(e.debitAmount);
         }
-        combined[i] = e.copyWith(runningBalance: SubVendorFinancialEngine.fromPaise(runningPaise));
+        deduped[i] = e.copyWith(runningBalance: SubVendorFinancialEngine.fromPaise(runningPaise));
       }
 
-      return combined;
+      return deduped;
     } catch (e) {
       debugPrint('Notice: fetchVendorLedgerEntries check ($e)');
+      if (rethrowOnError) rethrow;
       return [];
     }
   }
@@ -327,6 +421,24 @@ class SubVendorService {
   // ============================================================================
   // 5. FINANCIAL CALCULATIONS & SUMMARIES
   // ============================================================================
+
+  /// Fetch GST recoveries (Approved / Collected) for a Sub-Vendor.
+  static Future<List<VendorGstRecovery>> fetchVendorGstRecoveries(String vendorId) async {
+    final client = _client;
+    if (client == null) return [];
+    try {
+      final gstRes = await client
+          .from('vendor_gst_recoveries')
+          .select('*')
+          .eq('vendor_id', vendorId);
+      return (gstRes as List<dynamic>)
+          .map((e) => VendorGstRecovery.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+    } catch (e) {
+      debugPrint('Notice: fetchVendorGstRecoveries check ($e)');
+      return [];
+    }
+  }
 
   /// Fetch comprehensive financial summary for a Sub-Vendor
   static Future<VendorFinancialSummary> fetchVendorSummary(String vendorId) async {
@@ -360,17 +472,7 @@ class SubVendorService {
         assignments: assignments,
       );
 
-      try {
-        final gstRes = await client
-            .from('vendor_gst_recoveries')
-            .select('*')
-            .eq('vendor_id', vendorId);
-        gstRecoveries = (gstRes as List<dynamic>)
-            .map((e) => VendorGstRecovery.fromJson(e as Map<String, dynamic>))
-            .toList();
-      } catch (e) {
-        debugPrint('Notice: fetchVendorSummary gst recoveries check ($e)');
-      }
+      gstRecoveries = await fetchVendorGstRecoveries(vendorId);
 
       try {
         final moRes = await client
@@ -385,7 +487,10 @@ class SubVendorService {
         debugPrint('Notice: fetchVendorSummary outwards check ($e)');
       }
 
-      ledgerEntries = await fetchVendorLedgerEntries(vendorId);
+      ledgerEntries = await fetchVendorLedgerEntries(
+        vendorId,
+        preloadedOutwards: materialOutwards,
+      );
     }
 
     return VendorFinancialSummary.compute(
@@ -439,24 +544,23 @@ class SubVendorService {
     String vendorId, {
     String? assignmentId,
     List<VendorSiteAssignment>? assignments,
+    bool rethrowOnError = false,
   }) async {
     final client = _client;
     if (client == null) return [];
     try {
-      var query = client
-          .from('vendor_customer_payments')
-          .select('*, customer:consumer_records(name, consumer_no)')
-          .eq('vendor_id', vendorId);
+      final data = await _fetchAllPages((from, to) {
+        var query = client
+            .from('vendor_customer_payments')
+            .select('*, customer:consumer_records(name, consumer_no)')
+            .eq('vendor_id', vendorId);
+        if (assignmentId != null && assignmentId.isNotEmpty) {
+          query = query.eq('assignment_id', assignmentId);
+        }
+        return query.order('payment_date', ascending: false).range(from, to);
+      });
 
-      if (assignmentId != null && assignmentId.isNotEmpty) {
-        query = query.eq('assignment_id', assignmentId);
-      }
-
-      final response = await query.order('payment_date', ascending: false);
-      final List<dynamic> data = response as List<dynamic>;
-
-      final payments = data.map((json) {
-        final map = Map<String, dynamic>.from(json as Map);
+      final payments = data.map((map) {
         if (map['customer'] != null && map['customer'] is Map) {
           final cust = map['customer'] as Map;
           map['customer_name'] = cust['name'] ?? cust['customer_name'];
@@ -479,26 +583,38 @@ class SubVendorService {
             .toList();
 
         if (customerIds.isNotEmpty) {
-          final assignByCustomer = <String, VendorSiteAssignment>{
-            for (final a in targetSites) a.customerId: a,
-          };
-          final cptRes = await client
-              .from('customer_payment_transactions')
-              .select('id, customer_id, amount, payment_date, payment_mode, payment_type, reference_number, remarks, status, deleted, verification_status, created_at')
-              .inFilter('customer_id', customerIds)
-              .order('payment_date', ascending: false);
+          final assignsByCustomer = <String, List<VendorSiteAssignment>>{};
+          for (final a in targetSites) {
+            assignsByCustomer.putIfAbsent(a.customerId, () => []).add(a);
+          }
 
-          for (final raw in (cptRes as List<dynamic>)) {
-            final row = Map<String, dynamic>.from(raw as Map);
+          final List<Map<String, dynamic>> cptRows = [];
+          for (var i = 0; i < customerIds.length; i += 40) {
+            final chunk = customerIds.sublist(
+              i,
+              i + 40 > customerIds.length ? customerIds.length : i + 40,
+            );
+            final chunkData = await _fetchAllPages((from, to) {
+              return client
+                  .from('customer_payment_transactions')
+                  .select('id, customer_id, amount, payment_date, payment_mode, payment_type, reference_number, remarks, status, deleted, verification_status, created_at')
+                  .inFilter('customer_id', chunk)
+                  .order('payment_date', ascending: false)
+                  .range(from, to);
+            });
+            cptRows.addAll(chunkData);
+          }
+
+          for (final row in cptRows) {
             final statusRaw = (row['status'] as String? ?? 'Valid').trim();
             final deleted = row['deleted'] == true;
             final verStatus = (row['verification_status'] as String? ?? 'Pending').trim();
             final amt = (row['amount'] as num?)?.toDouble() ?? 0.0;
             final custId = row['customer_id']?.toString() ?? '';
-            final a = assignByCustomer[custId];
-            if (amt <= 0 || a == null) continue;
+            final custAssigns = assignsByCustomer[custId];
+            if (amt <= 0 || custAssigns == null || custAssigns.isEmpty) continue;
+            final a = custAssigns.first;
 
-            // Reflect Admin additions, edits, and cancellations transparently (read-only).
             final String resolvedStatus;
             if (deleted || statusRaw.toLowerCase() == 'cancelled') {
               resolvedStatus = 'Cancelled';
@@ -527,7 +643,11 @@ class SubVendorService {
                 return true;
               }
               return (existing.amount - amt).abs() < 0.01 &&
-                  existing.paymentDate.difference(pDate).inDays.abs() <= 1;
+                  SubVendorFinancialEngine.normalizeDate(existing.paymentDate)
+                          .difference(SubVendorFinancialEngine.normalizeDate(pDate))
+                          .inDays
+                          .abs() <=
+                      1;
             });
             if (isDuplicate) continue;
 
@@ -560,9 +680,10 @@ class SubVendorService {
         debugPrint('Notice: CRM customer_payment_transactions merge skipped ($cptErr)');
       }
 
-      return payments;
+      return SubVendorFinancialEngine.deduplicateById(payments, (e) => e.id);
     } catch (e, stack) {
       debugPrint('Error in SubVendorService.fetchCustomerPayments: $e\n$stack');
+      if (rethrowOnError) rethrow;
       return [];
     }
   }
@@ -885,6 +1006,17 @@ class SubVendorService {
 
     final outwardId = rpcRes?['id']?.toString() ?? 'out_${DateTime.now().millisecondsSinceEpoch}';
     final outwardNumber = rpcRes?['outward_number']?.toString() ?? 'OUT-${DateTime.now().millisecondsSinceEpoch}';
+    if (rpcRes?['id'] != null) {
+      try {
+        await client.from('sub_vendor_material_outwards').update({
+          'tax_supply_type': normSupply,
+          'gst_mode': normMode,
+          'gst_invoice_issued': gstInvoiceIssued,
+          if (assignmentId != null && assignmentId.isNotEmpty) 'assignment_id': assignmentId,
+          if (customerId != null && customerId.isNotEmpty) 'customer_id': customerId,
+        }).eq('id', outwardId);
+      } catch (_) {}
+    }
     return SubVendorMaterialOutward(
       id: outwardId,
       outwardNumber: outwardNumber,

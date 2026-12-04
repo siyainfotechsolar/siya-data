@@ -176,7 +176,16 @@ class SubVendorMaterialOutwardPdfService {
                       quantity: item.quantity,
                       ratePerUnit: item.unitRate,
                       gstPercentage: item.gstPercentage,
+                      gstMode: item.gstMode.trim().isNotEmpty ? item.gstMode : outward.gstMode,
+                      taxSupplyType: item.taxSupplyType.trim().isNotEmpty
+                          ? item.taxSupplyType
+                          : outward.taxSupplyType,
+                      taxCategory: item.taxCategory,
                     );
+                    final hasSnap = item.id.isNotEmpty && (item.baseAmount > 0 || item.totalPrice > 0);
+                    final baseAmt = hasSnap ? SubVendorFinancialEngine.round2(item.baseAmount) : rowCalc.baseAmount;
+                    final gstAmt = hasSnap ? SubVendorFinancialEngine.round2(item.gstAmount) : rowCalc.gstAmount;
+                    final totalAmt = hasSnap ? SubVendorFinancialEngine.round2(item.totalPrice) : rowCalc.finalAmount;
                     return pw.TableRow(
                       decoration: pw.BoxDecoration(color: idx.isEven ? slateLight : PdfColors.white),
                       children: [
@@ -185,10 +194,10 @@ class SubVendorMaterialOutwardPdfService {
                         _buildTableCell(item.quantity.toStringAsFixed(2), align: pw.TextAlign.right),
                         _buildTableCell(item.unit, align: pw.TextAlign.center),
                         _buildTableCell(rowCalc.ratePerUnit.toStringAsFixed(2), align: pw.TextAlign.right),
-                        _buildTableCell(rowCalc.baseAmount.toStringAsFixed(2), align: pw.TextAlign.right),
+                        _buildTableCell(baseAmt.toStringAsFixed(2), align: pw.TextAlign.right),
                         _buildTableCell('${rowCalc.gstPercentage.toStringAsFixed(0)}%', align: pw.TextAlign.center),
-                        _buildTableCell(rowCalc.gstAmount.toStringAsFixed(2), align: pw.TextAlign.right),
-                        _buildTableCell(rowCalc.finalAmount.toStringAsFixed(2), align: pw.TextAlign.right),
+                        _buildTableCell(gstAmt.toStringAsFixed(2), align: pw.TextAlign.right),
+                        _buildTableCell(totalAmt.toStringAsFixed(2), align: pw.TextAlign.right),
                       ],
                     );
                   }),
@@ -357,7 +366,16 @@ class SubVendorMaterialOutwardPdfService {
                       quantity: item.quantity,
                       ratePerUnit: item.unitRate,
                       gstPercentage: item.gstPercentage,
+                      gstMode: item.gstMode.trim().isNotEmpty ? item.gstMode : e.gstMode,
+                      taxSupplyType: item.taxSupplyType.trim().isNotEmpty
+                          ? item.taxSupplyType
+                          : e.taxSupplyType,
+                      taxCategory: item.taxCategory,
                     );
+                    final hasSnap = item.id.isNotEmpty && (item.baseAmount > 0 || item.totalPrice > 0);
+                    final baseAmt = hasSnap ? SubVendorFinancialEngine.round2(item.baseAmount) : calc.baseAmount;
+                    final gstAmt = hasSnap ? SubVendorFinancialEngine.round2(item.gstAmount) : calc.gstAmount;
+                    final totalAmt = hasSnap ? SubVendorFinancialEngine.round2(item.totalPrice) : calc.finalAmount;
                     return {
                       'outward_number': e.outwardNumber,
                       'date': _dateFormat.format(e.outwardDate),
@@ -365,10 +383,10 @@ class SubVendorMaterialOutwardPdfService {
                       'site': siteLabel,
                       'material': '${item.materialName} (${item.unit})',
                       'qty': item.quantity.toStringAsFixed(2),
-                      'base': calc.baseAmount.toStringAsFixed(2),
+                      'base': baseAmt.toStringAsFixed(2),
                       'gst_pct': '${calc.gstPercentage.toStringAsFixed(0)}%',
-                      'gst_amt': calc.gstAmount.toStringAsFixed(2),
-                      'total': calc.finalAmount.toStringAsFixed(2),
+                      'gst_amt': gstAmt.toStringAsFixed(2),
+                      'total': totalAmt.toStringAsFixed(2),
                     };
                   });
                 }).toList().asMap().entries.map((entry) {
@@ -652,7 +670,13 @@ class SubVendorMaterialOutwardPdfService {
           quantity: item.quantity,
           ratePerUnit: item.unitRate,
           gstPercentage: item.gstPercentage,
+          gstMode: item.gstMode.trim().isNotEmpty ? item.gstMode : e.gstMode,
+          taxSupplyType: item.taxSupplyType.trim().isNotEmpty
+              ? item.taxSupplyType
+              : e.taxSupplyType,
+          taxCategory: item.taxCategory,
         );
+        final hasSnap = item.id.isNotEmpty && (item.baseAmount > 0 || item.totalPrice > 0);
         rows.add([
           e.outwardNumber,
           _dateFormat.format(e.outwardDate),
@@ -661,10 +685,10 @@ class SubVendorMaterialOutwardPdfService {
           item.unit,
           item.quantity,
           calc.ratePerUnit,
-          calc.baseAmount,
+          hasSnap ? SubVendorFinancialEngine.round2(item.baseAmount) : calc.baseAmount,
           calc.gstPercentage,
-          calc.gstAmount,
-          calc.finalAmount,
+          hasSnap ? SubVendorFinancialEngine.round2(item.gstAmount) : calc.gstAmount,
+          hasSnap ? SubVendorFinancialEngine.round2(item.totalPrice) : calc.finalAmount,
           e.remarks ?? '',
         ]);
       }

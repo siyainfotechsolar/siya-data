@@ -153,9 +153,10 @@ class UnifiedSubVendorMaterialBuilder {
     int siteEntryCount = 0;
     int outwardDispatchCount = 0;
 
-    // 1. Site-wise Material Issues & Returns
-    for (final m in siteMaterials) {
+    // 1. Site-wise Material Issues & Returns (Active, non-acknowledgement only, deduplicated by id)
+    for (final m in SubVendorFinancialEngine.deduplicateById(siteMaterials, (e) => e.id)) {
       if (vendorIdFilter != null && m.vendorId != vendorIdFilter) continue;
+      if (!m.isActive || m.isReceiptAck) continue;
       if (m.id.isNotEmpty) knownSiteIds.add(m.id);
 
       final isRet = m.isReturn;
@@ -192,8 +193,8 @@ class UnifiedSubVendorMaterialBuilder {
       );
     }
 
-    // 2. Warehouse Material Outwards (Active only) with item-level expansion
-    for (final o in materialOutwards) {
+    // 2. Warehouse Material Outwards (Active only, deduplicated) with item-level expansion
+    for (final o in SubVendorFinancialEngine.deduplicateById(materialOutwards, (e) => e.id)) {
       if (vendorIdFilter != null && o.vendorId != vendorIdFilter) continue;
       if (!o.isActive) continue;
       if (o.id.isNotEmpty) knownOutwardIds.add(o.id);
@@ -253,7 +254,10 @@ class UnifiedSubVendorMaterialBuilder {
             unitRate: o.totalQuantity > 0
                 ? double.parse(((o.subtotal > 0 ? o.subtotal : o.totalValue) / o.totalQuantity).toStringAsFixed(2))
                 : o.totalValue,
-            gstRate: 0.0,
+            gstRate: SubVendorFinancialEngine.inferGstRateFromHeader(
+              taxable: o.subtotal > 0 ? o.subtotal : o.totalValue,
+              gstAmount: o.totalGst,
+            ),
             taxableAmount: o.subtotal > 0 ? o.subtotal : o.totalValue,
             gstAmount: o.totalGst,
             totalAmount: o.totalValue,

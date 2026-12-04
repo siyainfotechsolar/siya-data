@@ -163,18 +163,40 @@ class SubVendorLedgerBuilder {
   }) {
     final List<SubVendorLedgerEntry> rawEntries = [];
 
+    final dedupAssignments =
+        SubVendorFinancialEngine.deduplicateById(assignments, (a) => a.id);
+    final dedupMaterials =
+        SubVendorFinancialEngine.deduplicateById(materials, (m) => m.id);
+    final dedupPayouts =
+        SubVendorFinancialEngine.deduplicateById(payouts, (p) => p.id);
+    final dedupCustomerPayments =
+        SubVendorFinancialEngine.deduplicateById(customerPayments, (c) => c.id);
+    final dedupGstRecoveries =
+        SubVendorFinancialEngine.deduplicateById(gstRecoveries, (g) => g.id);
+    final dedupOutwards =
+        SubVendorFinancialEngine.deduplicateById(materialOutwards, (o) => o.id);
+    final dedupAccountLedger =
+        SubVendorFinancialEngine.deduplicateById(accountLedgerEntries, (l) => l.id);
+
+    final allActiveVendorAssignments = dedupAssignments
+        .where((a) =>
+            (vendorId.isEmpty || a.vendorId == vendorId) &&
+            a.status.trim().toLowerCase() != 'cancelled')
+        .toList();
+
     // Filter assignments if specific site requested (exclude Cancelled)
     final targetAssignments = (filterAssignmentId != null
-            ? assignments.where((a) => a.id == filterAssignmentId)
-            : assignments)
-        .where((a) => a.status.trim().toLowerCase() != 'cancelled')
+            ? allActiveVendorAssignments.where((a) => a.id == filterAssignmentId)
+            : allActiveVendorAssignments)
         .toList();
 
     final targetAssignmentIds = targetAssignments.map((a) => a.id).toSet();
+    final activeVendorAssignmentIds = allActiveVendorAssignments.map((a) => a.id).toSet();
 
     // 1. Customer Payments (Bank Loan & Cash Realized Collections -> CREDITS)
     //    Emit itemized approved payments AND reconcile any residual un-itemized Cash/Loan on assignment.
-    final filteredPayments = customerPayments.where((cp) {
+    final filteredPayments = dedupCustomerPayments.where((cp) {
+      if (vendorId.isNotEmpty && cp.vendorId != vendorId) return false;
       if (filterAssignmentId != null && cp.assignmentId != filterAssignmentId) return false;
       return targetAssignmentIds.contains(cp.assignmentId);
     }).toList();
@@ -236,8 +258,10 @@ class SubVendorLedgerBuilder {
       }
     }
 
-    // 2. Material Transactions (Issues = DEBITS, Returns = CREDITS)
-    final filteredMaterials = materials.where((m) {
+    // 2. Material Transactions (Issues = DEBITS, Returns = CREDITS; active & non-ack only)
+    final filteredMaterials = dedupMaterials.where((m) {
+      if (vendorId.isNotEmpty && m.vendorId != vendorId) return false;
+      if (!m.isActive || m.isReceiptAck) return false;
       if (filterAssignmentId != null && m.assignmentId != filterAssignmentId) return false;
       return targetAssignmentIds.contains(m.assignmentId);
     }).toList();
@@ -305,9 +329,11 @@ class SubVendorLedgerBuilder {
       // Includes both direct site material transactions and site-allocated Material Outwards,
       // matching SiteFinancialDetail.compute & VendorFinancialSummary.compute.
       final siteMaterials = [
-        ...materials.where((m) => m.assignmentId == a.id),
+        ...dedupMaterials.where((m) =>
+            (vendorId.isEmpty || m.vendorId == vendorId) &&
+            m.assignmentId == a.id),
         ...SubVendorFinancialEngine.outwardItemsAsSiteTransactions(
-          materialOutwards,
+          dedupOutwards.where((o) => vendorId.isEmpty || o.vendorId == vendorId).toList(),
           assignmentIdFilter: a.id,
         ),
       ];
@@ -338,13 +364,15 @@ class SubVendorLedgerBuilder {
     }
 
     // 5. Contractual Approved GST Recoveries (DEBITS)
-    final filteredRecoveries = gstRecoveries.where((r) {
+    final filteredRecoveries = dedupGstRecoveries.where((r) {
+      if (vendorId.isNotEmpty && r.vendorId != vendorId) return false;
       if (!r.isApproved && !r.isCollected) return false;
-      if (filterAssignmentId != null && r.assignmentId != filterAssignmentId) return false;
-      return targetAssignmentIds.contains(r.assignmentId);
+      if (filterAssignmentId != null) return r.assignmentId == filterAssignmentId;
+      return targetAssignmentIds.contains(r.assignmentId) || !activeVendorAssignmentIds.contains(r.assignmentId);
     }).toList();
 
     for (final r in filteredRecoveries) {
+      final shortId = r.id.length >= 6 ? r.id.substring(0, 6) : r.id;
       rawEntries.add(
         SubVendorLedgerEntry(
           id: 'gst_rec_${r.id}',
@@ -352,7 +380,7 @@ class SubVendorLedgerBuilder {
           voucherType: 'Contractual GST Recovery',
           particulars: 'Approved Contractual GST Recovery (${r.remarks ?? "Audit Adjustment"})',
           assignmentId: r.assignmentId,
-          referenceNo: r.invoiceNumber ?? 'VGR-${r.id.substring(0, 6)}',
+          referenceNo: r.invoiceNumber ?? 'VGR-$shortId',
           paymentMode: 'GST Recovery',
           credit: 0.0,
           debit: r.totalRecovery,
@@ -362,11 +390,12 @@ class SubVendorLedgerBuilder {
     }
 
     // 6. Sub-Vendor Payouts / Advances Paid (DEBITS — Approved / Paid ONLY)
-    final filteredPayouts = payouts.where((p) {
+    final filteredPayouts = dedupPayouts.where((p) {
+      if (vendorId.isNotEmpty && p.vendorId != vendorId) return false;
       if (!SubVendorFinancialEngine.isDisbursedPayout(p)) return false;
       if (filterAssignmentId != null) {
         return p.assignmentId == filterAssignmentId ||
-            (p.assignmentId == null && targetAssignments.length == 1);
+            (p.assignmentId == null && allActiveVendorAssignments.length == 1);
       }
       return true;
     }).toList();
@@ -389,35 +418,44 @@ class SubVendorLedgerBuilder {
     }
 
     // 6B. Material Outward Entries (DEBITS - Maal Dila) & Manual Account Ledger Payments (CREDITS/DEBITS)
-    if (filterAssignmentId == null) {
-      final Set<String> rawOutwardKeys = {};
-      for (final out in materialOutwards) {
-        if (!out.isActive) continue;
-        final outKey = '${out.vendorId}::${out.outwardNumber.trim().toUpperCase()}';
-        if (out.outwardNumber.trim().isNotEmpty) rawOutwardKeys.add(outKey);
-        rawEntries.add(
-          SubVendorLedgerEntry(
-            id: 'outward_${out.id}',
-            date: SubVendorFinancialEngine.normalizeDate(out.outwardDate),
-            voucherType: 'Material Outward',
-            particulars: 'Material Outward (${out.totalItems} items, Qty: ${out.totalQuantity.toStringAsFixed(1)}) - ${out.outwardNumber}',
-            referenceNo: out.outwardNumber,
-            paymentMode: 'Outward',
-            credit: 0.0,
-            debit: SubVendorFinancialEngine.round2(out.totalValue),
-            remarks: out.remarks,
-          ),
-        );
+    final Set<String> rawOutwardKeys = {};
+    final Set<String> rawOutwardIds = {};
+    for (final out in dedupOutwards) {
+      if (vendorId.isNotEmpty && out.vendorId != vendorId) continue;
+      if (!out.isActive) continue;
+      if (filterAssignmentId != null && out.assignmentId != filterAssignmentId) {
+        continue;
       }
+      if (out.id.isNotEmpty) rawOutwardIds.add(out.id);
+      final outKey = '${out.vendorId}::${out.outwardNumber.trim().toUpperCase()}';
+      if (out.outwardNumber.trim().isNotEmpty) rawOutwardKeys.add(outKey);
+      rawEntries.add(
+        SubVendorLedgerEntry(
+          id: 'outward_${out.id}',
+          date: SubVendorFinancialEngine.normalizeDate(out.outwardDate),
+          voucherType: 'Material Outward',
+          particulars: 'Material Outward (${out.totalItems} items, Qty: ${out.totalQuantity.toStringAsFixed(1)}) - ${out.outwardNumber}',
+          siteName: out.customerName,
+          consumerNo: out.consumerNo,
+          assignmentId: out.assignmentId,
+          referenceNo: out.outwardNumber,
+          paymentMode: 'Outward',
+          credit: 0.0,
+          debit: SubVendorFinancialEngine.round2(out.totalValue),
+          remarks: out.remarks,
+        ),
+      );
+    }
 
-      final Set<String> rawMaterialIds = materials.map((m) => m.id).toSet();
-      final Set<String> rawOutwardIds = materialOutwards.map((o) => o.id).toSet();
-      final Set<String> rawPaymentIds = customerPayments.map((p) => p.id).toSet();
-      final Set<String> rawPayoutIds = payouts.map((p) => p.id).toSet();
-      final Set<String> rawAssignmentIds = assignments.map((a) => a.id).toSet();
+    if (filterAssignmentId == null) {
+      final Set<String> rawMaterialIds = dedupMaterials.map((m) => m.id).toSet();
+      final Set<String> rawPaymentIds = dedupCustomerPayments.map((p) => p.id).toSet();
+      final Set<String> rawPayoutIds = dedupPayouts.map((p) => p.id).toSet();
+      final Set<String> rawAssignmentIds = dedupAssignments.map((a) => a.id).toSet();
 
-      for (final rawLe in accountLedgerEntries) {
+      for (final rawLe in dedupAccountLedger) {
         final le = SubVendorFinancialEngine.normalizeLedgerEntryPolarity(rawLe);
+        if (vendorId.isNotEmpty && le.vendorId != vendorId) continue;
         if (!le.isActive) continue;
         final tType = le.transactionType.toUpperCase();
         // Skip synthesized rows already sourced directly from dedicated tables above

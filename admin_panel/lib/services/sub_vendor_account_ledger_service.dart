@@ -985,9 +985,10 @@ class SubVendorAccountLedgerService {
       existingActiveRefIds.add(moId);
     }
 
-    // 2. Site Material Issues & Returns (vendor_material_transactions)
+    // 2. Site Material Issues & Returns (vendor_material_transactions — Active financial issues/returns ONLY)
     for (final vmt in siteMaterials) {
       if (vendorFilter != null && vmt.vendorId != vendorFilter) continue;
+      if (!vmt.isActive || vmt.isReceiptAck) continue;
       if (vmt.totalAmount <= 0) continue;
       final synthId = 'vmt_${vmt.id}';
       if (existingIds.contains(synthId) || existingActiveRefIds.contains(vmt.id)) continue;
@@ -1064,10 +1065,15 @@ class SubVendorAccountLedgerService {
     }
 
     for (final row in crmPaymentsRaw) {
-      final status = (row['status'] as String? ?? 'Valid');
+      final status = (row['status'] as String? ?? 'Valid').trim();
       final deleted = row['deleted'] == true;
-      final verStatus = (row['verification_status'] as String? ?? 'Pending');
-      if (status != 'Valid' || deleted || verStatus == 'Rejected' || verStatus == 'Void') {
+      final verStatus = (row['verification_status'] as String? ?? 'Pending').trim();
+      if (status != 'Valid' ||
+          deleted ||
+          verStatus == 'Rejected' ||
+          verStatus == 'Void' ||
+          verStatus == 'Cancelled' ||
+          verStatus == 'Pending') {
         continue;
       }
       final cptId = row['id'] as String? ?? '';
@@ -1098,11 +1104,15 @@ class SubVendorAccountLedgerService {
         });
         if (isDuplicateOfCp) continue;
 
-        capturedSumByAssign[a.id] = (capturedSumByAssign[a.id] ?? 0.0) + amt;
-
         final aPrefix = a.id.length >= 8 ? a.id.substring(0, 8) : a.id;
         final synthId = 'cpt_${cptId}_$aPrefix';
-        if (existingIds.contains(synthId) || existingActiveRefIds.contains(cptId)) continue;
+        if (existingIds.contains(synthId)) {
+          capturedSumByAssign[a.id] = (capturedSumByAssign[a.id] ?? 0.0) + amt;
+          continue;
+        }
+        if (existingActiveRefIds.contains(cptId)) continue;
+
+        capturedSumByAssign[a.id] = (capturedSumByAssign[a.id] ?? 0.0) + amt;
 
         final custName = a.customerName ?? 'Customer';
         final lowerInfo = '${remarks ?? ''} $pType $pMode'.toLowerCase();
@@ -1174,8 +1184,7 @@ class SubVendorAccountLedgerService {
     // 6. Approved / Paid Vendor Payouts (vendor_payouts)
     for (final vp in payouts) {
       if (vendorFilter != null && vp.vendorId != vendorFilter) continue;
-      final st = vp.status.toLowerCase();
-      if (st == 'rejected' || st == 'cancelled' || st == 'pending') continue;
+      if (!SubVendorFinancialEngine.isDisbursedPayout(vp)) continue;
       final synthId = 'vp_${vp.id}';
       if (existingIds.contains(synthId) || existingActiveRefIds.contains(vp.id)) continue;
 
