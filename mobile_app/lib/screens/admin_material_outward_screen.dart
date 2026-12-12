@@ -4,6 +4,7 @@ import 'package:siya_shared/siya_shared.dart';
 import '../services/admin_sub_vendor_service.dart';
 import '../services/sub_vendor_service.dart';
 import '../widgets/admin_sub_vendor_form_widgets.dart';
+import '../widgets/material_date_group_header.dart';
 
 class _EditableOutwardRow {
   String? materialId;
@@ -78,7 +79,6 @@ class AdminMaterialOutwardScreen extends StatefulWidget {
 class _AdminMaterialOutwardScreenState extends State<AdminMaterialOutwardScreen>
     with SingleTickerProviderStateMixin {
   final _currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 2);
-  final _dateFmt = DateFormat('dd MMM yyyy');
   late TabController _tabController;
 
   bool _loading = true;
@@ -107,6 +107,7 @@ class _AdminMaterialOutwardScreenState extends State<AdminMaterialOutwardScreen>
   String _searchQuery = '';
   DateTime? _fromDate;
   DateTime? _toDate;
+  bool _historyDescending = true;
 
   @override
   void initState() {
@@ -913,6 +914,14 @@ class _AdminMaterialOutwardScreenState extends State<AdminMaterialOutwardScreen>
       return hay.contains(q);
     }).toList();
 
+    final dateGroups = SubVendorMaterialDateGrouper.groupByDate(
+      outwards: filtered,
+      descending: _historyDescending,
+    );
+    final activeTotal = SubVendorFinancialEngine.fromPaise(
+      dateGroups.fold<int>(0, (sum, g) => sum + SubVendorFinancialEngine.toPaise(g.activeTotalAmount)),
+    );
+
     return Column(
       children: [
         AdminHistoryFilterBar(
@@ -929,87 +938,115 @@ class _AdminMaterialOutwardScreenState extends State<AdminMaterialOutwardScreen>
             _toDate = null;
           }),
         ),
+        if (dateGroups.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: MaterialDateTimelineBar(
+              summaryText: '${filtered.length} Outward(s) • ${dateGroups.length} Date(s)',
+              secondaryText: 'Active Total: ${_currency.format(activeTotal)}',
+              descending: _historyDescending,
+              onToggleOrder: () => setState(() => _historyDescending = !_historyDescending),
+              accentColor: kAdminNavy,
+              newestLabel: 'Newest',
+              oldestLabel: 'Oldest',
+            ),
+          ),
         Expanded(
-          child: filtered.isEmpty
+          child: dateGroups.isEmpty
               ? const Center(child: Text('No Material Outward records match filters.'))
-              : ListView.builder(
+              : ListView(
                   padding: const EdgeInsets.all(12),
-                  itemCount: filtered.length,
-                  itemBuilder: (_, idx) {
-                    final o = filtered[idx];
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 10),
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    '${o.outwardNumber} • ${o.vendorName}',
-                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: kAdminNavy),
-                                  ),
-                                ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: o.isCancelled ? Colors.red.shade50 : Colors.green.shade50,
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: Text(
-                                    o.status,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold,
-                                      color: o.isCancelled ? Colors.red : kAdminGreen,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              '${_dateFmt.format(o.outwardDate)} • Site: ${o.customerName ?? 'Unallocated'} • ${o.totalItems} item(s) • Qty ${o.totalQuantity}',
-                              style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Taxable: ${_currency.format(o.subtotal)} | GST: ${_currency.format(o.totalGst)} | Final: ${_currency.format(o.totalValue)}',
-                              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-                            ),
-                            if (o.cancellationReason != null && o.cancellationReason!.isNotEmpty)
-                              Text('Cancel Reason: ${o.cancellationReason}', style: const TextStyle(fontSize: 11.5, color: Colors.red)),
-                            const SizedBox(height: 6),
-                            Wrap(
-                              spacing: 8,
-                              children: [
-                                if (!o.isCancelled)
-                                  OutlinedButton.icon(
-                                    icon: const Icon(Icons.edit, size: 15),
-                                    label: const Text('Edit'),
-                                    onPressed: _isSubmitting ? null : () => _startEditOutward(o),
-                                  ),
-                                if (!o.isCancelled)
-                                  OutlinedButton.icon(
-                                    style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
-                                    icon: const Icon(Icons.cancel_outlined, size: 15),
-                                    label: const Text('Cancel'),
-                                    onPressed: _isSubmitting ? null : () => _handleCancelOutward(o),
-                                  ),
-                                TextButton.icon(
-                                  icon: const Icon(Icons.history, size: 15),
-                                  label: const Text('Audit'),
-                                  onPressed: () => _openAuditForVendor(o),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
+                  children: dateGroups.expand((group) {
+                    return [
+                      MaterialDateGroupHeader(
+                        group: group,
+                        currency: _currency,
+                        accentColor: kAdminNavy,
                       ),
-                    );
-                  },
+                      ...group.items.map((item) {
+                        final o = item.outward!;
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 10),
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        '${o.outwardNumber} • ${o.vendorName}',
+                                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: kAdminNavy),
+                                      ),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: o.isCancelled ? Colors.red.shade50 : Colors.green.shade50,
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        o.status,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: o.isCancelled ? Colors.red : kAdminGreen,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  SubVendorMaterialDateGrouper.summarizeOutwardItems(o),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  'Site: ${o.customerName ?? 'Unallocated'} • ${o.totalItems} item(s) • Qty ${o.totalQuantity}',
+                                  style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Taxable: ${_currency.format(o.subtotal)} | GST: ${_currency.format(o.totalGst)} | Final: ${_currency.format(o.totalValue)}',
+                                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                                ),
+                                if (o.cancellationReason != null && o.cancellationReason!.isNotEmpty)
+                                  Text('Cancel Reason: ${o.cancellationReason}', style: const TextStyle(fontSize: 11.5, color: Colors.red)),
+                                const SizedBox(height: 6),
+                                Wrap(
+                                  spacing: 8,
+                                  children: [
+                                    if (!o.isCancelled)
+                                      OutlinedButton.icon(
+                                        icon: const Icon(Icons.edit, size: 15),
+                                        label: const Text('Edit'),
+                                        onPressed: _isSubmitting ? null : () => _startEditOutward(o),
+                                      ),
+                                    if (!o.isCancelled)
+                                      OutlinedButton.icon(
+                                        style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
+                                        icon: const Icon(Icons.cancel_outlined, size: 15),
+                                        label: const Text('Cancel'),
+                                        onPressed: _isSubmitting ? null : () => _handleCancelOutward(o),
+                                      ),
+                                    TextButton.icon(
+                                      icon: const Icon(Icons.history, size: 15),
+                                      label: const Text('Audit'),
+                                      onPressed: () => _openAuditForVendor(o),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }),
+                    ];
+                  }).toList(),
                 ),
         ),
       ],

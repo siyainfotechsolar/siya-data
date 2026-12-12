@@ -674,13 +674,26 @@ void main() {
       await tester.tap(matTab);
       await tester.pumpAndSettle();
 
-      expect(find.text('OUT-20261127-0001'), findsOneWidget);
       expect(find.text('OUT-20261128-0002'), findsOneWidget);
       expect(find.textContaining('Wrong dispatch quantity'), findsOneWidget);
+
+      final listScroll = find.descendant(of: find.byType(ListView).last, matching: find.byType(Scrollable));
+      await tester.scrollUntilVisible(
+        find.text('OUT-20261127-0001'),
+        120,
+        scrollable: listScroll,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('OUT-20261127-0001'), findsOneWidget);
 
       await tester.tap(find.text('OUT-20261127-0001'));
       await tester.pumpAndSettle();
 
+      await tester.scrollUntilVisible(
+        find.text('waree 585w panel'),
+        100,
+        scrollable: listScroll,
+      );
       expect(find.text('waree 585w panel'), findsOneWidget);
       expect(find.textContaining('CGST'), findsWidgets);
     });
@@ -1234,10 +1247,19 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.textContaining('Solis 3kW Inverter'), findsOneWidget);
-      await tester.drag(find.byType(ListView).last, const Offset(0, -250));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('OUT-20261114-0001 • Raju Chaudhari'), findsOneWidget);
+      final siteListScroll = find.descendant(of: find.byType(ListView).last, matching: find.byType(Scrollable));
+      await tester.scrollUntilVisible(
+        find.textContaining('OUT-20261116-0002 • Kiran Sonawane'),
+        150,
+        scrollable: siteListScroll,
+      );
       expect(find.textContaining('OUT-20261116-0002 • Kiran Sonawane'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.textContaining('OUT-20261114-0001 • Raju Chaudhari'),
+        150,
+        scrollable: siteListScroll,
+      );
+      expect(find.textContaining('OUT-20261114-0001 • Raju Chaudhari'), findsOneWidget);
     });
 
     test('17. SubVendorQuotationSyncHelper produces exact 70:30 GST & app-wide table payloads', () {
@@ -2658,6 +2680,232 @@ void main() {
         expect(find.text('asg-36-loan'), findsOneWidget);
         expect(find.text('CN-36-LN'), findsOneWidget);
         expect(find.text('UTR-36-MR'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      '37. Sub-Vendor Material Outward Date-wise view groups vouchers & direct issues chronologically with day totals and item preview',
+      (tester) async {
+        tester.view.physicalSize = const Size(420, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() => tester.view.resetPhysicalSize());
+
+        const vid = 'vnd-37-datewise';
+        final vendor = SubVendor(
+          id: vid,
+          vendorCode: 'SIYA-37',
+          name: 'Datewise Vendor',
+          mobile: '9888877777',
+          email: 'd37@vendor.siyasolar.com',
+          status: 'Active',
+        );
+        final olderOutward = SubVendorMaterialOutward(
+          id: 'out-37-1',
+          outwardNumber: 'OUT-37-OLD',
+          vendorId: vid,
+          vendorName: vendor.name,
+          outwardDate: DateTime(2026, 12, 1, 9, 30),
+          totalItems: 1,
+          totalQuantity: 6,
+          subtotal: 50000,
+          totalGst: 2500,
+          totalValue: 52500,
+          status: 'Active',
+          items: [
+            SubVendorMaterialOutwardItem(
+              id: 'oi-37-1',
+              outwardId: 'out-37-1',
+              materialName: 'Waaree 585W Panel',
+              unit: 'NOS',
+              quantity: 6,
+              unitRate: 8333.33,
+              baseAmount: 50000,
+              gstPercentage: 5,
+              gstAmount: 2500,
+              totalPrice: 52500,
+            ),
+          ],
+        );
+        final cancelledSameDay = SubVendorMaterialOutward(
+          id: 'out-37-cancel',
+          outwardNumber: 'OUT-37-CXL',
+          vendorId: vid,
+          vendorName: vendor.name,
+          outwardDate: DateTime(2026, 12, 1, 14, 0),
+          totalItems: 1,
+          totalQuantity: 1,
+          totalValue: 9999,
+          status: 'Cancelled',
+          cancellationReason: 'Duplicate dispatch',
+        );
+        final newerSiteIssue = VendorMaterialTransaction(
+          id: 'vmt-37-2',
+          assignmentId: 'asg-37',
+          vendorId: vid,
+          customerId: 'cust-37',
+          transactionType: 'ISSUE',
+          transactionDate: DateTime(2026, 12, 3, 11, 0),
+          itemName: 'Deye 5kW Inverter',
+          itemCategory: 'INVERTER',
+          quantity: 1,
+          unitRate: 40000,
+          taxableAmount: 40000,
+          gstAmount: 2000,
+          totalAmount: 42000,
+        );
+
+        // Unit verification on SubVendorMaterialDateGrouper
+        final groups = SubVendorMaterialDateGrouper.groupByDate(
+          outwards: [olderOutward, cancelledSameDay],
+          siteMaterials: [newerSiteIssue],
+          descending: true,
+        );
+        expect(groups.length, 2);
+        expect(groups.first.date, DateTime(2026, 12, 3));
+        expect(groups.first.activeTotalAmount, 42000.0);
+        expect(groups.last.date, DateTime(2026, 12, 1));
+        expect(groups.last.outwardCount, 2);
+        expect(groups.last.cancelledCount, 1);
+        // Cancelled outward excluded from daily total
+        expect(groups.last.activeTotalAmount, 52500.0);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: SubVendorMobileDashboardScreen(
+              preloadedVendor: vendor,
+              preloadedOutwards: [olderOutward, cancelledSameDay],
+              preloadedMaterials: [newerSiteIssue],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final matTab = find.descendant(of: find.byType(TabBar), matching: find.text('Material Outward'));
+        await tester.ensureVisible(matTab);
+        await tester.tap(matTab);
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('03 Dec 2026'), findsOneWidget);
+        expect(find.textContaining('01 Dec 2026'), findsOneWidget);
+        expect(find.text('Newest First'), findsOneWidget);
+
+        // Chronological order: 03 Dec appears above 01 Dec when Newest First
+        final dyNew = tester.getTopLeft(find.textContaining('03 Dec 2026')).dy;
+        final dyOld = tester.getTopLeft(find.textContaining('01 Dec 2026')).dy;
+        expect(dyNew, lessThan(dyOld));
+
+        final listScroll37 = find.descendant(of: find.byType(ListView).last, matching: find.byType(Scrollable));
+        await tester.scrollUntilVisible(
+          find.textContaining('Waaree 585W Panel (6 NOS)'),
+          120,
+          scrollable: listScroll37,
+        );
+        expect(find.textContaining('Waaree 585W Panel (6 NOS)'), findsOneWidget);
+
+        // Scroll back to top and toggle to Oldest First
+        await tester.scrollUntilVisible(
+          find.text('Newest First'),
+          -150,
+          scrollable: listScroll37,
+        );
+        await tester.tap(find.text('Newest First'));
+        await tester.pumpAndSettle();
+        expect(find.text('Oldest First'), findsOneWidget);
+        expect(find.textContaining('01 Dec 2026'), findsOneWidget);
+        if (find.textContaining('03 Dec 2026').evaluate().isNotEmpty) {
+          expect(
+            tester.getTopLeft(find.textContaining('01 Dec 2026')).dy,
+            lessThan(tester.getTopLeft(find.textContaining('03 Dec 2026')).dy),
+          );
+        } else {
+          await tester.scrollUntilVisible(
+            find.textContaining('03 Dec 2026'),
+            120,
+            scrollable: listScroll37,
+          );
+          expect(find.textContaining('03 Dec 2026'), findsOneWidget);
+        }
+      },
+    );
+
+    testWidgets(
+      '38. AdminMaterialOutwardScreen History tab groups outwards date-wise with item preview & sort toggle',
+      (tester) async {
+        tester.view.physicalSize = const Size(420, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() => tester.view.resetPhysicalSize());
+
+        final o1 = SubVendorMaterialOutward(
+          id: 'adm-o1',
+          outwardNumber: 'OUT-38-A',
+          vendorId: 'v-38',
+          vendorName: 'Omkar Solar',
+          outwardDate: DateTime(2026, 12, 4),
+          totalItems: 1,
+          totalQuantity: 5,
+          subtotal: 25000,
+          totalGst: 1250,
+          totalValue: 26250,
+          status: 'Active',
+          items: [
+            SubVendorMaterialOutwardItem(
+              id: 'adm-oi1',
+              outwardId: 'adm-o1',
+              materialName: 'ACDB Box',
+              unit: 'NOS',
+              quantity: 5,
+              unitRate: 5000,
+              baseAmount: 25000,
+              gstPercentage: 5,
+              gstAmount: 1250,
+              totalPrice: 26250,
+            ),
+          ],
+        );
+        final o2 = SubVendorMaterialOutward(
+          id: 'adm-o2',
+          outwardNumber: 'OUT-38-B',
+          vendorId: 'v-38',
+          vendorName: 'Omkar Solar',
+          outwardDate: DateTime(2026, 12, 2),
+          totalItems: 1,
+          totalQuantity: 2,
+          subtotal: 10000,
+          totalGst: 1800,
+          totalValue: 11800,
+          status: 'Active',
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: AdminMaterialOutwardScreen(
+              skipRoleGateForTest: true,
+              preloadedVendors: [
+                SubVendor(
+                  id: 'v-38',
+                  vendorCode: 'V38',
+                  name: 'Omkar Solar',
+                  mobile: '9999900038',
+                  email: 'v38@vendor.siyasolar.com',
+                  status: 'Active',
+                ),
+              ],
+              preloadedOutwards: [o2, o1],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('History (2)'));
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('04 Dec 2026'), findsOneWidget);
+        expect(find.textContaining('02 Dec 2026'), findsOneWidget);
+        expect(find.textContaining('ACDB Box (5 NOS)'), findsOneWidget);
+        expect(
+          tester.getTopLeft(find.textContaining('04 Dec 2026')).dy,
+          lessThan(tester.getTopLeft(find.textContaining('02 Dec 2026')).dy),
+        );
       },
     );
   });

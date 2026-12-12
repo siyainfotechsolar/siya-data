@@ -388,3 +388,165 @@ class UnifiedSubVendorMaterialBuilder {
     );
   }
 }
+
+/// A single chronological row in the Android Material Outward date-wise timeline.
+class MaterialTimelineItem {
+  final DateTime sortDate;
+  final DateTime createdDate;
+  final SubVendorMaterialOutward? outward;
+  final VendorMaterialTransaction? siteMaterial;
+
+  const MaterialTimelineItem._({
+    required this.sortDate,
+    required this.createdDate,
+    this.outward,
+    this.siteMaterial,
+  });
+
+  factory MaterialTimelineItem.fromOutward(SubVendorMaterialOutward o) => MaterialTimelineItem._(
+        sortDate: o.outwardDate,
+        createdDate: o.createdAt ?? o.outwardDate,
+        outward: o,
+      );
+
+  factory MaterialTimelineItem.fromSiteMaterial(VendorMaterialTransaction m) => MaterialTimelineItem._(
+        sortDate: m.transactionDate,
+        createdDate: m.createdAt ?? m.transactionDate,
+        siteMaterial: m,
+      );
+
+  bool get isOutward => outward != null;
+  bool get isSiteMaterial => siteMaterial != null;
+  bool get isCancelled => outward?.isCancelled ?? false;
+  bool get isReturn => siteMaterial?.isReturn ?? false;
+  bool get isActive => outward != null ? outward!.isActive : (siteMaterial?.isActive ?? false);
+
+  /// Signed financial amount in paise (0 for cancelled records, negative for returns).
+  int get activeTotalPaise {
+    if (outward != null) {
+      return outward!.isActive ? SubVendorFinancialEngine.toPaise(outward!.totalValue) : 0;
+    }
+    if (siteMaterial != null) {
+      if (!siteMaterial!.isActive || siteMaterial!.isReceiptAck) return 0;
+      final p = SubVendorFinancialEngine.toPaise(siteMaterial!.totalAmount);
+      return siteMaterial!.isReturn ? -p : p;
+    }
+    return 0;
+  }
+
+  /// Active quantity scaled in hundredths (0 for cancelled or receipt acknowledgements).
+  int get activeQtyPaise {
+    if (outward != null) {
+      return outward!.isActive ? SubVendorFinancialEngine.toPaise(outward!.totalQuantity) : 0;
+    }
+    if (siteMaterial != null) {
+      if (!siteMaterial!.isActive || siteMaterial!.isReceiptAck) return 0;
+      final q = SubVendorFinancialEngine.toPaise(siteMaterial!.quantity);
+      return siteMaterial!.isReturn ? -q : q;
+    }
+    return 0;
+  }
+
+  String get referenceKey =>
+      outward?.outwardNumber ?? siteMaterial?.challanNumber ?? siteMaterial?.itemName ?? '';
+}
+
+/// Groups material outward vouchers and direct site material issues by calendar date.
+class MaterialDateGroup {
+  final DateTime date;
+  final List<MaterialTimelineItem> items;
+  final int outwardCount;
+  final int siteIssueCount;
+  final int cancelledCount;
+  final double activeTotalAmount;
+  final double activeTotalQty;
+
+  const MaterialDateGroup({
+    required this.date,
+    required this.items,
+    required this.outwardCount,
+    required this.siteIssueCount,
+    required this.cancelledCount,
+    required this.activeTotalAmount,
+    required this.activeTotalQty,
+  });
+
+  int get totalEntries => items.length;
+}
+
+class SubVendorMaterialDateGrouper {
+  /// Groups outward vouchers and direct site issues into date-ordered sections.
+  static List<MaterialDateGroup> groupByDate({
+    List<SubVendorMaterialOutward> outwards = const [],
+    List<VendorMaterialTransaction> siteMaterials = const [],
+    bool descending = true,
+  }) {
+    final Map<DateTime, List<MaterialTimelineItem>> buckets = {};
+
+    for (final o in outwards) {
+      final day = SubVendorFinancialEngine.normalizeDate(o.outwardDate);
+      buckets.putIfAbsent(day, () => []).add(MaterialTimelineItem.fromOutward(o));
+    }
+
+    for (final m in siteMaterials) {
+      final day = SubVendorFinancialEngine.normalizeDate(m.transactionDate);
+      buckets.putIfAbsent(day, () => []).add(MaterialTimelineItem.fromSiteMaterial(m));
+    }
+
+    final sortedDates = buckets.keys.toList()
+      ..sort((a, b) => descending ? b.compareTo(a) : a.compareTo(b));
+
+    return sortedDates.map((day) {
+      final entries = buckets[day]!
+        ..sort((a, b) {
+          final tsCmp = descending
+              ? b.createdDate.compareTo(a.createdDate)
+              : a.createdDate.compareTo(b.createdDate);
+          if (tsCmp != 0) return tsCmp;
+          return a.referenceKey.compareTo(b.referenceKey);
+        });
+
+      var outwardCount = 0;
+      var siteIssueCount = 0;
+      var cancelledCount = 0;
+      var totalPaise = 0;
+      var qtyPaise = 0;
+
+      for (final item in entries) {
+        if (item.isOutward) outwardCount++;
+        if (item.isSiteMaterial) siteIssueCount++;
+        if (item.isCancelled) cancelledCount++;
+        totalPaise += item.activeTotalPaise;
+        qtyPaise += item.activeQtyPaise;
+      }
+
+      return MaterialDateGroup(
+        date: day,
+        items: entries,
+        outwardCount: outwardCount,
+        siteIssueCount: siteIssueCount,
+        cancelledCount: cancelledCount,
+        activeTotalAmount: SubVendorFinancialEngine.fromPaise(totalPaise),
+        activeTotalQty: SubVendorFinancialEngine.fromPaise(qtyPaise),
+      );
+    }).toList();
+  }
+
+  /// Concise one-line preview of materials inside an outward voucher.
+  static String summarizeOutwardItems(SubVendorMaterialOutward o, {int maxItems = 2}) {
+    if (o.items.isEmpty) {
+      final qtyStr = o.totalQuantity == o.totalQuantity.roundToDouble()
+          ? o.totalQuantity.toStringAsFixed(0)
+          : o.totalQuantity.toStringAsFixed(2);
+      return '${o.totalItems > 0 ? o.totalItems : 1} item(s) • Qty $qtyStr';
+    }
+    final shown = o.items.take(maxItems).map((it) {
+      final q = it.quantity == it.quantity.roundToDouble()
+          ? it.quantity.toStringAsFixed(0)
+          : it.quantity.toStringAsFixed(2);
+      return '${it.materialName} ($q ${it.unit})';
+    }).join(', ');
+    final remaining = o.items.length - maxItems;
+    return remaining > 0 ? '$shown +$remaining more' : shown;
+  }
+}

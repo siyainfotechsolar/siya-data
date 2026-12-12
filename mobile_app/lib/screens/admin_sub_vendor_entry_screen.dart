@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:siya_shared/siya_shared.dart';
 import '../services/sub_vendor_service.dart';
 import '../services/supabase_service.dart';
+import '../widgets/material_date_group_header.dart';
 
 /// Admin Mobile screen for entering Sub-Vendor Material Outwards & Direct Site Issues/Returns.
 class AdminSubVendorEntryScreen extends StatefulWidget {
@@ -85,6 +86,7 @@ class _AdminSubVendorEntryScreenState extends State<AdminSubVendorEntryScreen>
   final _directQtyCtrl = TextEditingController(text: '1');
   final _directRateCtrl = TextEditingController(text: '0');
   final _directRemarksCtrl = TextEditingController();
+  bool _historyDescending = true;
 
   @override
   void initState() {
@@ -969,39 +971,67 @@ class _AdminSubVendorEntryScreenState extends State<AdminSubVendorEntryScreen>
   }
 
   Widget _buildHistoryTab() {
-    if (_outwards.isEmpty && _siteMaterials.isEmpty) {
+    final activeDirect = _siteMaterials.where((m) => m.isActive && !m.isReceiptAck).toList();
+    final dateGroups = SubVendorMaterialDateGrouper.groupByDate(
+      outwards: _outwards,
+      siteMaterials: activeDirect,
+      descending: _historyDescending,
+    );
+    if (dateGroups.isEmpty) {
       return const Center(child: Text('No Sub-Vendor material entries recorded yet.'));
     }
+    final activeTotal = SubVendorFinancialEngine.fromPaise(
+      dateGroups.fold<int>(0, (sum, g) => sum + SubVendorFinancialEngine.toPaise(g.activeTotalAmount)),
+    );
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
-        if (_outwards.isNotEmpty) ...[
-          Text('Material Outwards (${_outwards.length})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: _navy)),
-          const SizedBox(height: 6),
-          ..._outwards.map((o) => Card(
-                margin: const EdgeInsets.only(bottom: 8),
-                child: ListTile(
-                  dense: true,
-                  title: Text('${o.outwardNumber} • ${o.customerName ?? 'General / Warehouse'}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: Text('${_dateFmt.format(o.outwardDate)} • ${o.totalItems} items • GST ${_currency.format(o.totalGst)} • ${o.status}'),
-                  trailing: Text(_currency.format(o.totalValue), style: const TextStyle(fontWeight: FontWeight.bold, color: _navy)),
-                ),
-              )),
-          const SizedBox(height: 10),
-        ],
-        if (_siteMaterials.isNotEmpty) ...[
-          Text('Direct Site Material Issues (${_siteMaterials.length})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: _navy)),
-          const SizedBox(height: 6),
-          ..._siteMaterials.map((m) => Card(
+        MaterialDateTimelineBar(
+          summaryText: 'Outwards (${_outwards.length}) • Direct Site Issues (${activeDirect.length})',
+          secondaryText: 'Active Total (${dateGroups.length} days): ${_currency.format(activeTotal)}',
+          descending: _historyDescending,
+          onToggleOrder: () => setState(() => _historyDescending = !_historyDescending),
+          accentColor: _navy,
+          newestLabel: 'Newest',
+          oldestLabel: 'Oldest',
+        ),
+        ...dateGroups.expand((group) {
+          return [
+            MaterialDateGroupHeader(
+              group: group,
+              currency: _currency,
+              accentColor: _navy,
+            ),
+            ...group.items.map((item) {
+              if (item.isOutward) {
+                final o = item.outward!;
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  child: ListTile(
+                    dense: true,
+                    title: Text('${o.outwardNumber} • ${o.customerName ?? 'General / Warehouse'}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                    subtitle: Text(
+                      '${SubVendorMaterialDateGrouper.summarizeOutwardItems(o)}\n'
+                      '${_dateFmt.format(o.outwardDate)} • GST ${_currency.format(o.totalGst)} • ${o.status}',
+                    ),
+                    isThreeLine: true,
+                    trailing: Text(_currency.format(o.totalValue), style: TextStyle(fontWeight: FontWeight.bold, color: o.isCancelled ? Colors.red : _navy)),
+                  ),
+                );
+              }
+              final m = item.siteMaterial!;
+              return Card(
                 margin: const EdgeInsets.only(bottom: 8),
                 child: ListTile(
                   dense: true,
                   title: Text('${m.itemName} (${m.transactionType})', style: const TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: Text('${_dateFmt.format(m.transactionDate)} • ${m.customerName ?? 'Assigned Site'} • Qty ${m.quantity}'),
+                  subtitle: Text('${_dateFmt.format(m.transactionDate)} • ${m.customerName ?? 'Assigned Site'} • Qty ${m.quantity} ${m.unit}'),
                   trailing: Text(_currency.format(m.totalAmount), style: TextStyle(fontWeight: FontWeight.bold, color: m.isReturn ? _green : Colors.red.shade700)),
                 ),
-              )),
-        ],
+              );
+            }),
+          ];
+        }),
       ],
     );
   }

@@ -17,6 +17,7 @@ import '../services/sub_vendor_service.dart';
 import '../services/supabase_service.dart';
 import '../utils/back_navigation_helper.dart';
 import '../utils/tap_guard.dart';
+import '../widgets/material_date_group_header.dart';
 import 'login_screen.dart';
 
 final _currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 2);
@@ -106,6 +107,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
   String _materialStatusFilter = 'All';
   String _materialSiteFilter = 'All'; // 'All', 'Unassigned', or assignmentId
   String _materialViewMode = 'history'; // 'history', 'site_issues', 'material_wise', 'monthly'
+  bool _materialDateDescending = true;
   String _paymentFilter = 'All'; // 'All', 'MATERIAL_PAYMENT', 'ADVANCE_REFUND', 'ADVANCE_GIVEN'
   String _ledgerModeFilter = 'All'; // 'All' or paymentMode / 'BANK_ONLY'
   String _custPaySiteFilter = 'All';
@@ -967,9 +969,12 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
                 dense: true,
                 contentPadding: EdgeInsets.zero,
                 onTap: () => _showMaterialOutwardDetailSheet(o),
-                title: Text(o.outwardNumber, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                title: Text(
+                  '${_dateFormat.format(o.outwardDate)} • ${o.outwardNumber}',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                ),
                 subtitle: Text(
-                  '${_dateFormat.format(o.outwardDate)} • ${_outwardSiteLabel(o)} • ${o.totalItems} items • ${o.status}',
+                  '${_outwardSiteLabel(o)} • ${SubVendorMaterialDateGrouper.summarizeOutwardItems(o)} • ${o.status}',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -1407,6 +1412,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
 
     final filteredSiteIssues = _siteMaterials.where((m) {
       if (!m.isActive || m.isReceiptAck) return false;
+      if (_materialStatusFilter.toLowerCase() == 'cancelled') return false;
       if (_materialSiteFilter == 'Unassigned') {
         if (m.assignmentId.isNotEmpty) return false;
       } else if (_materialSiteFilter != 'All') {
@@ -1425,13 +1431,15 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
         if (!blob.contains(q)) return false;
       }
       return true;
-    }).toList();
+    }).toList()
+      ..sort((a, b) => b.transactionDate.compareTo(a.transactionDate));
 
     final siteLinkedOutwards = filtered
         .where((o) =>
             (o.assignmentId != null && o.assignmentId!.isNotEmpty) ||
             (o.customerName != null && o.customerName!.trim().isNotEmpty))
-        .toList();
+        .toList()
+      ..sort((a, b) => b.outwardDate.compareTo(a.outwardDate));
     final knownOutIds = _outwards.map((o) => o.id).toSet();
     final knownOutRefs = _outwards.map((o) => o.outwardNumber.trim().toUpperCase()).toSet();
     final knownSiteIds = _siteMaterials.map((m) => m.id).toSet();
@@ -1504,6 +1512,14 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
       }
     }
     final monthlyList = SubVendorFinancialEngine.buildOutwardPeriodSummary(filtered, grouping: 'MONTHLY');
+    final dateGroups = SubVendorMaterialDateGrouper.groupByDate(
+      outwards: filtered,
+      siteMaterials: filteredSiteIssues,
+      descending: _materialDateDescending,
+    );
+    final activeFilteredTotal = SubVendorFinancialEngine.fromPaise(
+      dateGroups.fold<int>(0, (sum, g) => sum + SubVendorFinancialEngine.toPaise(g.activeTotalAmount)),
+    );
     final validSiteValues = <String>{'All', 'Unassigned', ..._assignments.map((a) => a.id)};
     final activeSiteFilter = validSiteValues.contains(_materialSiteFilter) ? _materialSiteFilter : 'All';
 
@@ -1784,139 +1800,204 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
                                 ],
                               ],
                             ))
-                      : (filtered.isEmpty && filteredSiteIssues.isEmpty)
+                      : dateGroups.isEmpty
                           ? const Center(child: Text('No material outward entries found.'))
                           : ListView(
                               padding: const EdgeInsets.all(12),
                               children: [
-                                ...filtered.map((o) {
-                                  final siteObj = _assignmentForId(o.assignmentId, o.customerId);
-                                  final siteLabel = _outwardSiteLabel(o);
-                                  return Card(
-                                    margin: const EdgeInsets.only(bottom: 10),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(10),
-                                      side: BorderSide(color: o.isCancelled ? _red.withValues(alpha: 0.4) : const Color(0xFFE2E8F0)),
-                                    ),
-                                    child: ExpansionTile(
-                                      title: Row(
-                                        children: [
-                                          Expanded(
-                                            child: Text(o.outwardNumber, style: const TextStyle(fontWeight: FontWeight.bold, color: _navy, fontSize: 14)),
-                                          ),
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                            decoration: BoxDecoration(
-                                              color: o.isCancelled ? _red.withValues(alpha: 0.1) : _green.withValues(alpha: 0.1),
-                                              borderRadius: BorderRadius.circular(4),
-                                            ),
-                                            child: Text(
-                                              o.status,
-                                              style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: o.isCancelled ? _red : _green),
-                                            ),
-                                          ),
-                                        ],
+                                MaterialDateTimelineBar(
+                                  summaryText: filteredSiteIssues.isNotEmpty
+                                      ? 'Outwards (${filtered.length}) • Direct Site Material Issues (${filteredSiteIssues.length})'
+                                      : 'Material Outwards (${filtered.length}) • ${dateGroups.length} Date(s)',
+                                  secondaryText: 'Active Total (${dateGroups.length} days): ${_currency.format(activeFilteredTotal)}',
+                                  descending: _materialDateDescending,
+                                  onToggleOrder: () => setState(() => _materialDateDescending = !_materialDateDescending),
+                                  accentColor: _navy,
+                                ),
+                                ...dateGroups.expand((group) => [
+                                      MaterialDateGroupHeader(
+                                        group: group,
+                                        currency: _currency,
+                                        accentColor: _navy,
                                       ),
-                                      subtitle: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          const SizedBox(height: 3),
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                                            decoration: BoxDecoration(
-                                              color: siteObj != null ? const Color(0xFFEFF6FF) : const Color(0xFFF1F5F9),
-                                              borderRadius: BorderRadius.circular(4),
-                                            ),
-                                            child: Text(
-                                              'Issue Site: $siteLabel${siteObj != null ? ' • ${_siteTypeBadgeLabel(siteObj)}' : ''}',
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.w600,
-                                                color: siteObj != null ? _navy : const Color(0xFF475569),
-                                              ),
-                                            ),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          Text(
-                                            'Date: ${_dateFormat.format(o.outwardDate)} | ${o.isInterState ? 'IGST' : 'CGST+SGST'} (${o.gstMode})\n'
-                                            'Basic: ${_currency.format(o.subtotal)} | GST: ${_currency.format(o.totalGst)} | Final: ${_currency.format(o.totalValue)}'
-                                            '${o.isCancelled && o.cancellationReason != null ? '\nCancelled: ${o.cancellationReason}' : ''}',
-                                            style: const TextStyle(fontSize: 11.5),
-                                          ),
-                                        ],
-                                      ),
-                                      children: [
-                                        Padding(
-                                          padding: const EdgeInsets.all(12),
-                                          child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            children: [
-                                              ...o.items.map((item) => Container(
-                                                    margin: const EdgeInsets.only(bottom: 6),
-                                                    padding: const EdgeInsets.all(8),
-                                                    decoration: BoxDecoration(
-                                                      color: const Color(0xFFF8FAFC),
-                                                      borderRadius: BorderRadius.circular(6),
-                                                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                                                    ),
-                                                    child: Column(
-                                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                                      children: [
-                                                        Row(
-                                                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                                          children: [
-                                                            Expanded(
-                                                              child: Text(item.materialName,
-                                                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
-                                                            ),
-                                                            Text(_currency.format(item.totalPrice),
-                                                                style: const TextStyle(fontWeight: FontWeight.bold, color: _navy)),
-                                                          ],
-                                                        ),
-                                                        Text(
-                                                          '${item.quantity} ${item.unit} @ ${_currency.format(item.unitRate)} • Basic: ${_currency.format(item.baseAmount)} • ${item.taxCategory}',
-                                                          style: const TextStyle(fontSize: 11, color: Color(0xFF475569)),
-                                                        ),
-                                                        Text(
-                                                          o.isInterState
-                                                              ? 'GST ${item.gstPercentage.toStringAsFixed(0)}%: IGST ${_currency.format(item.igstAmount)}'
-                                                              : 'GST ${item.gstPercentage.toStringAsFixed(0)}%: CGST ${_currency.format(item.cgstAmount)} + SGST ${_currency.format(item.sgstAmount)}',
-                                                          style: const TextStyle(fontSize: 11, color: Color(0xFF0284C7)),
-                                                        ),
-                                                      ],
-                                                    ),
-                                                  )),
-                                              if (o.remarks != null && o.remarks!.isNotEmpty)
-                                                Text('Remarks: ${o.remarks}', style: const TextStyle(fontSize: 11.5)),
-                                              const SizedBox(height: 6),
-                                              Align(
-                                                alignment: Alignment.centerRight,
-                                                child: TextButton.icon(
-                                                  icon: const Icon(Icons.visibility_outlined, size: 16),
-                                                  label: const Text('Full Voucher & Site Details'),
-                                                  onPressed: () => _showMaterialOutwardDetailSheet(o),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  );
-                                }),
-                                if (filteredSiteIssues.isNotEmpty) ...[
-                                  const SizedBox(height: 12),
-                                  Text(
-                                    'Direct Site Material Issues (${filteredSiteIssues.length})',
-                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: _navy),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  ...filteredSiteIssues.map(_buildSiteIssueCard),
-                                ],
+                                      ...group.items.map((item) => item.isOutward
+                                          ? _buildDateWiseOutwardCard(item.outward!)
+                                          : _buildSiteIssueCard(item.siteMaterial!)),
+                                    ]),
                               ],
                             ),
         ),
       ],
+    );
+  }
+
+  Widget _buildDateWiseOutwardCard(SubVendorMaterialOutward o) {
+    final siteObj = _assignmentForId(o.assignmentId, o.customerId);
+    final siteLabel = _outwardSiteLabel(o);
+    final itemPreview = SubVendorMaterialDateGrouper.summarizeOutwardItems(o);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: o.isCancelled ? _red.withValues(alpha: 0.4) : const Color(0xFFE2E8F0)),
+      ),
+      child: ExpansionTile(
+        dense: true,
+        tilePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+              margin: const EdgeInsets.only(right: 6),
+              decoration: BoxDecoration(
+                color: _navy.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: const Text(
+                'OUTWARD',
+                style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: _navy),
+              ),
+            ),
+            Expanded(
+              child: Text(
+                o.outwardNumber,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: o.isCancelled ? _red : _navy,
+                  fontSize: 13.5,
+                  decoration: o.isCancelled ? TextDecoration.lineThrough : null,
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: o.isCancelled ? _red.withValues(alpha: 0.1) : _green.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(
+                o.status,
+                style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: o.isCancelled ? _red : _green),
+              ),
+            ),
+          ],
+        ),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SizedBox(height: 2),
+            Text(
+              itemPreview,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)),
+            ),
+            const SizedBox(height: 3),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(
+                color: siteObj != null ? const Color(0xFFEFF6FF) : const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(
+                'Issue Site: $siteLabel${siteObj != null ? ' • ${_siteTypeBadgeLabel(siteObj)}' : ''}',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: siteObj != null ? _navy : const Color(0xFF475569),
+                ),
+              ),
+            ),
+            const SizedBox(height: 3),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${o.isInterState ? 'IGST' : 'CGST+SGST'} • Basic: ${_currency.format(o.subtotal)} • GST: ${_currency.format(o.totalGst)}',
+                    style: const TextStyle(fontSize: 11),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  _currency.format(o.totalValue),
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12.5,
+                    color: o.isCancelled ? _red : _navy,
+                    decoration: o.isCancelled ? TextDecoration.lineThrough : null,
+                  ),
+                ),
+              ],
+            ),
+            if (o.isCancelled && o.cancellationReason != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  'Cancelled: ${o.cancellationReason}',
+                  style: const TextStyle(fontSize: 11, color: _red),
+                ),
+              ),
+          ],
+        ),
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ...o.items.map((item) => Container(
+                      margin: const EdgeInsets.only(bottom: 6),
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Text(item.materialName,
+                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
+                              ),
+                              Text(_currency.format(item.totalPrice),
+                                  style: const TextStyle(fontWeight: FontWeight.bold, color: _navy)),
+                            ],
+                          ),
+                          Text(
+                            '${item.quantity} ${item.unit} @ ${_currency.format(item.unitRate)} • Basic: ${_currency.format(item.baseAmount)} • ${item.taxCategory}',
+                            style: const TextStyle(fontSize: 11, color: Color(0xFF475569)),
+                          ),
+                          Text(
+                            o.isInterState
+                                ? 'GST ${item.gstPercentage.toStringAsFixed(0)}%: IGST ${_currency.format(item.igstAmount)}'
+                                : 'GST ${item.gstPercentage.toStringAsFixed(0)}%: CGST ${_currency.format(item.cgstAmount)} + SGST ${_currency.format(item.sgstAmount)}',
+                            style: const TextStyle(fontSize: 11, color: Color(0xFF0284C7)),
+                          ),
+                        ],
+                      ),
+                    )),
+                if (o.remarks != null && o.remarks!.isNotEmpty)
+                  Text('Remarks: ${o.remarks}', style: const TextStyle(fontSize: 11.5)),
+                const SizedBox(height: 6),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    icon: const Icon(Icons.visibility_outlined, size: 16),
+                    label: const Text('Full Voucher & Site Details'),
+                    onPressed: () => _showMaterialOutwardDetailSheet(o),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1936,7 +2017,26 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
           backgroundColor: color.withValues(alpha: 0.12),
           child: Icon(m.isReturn ? Icons.keyboard_return : Icons.local_shipping_outlined, color: color, size: 18),
         ),
-        title: Text('${m.itemName} (${m.transactionType})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+              margin: const EdgeInsets.only(right: 6),
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(
+                m.isReturn ? 'RETURN' : 'SITE ISSUE',
+                style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: color),
+              ),
+            ),
+            Expanded(
+              child: Text('${m.itemName} (${m.transactionType})',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+            ),
+          ],
+        ),
         subtitle: Text(
           'Issue Site: $siteLabel${siteObj != null ? ' • ${_siteTypeBadgeLabel(siteObj)}' : ''}\n'
           '${_dateFormat.format(m.transactionDate)} • ${m.quantity} ${m.unit} @ ${_currency.format(m.unitRate)} • GST ${m.gstRate.toStringAsFixed(0)}%',
