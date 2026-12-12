@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:siya_shared/siya_shared.dart';
 import '../services/admin_sub_vendor_service.dart';
+import '../services/sub_vendor_realtime_sync.dart';
 import '../services/sub_vendor_service.dart';
 import '../widgets/admin_sub_vendor_form_widgets.dart';
 import '../widgets/material_date_group_header.dart';
@@ -108,17 +109,44 @@ class _AdminMaterialOutwardScreenState extends State<AdminMaterialOutwardScreen>
   DateTime? _fromDate;
   DateTime? _toDate;
   bool _historyDescending = true;
+  SubVendorRealtimeSyncManager? _realtimeSync;
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
     _rows.add(_EditableOutwardRow());
+    if (widget.preloadedVendors == null && !widget.skipRoleGateForTest) {
+      _realtimeSync = SubVendorRealtimeSyncManager(
+        onSyncRequested: _loadDataSilent,
+      )..start(channelPrefix: 'admin_mobile_outwards');
+    }
     _loadData();
+  }
+
+  Future<void> _loadDataSilent() async {
+    if (widget.preloadedVendors != null) return;
+    try {
+      final results = await Future.wait([
+        AdminSubVendorService.fetchVendors(activeOnly: true),
+        AdminSubVendorService.fetchAllAssignments(),
+        AdminSubVendorService.fetchMaterialCatalog(),
+        AdminSubVendorService.fetchOutwards(),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _vendors = results[0] as List<SubVendor>;
+        _assignments = results[1] as List<VendorSiteAssignment>;
+        _catalog = results[2] as List<MaterialMasterItem>;
+        _outwards = results[3] as List<SubVendorMaterialOutward>;
+      });
+    } catch (_) {}
   }
 
   @override
   void dispose() {
+    _realtimeSync?.dispose();
+    _realtimeSync = null;
     _tabController.dispose();
     _remarksCtrl.dispose();
     _editReasonCtrl.dispose();

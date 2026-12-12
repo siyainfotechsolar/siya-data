@@ -43,6 +43,7 @@ export 'models/work_completion_report_data.dart';
 export 'services/apk_inspector.dart';
 export 'services/master_data_hub.dart';
 export 'services/sub_vendor_financial_engine.dart';
+export 'services/sub_vendor_realtime_config.dart';
 export 'services/sub_vendor_reconciliation_engine.dart';
 export 'services/sub_vendor_statement_builder.dart';
 export 'services/workflow_engine.dart';

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:siya_shared/siya_shared.dart';
@@ -11,6 +12,7 @@ import 'package:mobile_app/screens/admin_sub_vendor_hub_screen.dart';
 import 'package:mobile_app/screens/admin_vendor_payout_entry_screen.dart';
 import 'package:mobile_app/screens/sub_vendor_dashboard_screen.dart';
 import 'package:mobile_app/services/admin_sub_vendor_service.dart';
+import 'package:mobile_app/services/sub_vendor_realtime_sync.dart';
 import 'package:mobile_app/services/supabase_service.dart';
 
 void main() {
@@ -2906,6 +2908,104 @@ void main() {
           tester.getTopLeft(find.textContaining('04 Dec 2026')).dy,
           lessThan(tester.getTopLeft(find.textContaining('02 Dec 2026')).dy),
         );
+      },
+    );
+
+    test(
+      '39. SubVendorRealtimeConfig & SubVendorRealtimeSyncManager match INSERT/UPDATE/DELETE/Reassignment cleanly without overlap',
+      () async {
+        // 1. Canonical table coverage
+        expect(
+          SubVendorRealtimeConfig.allTables,
+          containsAll([
+            'sub_vendors',
+            'vendor_site_assignments',
+            'vendor_material_transactions',
+            'sub_vendor_material_outwards',
+            'sub_vendor_material_outward_items',
+            'vendor_payouts',
+            'vendor_gst_recoveries',
+            'sub_vendor_account_ledger',
+            'sub_vendor_notifications',
+            'sub_vendor_queries',
+            'sub_vendor_query_messages',
+            'vendor_customer_payments',
+            'sub_vendor_transaction_audit',
+            'customer_payment_transactions',
+            'consumer_records',
+            'customer_quotations',
+            'customer_documents',
+            'company_bank_accounts',
+          ]),
+        );
+
+        // 2. Vendor-scoped matching (INSERT, reassignment away from vendor, other vendor exclusion, PK-only DELETE)
+        expect(
+          SubVendorRealtimeConfig.shouldReloadForPayload(
+            table: 'sub_vendor_material_outwards',
+            newRecord: {'id': 'o-1', 'vendor_id': 'vnd-a'},
+            oldRecord: {},
+            vendorId: 'vnd-a',
+          ),
+          isTrue,
+        );
+        expect(
+          SubVendorRealtimeConfig.shouldReloadForPayload(
+            table: 'vendor_site_assignments',
+            newRecord: {'id': 'asg-1', 'vendor_id': 'vnd-b'},
+            oldRecord: {'id': 'asg-1', 'vendor_id': 'vnd-a'},
+            vendorId: 'vnd-a',
+          ),
+          isTrue,
+        );
+        expect(
+          SubVendorRealtimeConfig.shouldReloadForPayload(
+            table: 'sub_vendor_account_ledger',
+            newRecord: {'id': 'l-1', 'vendor_id': 'vnd-b'},
+            oldRecord: {'id': 'l-1', 'vendor_id': 'vnd-b'},
+            vendorId: 'vnd-a',
+          ),
+          isFalse,
+        );
+        expect(
+          SubVendorRealtimeConfig.shouldReloadForPayload(
+            table: 'sub_vendor_material_outwards',
+            newRecord: {},
+            oldRecord: {'id': 'o-deleted'},
+            vendorId: 'vnd-a',
+          ),
+          isTrue,
+        );
+
+        // 3. Sequential non-overlapping sync lock + queued rerun
+        var calls = 0;
+        var active = 0;
+        var maxConcurrent = 0;
+        final gate = Completer<void>();
+
+        final syncMgr = SubVendorRealtimeSyncManager(
+          onSyncRequested: () async {
+            calls++;
+            active++;
+            if (active > maxConcurrent) maxConcurrent = active;
+            if (calls == 1) {
+              await gate.future;
+            }
+            active--;
+          },
+        );
+
+        syncMgr.triggerSync(immediate: true);
+        syncMgr.triggerSync(immediate: true);
+        syncMgr.triggerSync(immediate: true);
+        expect(calls, 1);
+
+        gate.complete();
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+
+        expect(maxConcurrent, 1);
+        expect(calls, 2); // First run + one coalesced follow-up run
+        await syncMgr.dispose();
       },
     );
   });

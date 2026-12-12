@@ -9,6 +9,7 @@ import '../services/sub_vendor_account_ledger_service.dart';
 import '../services/sub_vendor_material_outward_service.dart';
 import '../services/sub_vendor_pdf_service.dart';
 import '../services/sub_vendor_portal_service.dart';
+import '../services/sub_vendor_realtime_sync.dart';
 import '../widgets/sub_vendor_dialogs.dart';
 import 'sub_vendor_account_dashboard_screen.dart';
 import 'sub_vendor_calculation_reconciliation_screen.dart';
@@ -75,6 +76,7 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
   String _customerPaymentSearchQuery = '';
   String _materialSourceFilter = 'All';
   String _materialSearchQuery = '';
+  SubVendorRealtimeSyncManager? _realtimeSync;
 
   @override
   void initState() {
@@ -108,12 +110,17 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
           }
         }
       });
+      _realtimeSync = SubVendorRealtimeSyncManager(
+        onSyncRequested: () => _loadAllData(silent: true),
+      )..start(channelPrefix: 'admin_sub_vendor_mgmt');
       _loadAllData();
     }
   }
 
   @override
   void dispose() {
+    _realtimeSync?.dispose();
+    _realtimeSync = null;
     _tabController.dispose();
     super.dispose();
   }

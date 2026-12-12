@@ -12,6 +12,7 @@ import '../services/sub_vendor_account_ledger_service.dart';
 import '../services/sub_vendor_material_outward_pdf_service.dart';
 import '../services/sub_vendor_material_outward_service.dart';
 import '../services/sub_vendor_portal_service.dart';
+import '../services/sub_vendor_realtime_sync.dart';
 import '../services/sub_vendor_service.dart';
 import '../services/supabase_service.dart';
 import '../utils/universal_file_saver.dart';
@@ -54,7 +55,7 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
   List<SubVendorNotification> _notifications = [];
   List<SubVendorQuery> _queries = [];
   List<SubVendorTransactionAudit> _audits = [];
-  RealtimeChannel? _realtimeChannel;
+  SubVendorRealtimeSyncManager? _realtimeSync;
 
   bool _isLoading = true;
   String? _errorMessage;
@@ -87,7 +88,8 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
 
   @override
   void dispose() {
-    _realtimeChannel?.unsubscribe();
+    _realtimeSync?.dispose();
+    _realtimeSync = null;
     _tabController.dispose();
     super.dispose();
   }
@@ -111,53 +113,13 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
   }
 
   void _subscribeRealtime(String vendorId) {
-    if (_realtimeChannel != null) return;
-    try {
-      final client = SupabaseService.client;
-      final channel = client.channel('sub_vendor_web_$vendorId');
-      void reload(_) => _loadDashboardData(silent: true);
-
-      for (final tbl in const [
-        'vendor_site_assignments',
-        'sub_vendor_material_outwards',
-        'sub_vendor_account_ledger',
-        'sub_vendor_notifications',
-        'sub_vendor_queries',
-        'vendor_customer_payments',
-      ]) {
-        channel.onPostgresChanges(
-          event: PostgresChangeEvent.all,
-          schema: 'public',
-          table: tbl,
-          filter: PostgresChangeFilter(
-            type: PostgresChangeFilterType.eq,
-            column: 'vendor_id',
-            value: vendorId,
-          ),
-          callback: reload,
-        );
-      }
-      channel.onPostgresChanges(
-        event: PostgresChangeEvent.all,
-        schema: 'public',
-        table: 'customer_payment_transactions',
-        callback: reload,
-      );
-      channel.onPostgresChanges(
-        event: PostgresChangeEvent.all,
-        schema: 'public',
-        table: 'consumer_records',
-        callback: reload,
-      );
-      channel.onPostgresChanges(
-        event: PostgresChangeEvent.all,
-        schema: 'public',
-        table: 'customer_quotations',
-        callback: reload,
-      );
-      channel.subscribe();
-      _realtimeChannel = channel;
-    } catch (_) {}
+    _realtimeSync ??= SubVendorRealtimeSyncManager(
+      onSyncRequested: () => _loadDashboardData(silent: true),
+    );
+    _realtimeSync!.start(
+      channelPrefix: 'sub_vendor_web',
+      vendorId: vendorId,
+    );
   }
 
   Future<void> _loadDashboardData({bool silent = false}) async {
@@ -281,7 +243,8 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
   int get _unreadCount => _notifications.where((n) => !n.isRead).length;
 
   Future<void> _handleLogout() async {
-    await _realtimeChannel?.unsubscribe();
+    await _realtimeSync?.dispose();
+    _realtimeSync = null;
     await SupabaseService.signOut();
     if (mounted) {
       Navigator.of(context).pushAndRemoveUntil(

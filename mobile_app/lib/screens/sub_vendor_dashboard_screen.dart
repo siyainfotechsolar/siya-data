@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:siya_shared/siya_shared.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../services/sub_vendor_realtime_sync.dart';
 import '../services/sub_vendor_service.dart';
 import '../services/supabase_service.dart';
 import '../utils/back_navigation_helper.dart';
@@ -64,7 +65,7 @@ class SubVendorMobileDashboardScreen extends StatefulWidget {
 }
 
 class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboardScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   static const Color _navy = Color(0xFF0D2B6F);
   static const Color _green = Color(0xFF059669);
   static const Color _amber = Color(0xFFD97706);
@@ -87,8 +88,9 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
   List<SubVendorQuery> _queries = [];
   List<SubVendorTransactionAudit> _audits = [];
   List<CompanyBankAccount> _companyBanks = [];
-  RealtimeChannel? _realtimeChannel;
-  Timer? _realtimeDebounce;
+  SubVendorRealtimeSyncManager? _realtimeSync;
+  bool _realtimeLive = false;
+  DateTime? _lastSyncedAt;
 
   final TextEditingController _sitesSearchCtrl = TextEditingController();
   final TextEditingController _materialSearchCtrl = TextEditingController();
@@ -140,6 +142,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _tabController = TabController(length: 9, vsync: this);
     _vendor = widget.preloadedVendor;
     _loadLanguagePref();
@@ -176,10 +179,22 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_hasPreloadedData) return;
+    if (state == AppLifecycleState.resumed) {
+      _realtimeSync?.setAppActive(true);
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.detached) {
+      _realtimeSync?.setAppActive(false);
+    }
+  }
+
+  @override
   void dispose() {
-    _realtimeDebounce?.cancel();
-    _realtimeChannel?.unsubscribe();
-    _realtimeChannel = null;
+    WidgetsBinding.instance.removeObserver(this);
+    _realtimeSync?.dispose();
+    _realtimeSync = null;
     _sitesSearchCtrl.dispose();
     _materialSearchCtrl.dispose();
     _custPaySearchCtrl.dispose();
@@ -206,80 +221,19 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
   }
 
   void _subscribeRealtime(String vendorId) {
-    if (_realtimeChannel != null) return;
-    try {
-      final client = SupabaseService.client;
-      final channel = client.channel('sub_vendor_mobile_$vendorId');
-      void onDbChange(_) {
-        _realtimeDebounce?.cancel();
-        _realtimeDebounce = Timer(const Duration(milliseconds: 500), () {
-          if (mounted) _loadDashboardData(silent: true);
-        });
-      }
-
-      channel.onPostgresChanges(
-        event: PostgresChangeEvent.all,
-        schema: 'public',
-        table: 'sub_vendors',
-        filter: PostgresChangeFilter(
-          type: PostgresChangeFilterType.eq,
-          column: 'id',
-          value: vendorId,
-        ),
-        callback: onDbChange,
-      );
-
-      for (final tbl in const [
-        'vendor_site_assignments',
-        'vendor_material_transactions',
-        'sub_vendor_material_outwards',
-        'vendor_payouts',
-        'vendor_gst_recoveries',
-        'sub_vendor_account_ledger',
-        'sub_vendor_notifications',
-        'sub_vendor_queries',
-        'sub_vendor_query_messages',
-        'vendor_customer_payments',
-      ]) {
-        channel.onPostgresChanges(
-          event: PostgresChangeEvent.all,
-          schema: 'public',
-          table: tbl,
-          filter: PostgresChangeFilter(
-            type: PostgresChangeFilterType.eq,
-            column: 'vendor_id',
-            value: vendorId,
-          ),
-          callback: onDbChange,
-        );
-      }
-      channel.onPostgresChanges(
-        event: PostgresChangeEvent.all,
-        schema: 'public',
-        table: 'customer_payment_transactions',
-        callback: onDbChange,
-      );
-      channel.onPostgresChanges(
-        event: PostgresChangeEvent.all,
-        schema: 'public',
-        table: 'consumer_records',
-        callback: onDbChange,
-      );
-      channel.onPostgresChanges(
-        event: PostgresChangeEvent.all,
-        schema: 'public',
-        table: 'customer_quotations',
-        callback: onDbChange,
-      );
-      channel.onPostgresChanges(
-        event: PostgresChangeEvent.all,
-        schema: 'public',
-        table: 'customer_documents',
-        callback: onDbChange,
-      );
-      channel.subscribe();
-      _realtimeChannel = channel;
-    } catch (_) {}
+    if (_hasPreloadedData) return;
+    _realtimeSync ??= SubVendorRealtimeSyncManager(
+      onSyncRequested: () => _loadDashboardData(silent: true),
+      onStatusChanged: (isLive, _) {
+        if (mounted && _realtimeLive != isLive) {
+          setState(() => _realtimeLive = isLive);
+        }
+      },
+    );
+    _realtimeSync!.start(
+      channelPrefix: 'sub_vendor_mobile',
+      vendorId: vendorId,
+    );
   }
 
   Future<void> _saveOfflineSnapshot(SubVendor vendor) async {
@@ -371,9 +325,8 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
       }
 
       if (v.isBlocked) {
-        _realtimeDebounce?.cancel();
-        await _realtimeChannel?.unsubscribe();
-        _realtimeChannel = null;
+        await _realtimeSync?.dispose();
+        _realtimeSync = null;
         await SupabaseService.signOut();
         if (mounted) {
           Navigator.of(context).pushAndRemoveUntil(
@@ -453,6 +406,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
           _queries = queries;
           _audits = audits;
           _errorMessage = null;
+          _lastSyncedAt = DateTime.now();
           _isLoading = false;
         });
       }
@@ -524,9 +478,8 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
       );
       if (ok != true || !mounted) return;
     }
-    _realtimeDebounce?.cancel();
-    await _realtimeChannel?.unsubscribe();
-    _realtimeChannel = null;
+    await _realtimeSync?.dispose();
+    _realtimeSync = null;
     try {
       final prefs = await SharedPreferences.getInstance();
       for (final key in prefs.getKeys()) {
@@ -632,10 +585,50 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
                 ),
               ],
             ),
-            Text(
-              '${_vendor?.vendorCode ?? ''} • ${s.portalSubtitle}',
-              style: const TextStyle(fontSize: 9.5, color: Color(0xFFBAE6FD)),
-              overflow: TextOverflow.ellipsis,
+            Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    '${_vendor?.vendorCode ?? ''} • ${s.portalSubtitle}',
+                    style: const TextStyle(fontSize: 9.5, color: Color(0xFFBAE6FD)),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (!_hasPreloadedData) ...[
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: (_realtimeLive ? _green : _amber).withValues(alpha: 0.25),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: (_realtimeLive ? const Color(0xFF4ADE80) : const Color(0xFFFBBF24)).withValues(alpha: 0.7),
+                        width: 0.8,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 5.5,
+                          height: 5.5,
+                          decoration: BoxDecoration(
+                            color: _realtimeLive ? const Color(0xFF4ADE80) : const Color(0xFFFBBF24),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 3),
+                        Text(
+                          _realtimeLive
+                              ? (_lastSyncedAt != null ? 'Live ${DateFormat('HH:mm').format(_lastSyncedAt!)}' : 'Live')
+                              : 'Auto-Sync',
+                          style: const TextStyle(fontSize: 8.5, fontWeight: FontWeight.bold, color: Colors.white),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
             ),
           ],
         ),
