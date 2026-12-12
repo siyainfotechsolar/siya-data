@@ -1,16 +1,16 @@
 {
   "platform": "android",
   "package_name": "com.siyainfotech.mobile_app",
-  "latest_version_name": "1.0.51",
-  "latest_version_code": 52,
-  "minimum_supported_version_code": 52,
+  "latest_version_name": "1.0.52",
+  "latest_version_code": 53,
+  "minimum_supported_version_code": 53,
   "update_enabled": true,
   "update_type": "mandatory",
-  "update_title": "Mandatory SIYA ONE Update (v1.0.51)",
-  "update_message": "Update to SIYA ONE v1.0.51 for unified Sub-Vendor financial calculations, improved Sub-Vendor Android login & data accuracy, realtime sync, offline fallback, and all 6 Admin Sub-Vendor Entry Forms.",
-  "release_notes": "• Unified Sub-Vendor financial engine across Dashboard, Outwards, Customer Payments, Payouts, Ledgers, Monthly Statements & PDF/Excel Exports\n• Upgraded Sub-Vendor Android Login with reliable auto-linking, paginated loading, offline snapshot fallback & expanded Profile/Query threads\n• Tightened Row Level Security (RLS) and realtime sync across Sub-Vendor tables alongside Mandatory Force Update",
-  "apk_download_url": "https://siyainfotechsolar.github.io/siya-data/siya-solar-v1.0.51.apk",
-  "apk_sha256_checksum": "ffa8240291006d6137aac2de045ffbb450dfd35e4077e5cf43e122622cdf84f5",
-  "apk_file_size": 86218751,
-  "updated_at": "2026-12-04T15:40:00+05:30"
+  "update_title": "Mandatory SIYA ONE Update (v1.0.52)",
+  "update_message": "Update to SIYA ONE v1.0.52 for Customer Receivables Separate Accounts directly on the Sub-Vendor Home Dashboard (Total Receivables, Margin Receipt, Customer Cash, Loan Account, Other Receivables, Overdue separation, and customer-wise transaction drill-downs).",
+  "release_notes": "• Customer Receivables Separate Accounts on Sub-Vendor Home Dashboard: Overall Summary + 5 separate clickable cards (Total Receivables, Margin Receipt, Customer Cash, Loan Account, Other Receivables) with Overdue kept separate\n• Customer-wise Details & Separate Category Transaction Lists with Receipt/Txn ID, Mode, UTR/Ref, Date, Total, Received, Pending & Status\n• Strict Loan Sanction vs Loan Disbursement separation, deduplicated Margin Receipts & Admin Review flagging for uncategorized records",
+  "apk_download_url": "https://siyainfotechsolar.github.io/siya-data/siya-solar-v1.0.52.apk",
+  "apk_sha256_checksum": "83646d79b727390e9d78fe40bf06a8cf7d57cc3e2d773958a497286b669d0cb3",
+  "apk_file_size": 86464551,
+  "updated_at": "2026-12-12T13:57:00+05:30"
 }
