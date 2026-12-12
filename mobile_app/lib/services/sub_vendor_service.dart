@@ -593,7 +593,7 @@ class SubVendorService {
             final chunkData = await _fetchAllPages((from, to) {
               return client
                   .from('customer_payment_transactions')
-                  .select('id, customer_id, amount, payment_date, payment_mode, payment_type, additional_category, reference_number, remarks, status, deleted, verification_status, created_at')
+                  .select('*')
                   .inFilter('customer_id', chunk)
                   .order('payment_date', ascending: false)
                   .range(from, to);

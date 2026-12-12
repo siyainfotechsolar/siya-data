@@ -288,23 +288,7 @@ class SubVendorService {
     try {
       var query = _client.from('vendor_site_assignments').select('''
         *,
-        consumer_records!customer_id (
-          id,
-          consumer_no,
-          name,
-          mobile,
-          address,
-          status,
-          system_capacity,
-          total_amount,
-          paid_amount,
-          installation_status,
-          loan_required,
-          loan_status,
-          loan_sub_stage,
-          payment_due_date,
-          additional_paid_amount
-        ),
+        consumer_records!customer_id (*),
         sub_vendors!vendor_id (
           id,
           vendor_code,
@@ -1190,7 +1174,7 @@ class SubVendorService {
             );
             final chunkRes = await _client
                 .from('customer_payment_transactions')
-                .select('id, customer_id, amount, payment_date, payment_mode, payment_type, additional_category, reference_number, remarks, status, deleted, verification_status, created_at')
+                .select('*')
                 .inFilter('customer_id', chunk)
                 .order('payment_date', ascending: false);
             cptRows.addAll(
