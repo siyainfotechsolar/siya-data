@@ -1,7 +1,9 @@
 import 'dart:math' as math;
 import 'package:intl/intl.dart';
+import '../models/customer_margin_receipt.dart';
 import '../models/solar_quotation.dart';
 import '../models/sub_vendor_account_ledger.dart';
+import '../models/sub_vendor_customer_receivables.dart';
 import '../models/sub_vendor_material_outward.dart';
 import '../models/vendor_customer_payment.dart';
 import '../models/vendor_material_transaction.dart';
@@ -698,6 +700,24 @@ class SubVendorFinancialEngine {
       }
     }
     return round2(math.max(storedMax, fromPaise(approvedCpPaise)));
+  }
+
+  /// Centralized calculation for Customer Receivables Separate Accounts
+  /// (Margin Receipt, Customer Cash, Loan Account, Other Receivables, Overdue).
+  static SubVendorCustomerReceivablesSummary computeCustomerReceivables({
+    required List<VendorSiteAssignment> assignments,
+    required List<VendorCustomerPayment> customerPayments,
+    List<CustomerMarginReceipt> marginReceipts = const [],
+    String? vendorId,
+    DateTime? asOfDate,
+  }) {
+    return SubVendorCustomerReceivablesSummary.compute(
+      assignments: assignments,
+      customerPayments: customerPayments,
+      marginReceipts: marginReceipts,
+      vendorId: vendorId,
+      asOfDate: asOfDate,
+    );
   }
 
   /// Classifies Site Materials (`VendorMaterialTransaction`) by actual GST rate

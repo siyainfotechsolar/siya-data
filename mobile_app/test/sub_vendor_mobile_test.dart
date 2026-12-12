@@ -2417,5 +2417,248 @@ void main() {
       expect(inactive.isBlocked, isTrue);
       expect(active.isBlocked, isFalse);
     });
+
+    testWidgets(
+      '35. Home Dashboard renders Customer Receivables Separate Accounts with all 5 cards & Overdue kept separate',
+      (tester) async {
+        final v = SubVendor(
+          id: 'v-35',
+          vendorCode: 'SIYA-VND-35',
+          name: 'Receivables Partner',
+          mobile: '9822334435',
+          email: 'v35@vendor.siyasolar.com',
+          status: 'Active',
+        );
+        final loanSite = VendorSiteAssignment(
+          id: 'asg-35-loan',
+          vendorId: v.id,
+          vendorName: v.name,
+          customerId: 'c-35-loan',
+          customerName: 'Suresh Deshmukh',
+          consumerNo: 'CN-35-LOAN',
+          assignedDate: DateTime(2026, 11, 1),
+          paymentType: 'Bank Loan Customer',
+          quotationTotalAmount: 200000.0,
+          expectedLoanAmount: 180000.0,
+          remaining10Percent: 20000.0,
+          loanSanctionedAmount: 180000.0, // Sanction must NOT appear as Disbursed
+          totalLoanCredited: 90000.0,
+          customerPaymentDueDate: DateTime(2020, 1, 1), // Past due -> Overdue
+          status: 'Assigned',
+        );
+        final cashSite = VendorSiteAssignment(
+          id: 'asg-35-cash',
+          vendorId: v.id,
+          vendorName: v.name,
+          customerId: 'c-35-cash',
+          customerName: 'Kavita More',
+          consumerNo: 'CN-35-CASH',
+          assignedDate: DateTime(2026, 11, 5),
+          paymentType: 'Cash Customer',
+          quotationTotalAmount: 100000.0,
+          totalCashReceived: 40000.0,
+          customerPaymentDueDate: DateTime(2099, 1, 1),
+          status: 'Assigned',
+        );
+        final payments = [
+          VendorCustomerPayment(
+            id: 'vcp-35-mr',
+            assignmentId: loanSite.id,
+            vendorId: v.id,
+            customerId: loanSite.customerId,
+            customerName: loanSite.customerName,
+            consumerNo: loanSite.consumerNo,
+            paymentType: 'CASH',
+            paymentStage: 'ADVANCE',
+            amount: 15000.0,
+            paymentDate: DateTime(2026, 11, 2),
+            paymentMode: 'UPI',
+            receiptNumber: 'MR-35-01',
+            referenceNumber: 'UTR-MR-35',
+            status: 'Approved',
+          ),
+          VendorCustomerPayment(
+            id: 'vcp-35-loan',
+            assignmentId: loanSite.id,
+            vendorId: v.id,
+            customerId: loanSite.customerId,
+            customerName: loanSite.customerName,
+            consumerNo: loanSite.consumerNo,
+            paymentType: 'BANK_LOAN',
+            paymentStage: 'LOAN_CREDIT',
+            amount: 90000.0,
+            paymentDate: DateTime(2026, 11, 10),
+            paymentMode: 'NEFT/RTGS',
+            receiptNumber: 'LN-35-01',
+            referenceNumber: 'UTR-LN-35',
+            status: 'Approved',
+          ),
+          VendorCustomerPayment(
+            id: 'vcp-35-cash',
+            assignmentId: cashSite.id,
+            vendorId: v.id,
+            customerId: cashSite.customerId,
+            customerName: cashSite.customerName,
+            consumerNo: cashSite.consumerNo,
+            paymentType: 'CASH',
+            paymentStage: 'PARTIAL',
+            amount: 40000.0,
+            paymentDate: DateTime(2026, 11, 8),
+            paymentMode: 'Cash',
+            receiptNumber: 'CS-35-01',
+            referenceNumber: 'CASH-35',
+            status: 'Approved',
+          ),
+          VendorCustomerPayment(
+            id: 'cpt_35-other',
+            assignmentId: cashSite.id,
+            vendorId: v.id,
+            customerId: cashSite.customerId,
+            customerName: cashSite.customerName,
+            consumerNo: cashSite.consumerNo,
+            paymentType: 'CASH',
+            paymentStage: 'ADDITIONAL',
+            additionalCategory: 'METER_SHIFT',
+            amount: 5000.0,
+            paymentDate: DateTime(2026, 11, 12),
+            paymentMode: 'UPI',
+            receiptNumber: 'OTH-35-01',
+            referenceNumber: 'UTR-OTH-35',
+            status: 'Approved',
+          ),
+          VendorCustomerPayment(
+            id: 'cpt_35-ambig',
+            assignmentId: loanSite.id,
+            vendorId: v.id,
+            customerId: loanSite.customerId,
+            customerName: loanSite.customerName,
+            consumerNo: loanSite.consumerNo,
+            paymentType: 'CASH',
+            rawPaymentType: 'Payment',
+            paymentStage: 'PARTIAL',
+            amount: 3000.0,
+            paymentDate: DateTime(2026, 11, 14),
+            paymentMode: 'Online',
+            referenceNumber: 'AMBIG-35',
+            status: 'Approved',
+          ),
+        ];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: SubVendorMobileDashboardScreen(
+              preloadedVendor: v,
+              preloadedAssignments: [loanSite, cashSite],
+              preloadedCustomerPayments: payments,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // All 5 Separate Cards visible directly on Main Dashboard (Tab 1)
+        expect(find.text('Customer Receivables (Separate Accounts)'), findsOneWidget);
+        expect(find.text('Total Receivables'), findsOneWidget);
+        expect(find.text('Margin Receipt'), findsOneWidget);
+        expect(find.text('Customer Cash'), findsOneWidget);
+        expect(find.text('Loan Account'), findsOneWidget);
+        expect(find.text('Other Receivables'), findsOneWidget);
+
+        // Admin Review warning badge shown for uncategorized record instead of guessing
+        expect(find.textContaining('1 payment record(s) Needs Admin Review'), findsOneWidget);
+
+        // Verify pending math: Margin 5k + Cash 60k + Loan 90k + Other 0 = 1,55,000
+        // Overdue kept separate (only loanSite: 5k + 90k = 95,000)
+        expect(find.textContaining('1,55,000.00'), findsWidgets);
+        expect(find.textContaining('95,000.00'), findsWidgets);
+      },
+    );
+
+    testWidgets(
+      '36. Tapping category cards on Home Dashboard opens separate Customer-wise Details & Transaction Lists',
+      (tester) async {
+        final v = SubVendor(
+          id: 'v-36',
+          vendorCode: 'SIYA-VND-36',
+          name: 'Drilldown Partner',
+          mobile: '9822334436',
+          email: 'v36@vendor.siyasolar.com',
+          status: 'Active',
+        );
+        final loanSite = VendorSiteAssignment(
+          id: 'asg-36-loan',
+          vendorId: v.id,
+          vendorName: v.name,
+          customerId: 'c-36-loan',
+          customerName: 'Nitin Pawar',
+          consumerNo: 'CN-36-LN',
+          assignedDate: DateTime(2026, 11, 1),
+          paymentType: 'Bank Loan Customer',
+          quotationTotalAmount: 200000.0,
+          expectedLoanAmount: 180000.0,
+          remaining10Percent: 20000.0,
+          loanSanctionedAmount: 180000.0,
+          totalLoanCredited: 90000.0,
+          status: 'Assigned',
+        );
+        final payments = [
+          VendorCustomerPayment(
+            id: 'vcp-36-mr',
+            assignmentId: loanSite.id,
+            vendorId: v.id,
+            customerId: loanSite.customerId,
+            customerName: loanSite.customerName,
+            consumerNo: loanSite.consumerNo,
+            paymentType: 'CASH',
+            paymentStage: 'ADVANCE',
+            amount: 12000.0,
+            paymentDate: DateTime(2026, 11, 3),
+            paymentMode: 'UPI',
+            receiptNumber: 'MR-36-REC',
+            referenceNumber: 'UTR-36-MR',
+            status: 'Approved',
+          ),
+          VendorCustomerPayment(
+            id: 'vcp-36-loan',
+            assignmentId: loanSite.id,
+            vendorId: v.id,
+            customerId: loanSite.customerId,
+            customerName: loanSite.customerName,
+            consumerNo: loanSite.consumerNo,
+            paymentType: 'BANK_LOAN',
+            paymentStage: 'LOAN_CREDIT',
+            amount: 90000.0,
+            paymentDate: DateTime(2026, 11, 9),
+            paymentMode: 'NEFT/RTGS',
+            receiptNumber: 'LN-36-REC',
+            referenceNumber: 'UTR-36-LN',
+            status: 'Approved',
+          ),
+        ];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: SubVendorMobileDashboardScreen(
+              preloadedVendor: v,
+              preloadedAssignments: [loanSite],
+              preloadedCustomerPayments: payments,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final loanCard = find.text('Loan Account');
+        await tester.ensureVisible(loanCard);
+        await tester.tap(loanCard);
+        await tester.pumpAndSettle();
+
+        // Separate Loan Account sheet must show LN-36-REC & NOT Margin UTR-36-MR
+        expect(find.text('Loan Account Details'), findsOneWidget);
+        expect(find.text('LN-36-REC'), findsOneWidget);
+        expect(find.text('UTR-36-LN'), findsOneWidget);
+        expect(find.text('asg-36-loan'), findsOneWidget);
+        expect(find.text('CN-36-LN'), findsOneWidget);
+        expect(find.text('UTR-36-MR'), findsNothing);
+      },
+    );
   });
 }

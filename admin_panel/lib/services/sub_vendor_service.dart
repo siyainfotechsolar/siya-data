@@ -301,7 +301,9 @@ class SubVendorService {
           installation_status,
           loan_required,
           loan_status,
-          loan_sub_stage
+          loan_sub_stage,
+          payment_due_date,
+          additional_paid_amount
         ),
         sub_vendors!vendor_id (
           id,
@@ -1113,12 +1115,14 @@ class SubVendorService {
   // 6. CUSTOMER PAYMENT & BANK LOAN DISBURSEMENT TRACKING
   // ============================================================================
 
-  /// Fetch customer payment transactions (Cash / Bank Loan credits)
+  /// Fetch customer payment transactions (Cash / Bank Loan credits),
+  /// merging non-duplicate CRM `customer_payment_transactions` for assigned sites.
   static Future<List<VendorCustomerPayment>> fetchCustomerPayments({
     String? assignmentId,
     String? vendorId,
     String? customerId,
     String? paymentType,
+    List<VendorSiteAssignment>? assignments,
   }) async {
     try {
       var query = _client.from('vendor_customer_payments').select('''
@@ -1154,11 +1158,106 @@ class SubVendorService {
       final response = await query.order('payment_date', ascending: false);
       final List<dynamic> data = response as List<dynamic>;
 
-      return data.map((json) {
+      final payments = data.map((json) {
         return VendorCustomerPayment.fromJson(json as Map<String, dynamic>);
       }).toList();
+
+      if (paymentType != null && paymentType.isNotEmpty && paymentType != 'All') {
+        return payments;
+      }
+
+      try {
+        final siteList = assignments ?? await fetchAssignments(vendorId: vendorId);
+        final targetSites = siteList.where((a) {
+          if (a.status.toLowerCase() == 'cancelled') return false;
+          if (assignmentId != null && assignmentId.isNotEmpty && a.id != assignmentId) return false;
+          if (customerId != null && customerId.isNotEmpty && a.customerId != customerId) return false;
+          return true;
+        }).toList();
+
+        final customerIds = targetSites
+            .map((a) => a.customerId)
+            .where((id) => id.isNotEmpty)
+            .toSet()
+            .toList();
+
+        if (customerIds.isNotEmpty) {
+          final List<Map<String, dynamic>> cptRows = [];
+          for (var i = 0; i < customerIds.length; i += 40) {
+            final chunk = customerIds.sublist(
+              i,
+              i + 40 > customerIds.length ? customerIds.length : i + 40,
+            );
+            final chunkRes = await _client
+                .from('customer_payment_transactions')
+                .select('id, customer_id, amount, payment_date, payment_mode, payment_type, additional_category, reference_number, remarks, status, deleted, verification_status, created_at')
+                .inFilter('customer_id', chunk)
+                .order('payment_date', ascending: false);
+            cptRows.addAll(
+              (chunkRes as List<dynamic>).map((e) => Map<String, dynamic>.from(e as Map)),
+            );
+          }
+          return SubVendorCustomerReceivablesSummary.mergeCrmTransactions(
+            existingPayments: payments,
+            crmRows: cptRows,
+            activeSites: targetSites,
+          );
+        }
+      } catch (cptErr) {
+        debugPrint('Notice: Admin CPT merge skipped ($cptErr)');
+      }
+
+      return SubVendorFinancialEngine.deduplicateById(payments, (e) => e.id);
     } catch (e, stack) {
       debugPrint('Error in SubVendorService.fetchCustomerPayments: $e\n$stack');
+      return [];
+    }
+  }
+
+  /// Fetch Customer Margin Money Receipts (`customer_documents`) for assigned sites.
+  static Future<List<CustomerMarginReceipt>> fetchMarginReceipts({
+    List<VendorSiteAssignment>? assignments,
+  }) async {
+    try {
+      final siteList = assignments ?? await fetchAssignments();
+      final activeSites = SubVendorFinancialEngine.filterActiveAssignments(siteList);
+      final customerIds = activeSites
+          .map((a) => a.customerId)
+          .where((id) => id.isNotEmpty)
+          .toSet()
+          .toList();
+      if (customerIds.isEmpty) return [];
+
+      final custNameMap = <String, String>{
+        for (final a in activeSites)
+          if (a.customerId.isNotEmpty && (a.customerName?.isNotEmpty ?? false))
+            a.customerId: a.customerName!,
+      };
+
+      final receipts = <CustomerMarginReceipt>[];
+      for (var i = 0; i < customerIds.length; i += 40) {
+        final chunk = customerIds.sublist(
+          i,
+          i + 40 > customerIds.length ? customerIds.length : i + 40,
+        );
+        final rows = await _client
+            .from('customer_documents')
+            .select('id, customer_id, consumer_no, document_name, file_url, extracted_data, created_at')
+            .eq('document_type', 'Customer Margin Money Receipt')
+            .inFilter('customer_id', chunk)
+            .order('created_at', ascending: false);
+        for (final row in (rows as List<dynamic>)) {
+          final map = Map<String, dynamic>.from(row as Map);
+          final parsed = SubVendorCustomerReceivablesSummary.parseMarginReceiptDocumentRow(
+            map,
+            fallbackCustomerName: custNameMap[map['customer_id']?.toString() ?? ''],
+          );
+          if (parsed != null) receipts.add(parsed);
+        }
+      }
+      return receipts;
+    } catch (e, stack) {
+      debugPrint('Notice: Admin fetchMarginReceipts ($e)\n$stack');
       return [];
     }
   }

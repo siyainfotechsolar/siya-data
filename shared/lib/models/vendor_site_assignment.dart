@@ -67,6 +67,8 @@ class VendorSiteAssignment {
   final double gstRateGoods; // Default 5.0%
   final double gstRateServices; // Default 18.0%
   final double approvedGstRecoveryAmount;
+  final DateTime? customerPaymentDueDate;
+  final double customerAdditionalPaidAmount;
 
   const VendorSiteAssignment({
     required this.id,
@@ -126,6 +128,8 @@ class VendorSiteAssignment {
     this.gstRateGoods = 5.0,
     this.gstRateServices = 18.0,
     this.approvedGstRecoveryAmount = 0.0,
+    this.customerPaymentDueDate,
+    this.customerAdditionalPaidAmount = 0.0,
   });
 
   bool get isCompleted => status.toLowerCase() == 'completed' || status.toLowerCase() == 'settled';
@@ -186,11 +190,25 @@ class VendorSiteAssignment {
       paymentType.trim().toLowerCase().contains('loan') ||
       loanSanctionedAmount > 0;
 
-  /// Pending Bank Loan credit amount
+  /// Pending Bank Loan credit amount (uses expected loan, never treating sanction as disbursed)
   double get loanPendingCredit {
     if (loanSanctionedAmount <= 0) return 0.0;
     final pending = loanSanctionedAmount - totalLoanCredited;
     return pending > 0 ? double.parse(pending.toStringAsFixed(2)) : 0.0;
+  }
+
+  bool get isPaymentOverdue {
+    if (customerPaymentDueDate == null || effectiveCustomerOutstanding <= 0.01) {
+      return false;
+    }
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final due = DateTime(
+      customerPaymentDueDate!.year,
+      customerPaymentDueDate!.month,
+      customerPaymentDueDate!.day,
+    );
+    return due.isBefore(today);
   }
 
   factory VendorSiteAssignment.fromJson(Map<String, dynamic> json) {
@@ -322,6 +340,13 @@ class VendorSiteAssignment {
       gstRateGoods: (json['gst_rate_goods'] as num?)?.toDouble() ?? 5.0,
       gstRateServices: (json['gst_rate_services'] as num?)?.toDouble() ?? 18.0,
       approvedGstRecoveryAmount: (json['approved_gst_recovery_amount'] as num?)?.toDouble() ?? 0.0,
+      customerPaymentDueDate: (json['payment_due_date'] ?? customer?['payment_due_date']) != null
+          ? DateTime.tryParse((json['payment_due_date'] ?? customer?['payment_due_date']).toString())
+          : null,
+      customerAdditionalPaidAmount:
+          (json['additional_paid_amount'] as num?)?.toDouble() ??
+          (customer?['additional_paid_amount'] as num?)?.toDouble() ??
+          0.0,
     );
   }
 
@@ -377,6 +402,10 @@ class VendorSiteAssignment {
       'gst_rate_goods': gstRateGoods,
       'gst_rate_services': gstRateServices,
       'approved_gst_recovery_amount': approvedGstRecoveryAmount,
+      if (customerPaymentDueDate != null)
+        'payment_due_date': customerPaymentDueDate!.toIso8601String().split('T').first,
+      if (customerAdditionalPaidAmount > 0)
+        'additional_paid_amount': customerAdditionalPaidAmount,
     };
   }
 
@@ -438,6 +467,8 @@ class VendorSiteAssignment {
     double? gstRateGoods,
     double? gstRateServices,
     double? approvedGstRecoveryAmount,
+    DateTime? customerPaymentDueDate,
+    double? customerAdditionalPaidAmount,
   }) {
     return VendorSiteAssignment(
       id: id ?? this.id,
@@ -497,6 +528,9 @@ class VendorSiteAssignment {
       gstRateGoods: gstRateGoods ?? this.gstRateGoods,
       gstRateServices: gstRateServices ?? this.gstRateServices,
       approvedGstRecoveryAmount: approvedGstRecoveryAmount ?? this.approvedGstRecoveryAmount,
+      customerPaymentDueDate: customerPaymentDueDate ?? this.customerPaymentDueDate,
+      customerAdditionalPaidAmount:
+          customerAdditionalPaidAmount ?? this.customerAdditionalPaidAmount,
     );
   }
 }

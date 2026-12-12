@@ -1,4 +1,5 @@
 import 'package:admin_panel/screens/sub_vendor_calculation_reconciliation_screen.dart';
+import 'package:admin_panel/screens/sub_vendor_management_screen.dart';
 import 'package:admin_panel/services/sub_vendor_account_ledger_pdf_service.dart';
 import 'package:admin_panel/services/sub_vendor_account_ledger_service.dart';
 import 'package:admin_panel/services/sub_vendor_material_outward_pdf_service.dart';
@@ -553,6 +554,319 @@ void main() {
       expect(find.textContaining('ALL SECTIONS RECONCILED'), findsOneWidget);
       expect(find.textContaining('1. Sub Vendor Dashboard'), findsOneWidget);
       expect(find.textContaining('10. Admin Web Panel'), findsOneWidget);
+    });
+
+    test('Customer Receivables separate accounts keep Margin, Cash, Loan, Other, Overdue, & Flagged strict', () {
+      const v1 = vId;
+      const v2 = 'vnd-other-iso';
+      final loanSite = VendorSiteAssignment(
+        id: 'asg-rec-loan',
+        vendorId: v1,
+        vendorName: vName,
+        customerId: 'cust-rec-1',
+        customerName: 'Prakash Kale',
+        consumerNo: 'CN-REC-001',
+        assignedDate: DateTime(2026, 11, 1),
+        paymentType: 'Bank Loan Customer',
+        quotationTotalAmount: 200000.0,
+        expectedLoanAmount: 180000.0,
+        remaining10Percent: 20000.0,
+        loanSanctionedAmount: 180000.0, // Sanction MUST NOT count as Disbursed
+        totalLoanCredited: 90000.0, // Only 90k disbursed so far
+        customerPaymentDueDate: DateTime(2026, 10, 15), // Past due -> Overdue!
+        status: 'In Progress',
+      );
+      final cashSite = VendorSiteAssignment(
+        id: 'asg-rec-cash',
+        vendorId: v1,
+        vendorName: vName,
+        customerId: 'cust-rec-2',
+        customerName: 'Meena Patil',
+        consumerNo: 'CN-REC-002',
+        assignedDate: DateTime(2026, 11, 5),
+        paymentType: 'Cash Customer',
+        quotationTotalAmount: 150000.0,
+        totalCashReceived: 100000.0,
+        customerPaymentDueDate: DateTime(2099, 1, 1), // Not overdue
+        status: 'Assigned',
+      );
+      final cancelledSite = VendorSiteAssignment(
+        id: 'asg-rec-canc',
+        vendorId: v1,
+        vendorName: vName,
+        customerId: 'cust-rec-canc',
+        customerName: 'Cancelled Site',
+        consumerNo: 'CN-CANC',
+        assignedDate: DateTime(2026, 11, 1),
+        quotationTotalAmount: 100000.0,
+        status: 'Cancelled',
+      );
+      final otherVendorSite = VendorSiteAssignment(
+        id: 'asg-rec-v2',
+        vendorId: v2,
+        customerId: 'cust-rec-v2',
+        customerName: 'Other Vendor Customer',
+        assignedDate: DateTime(2026, 11, 1),
+        quotationTotalAmount: 500000.0,
+        status: 'Assigned',
+      );
+
+      final payments = [
+        // 1. Margin payment on Loan site (12,000 approved)
+        VendorCustomerPayment(
+          id: 'vcp-margin-1',
+          assignmentId: loanSite.id,
+          vendorId: v1,
+          customerId: loanSite.customerId,
+          customerName: loanSite.customerName,
+          consumerNo: loanSite.consumerNo,
+          paymentType: 'CASH',
+          paymentStage: 'ADVANCE',
+          amount: 12000.0,
+          paymentDate: DateTime(2026, 11, 2),
+          paymentMode: 'UPI',
+          referenceNumber: 'UTR-MR-12K',
+          receiptNumber: 'MR-2026-01',
+          status: 'Approved',
+        ),
+        // 2. Duplicate/approved loan disbursement matching totalLoanCredited = 90,000
+        VendorCustomerPayment(
+          id: 'vcp-loan-1',
+          assignmentId: loanSite.id,
+          vendorId: v1,
+          customerId: loanSite.customerId,
+          customerName: loanSite.customerName,
+          consumerNo: loanSite.consumerNo,
+          paymentType: 'BANK_LOAN',
+          paymentStage: 'LOAN_CREDIT',
+          amount: 90000.0,
+          paymentDate: DateTime(2026, 11, 10),
+          paymentMode: 'NEFT/RTGS',
+          referenceNumber: 'LOAN-DISB-90K',
+          status: 'Approved',
+        ),
+        // 3. Pending Cash payment on Cash site (MUST NOT count as Received)
+        VendorCustomerPayment(
+          id: 'vcp-cash-pend',
+          assignmentId: cashSite.id,
+          vendorId: v1,
+          customerId: cashSite.customerId,
+          customerName: cashSite.customerName,
+          consumerNo: cashSite.consumerNo,
+          paymentType: 'CASH',
+          paymentStage: 'FINAL',
+          amount: 50000.0,
+          paymentDate: DateTime(2026, 11, 20),
+          paymentMode: 'Cheque',
+          referenceNumber: 'CHQ-50K-PEND',
+          status: 'Pending',
+        ),
+        // 4. Approved Cash payment on Cash site (100,000)
+        VendorCustomerPayment(
+          id: 'vcp-cash-1',
+          assignmentId: cashSite.id,
+          vendorId: v1,
+          customerId: cashSite.customerId,
+          customerName: cashSite.customerName,
+          consumerNo: cashSite.consumerNo,
+          paymentType: 'CASH',
+          paymentStage: 'PARTIAL',
+          amount: 100000.0,
+          paymentDate: DateTime(2026, 11, 8),
+          paymentMode: 'Bank Transfer',
+          referenceNumber: 'UTR-CASH-100K',
+          status: 'Approved',
+        ),
+        // 5. Other Receivable (Extra Material / Transport) - 8,000 approved + 4,000 pending
+        VendorCustomerPayment(
+          id: 'cpt_other-1',
+          assignmentId: cashSite.id,
+          vendorId: v1,
+          customerId: cashSite.customerId,
+          customerName: cashSite.customerName,
+          consumerNo: cashSite.consumerNo,
+          paymentType: 'CASH',
+          paymentStage: 'ADDITIONAL',
+          additionalCategory: 'EXTRA_MATERIAL',
+          amount: 8000.0,
+          paymentDate: DateTime(2026, 11, 12),
+          paymentMode: 'Cash',
+          referenceNumber: 'ADD-MAT-8K',
+          status: 'Approved',
+        ),
+        VendorCustomerPayment(
+          id: 'cpt_other-2',
+          assignmentId: cashSite.id,
+          vendorId: v1,
+          customerId: cashSite.customerId,
+          customerName: cashSite.customerName,
+          consumerNo: cashSite.consumerNo,
+          paymentType: 'CASH',
+          paymentStage: 'OTHER',
+          additionalCategory: 'TRANSPORT',
+          amount: 4000.0,
+          paymentDate: DateTime(2026, 11, 15),
+          paymentMode: 'UPI',
+          referenceNumber: 'ADD-TRN-4K',
+          status: 'Pending',
+        ),
+        // 6. Ambiguous CRM payment on Loan site without category -> Flagged for Admin Review!
+        VendorCustomerPayment(
+          id: 'cpt_ambig-1',
+          assignmentId: loanSite.id,
+          vendorId: v1,
+          customerId: loanSite.customerId,
+          customerName: loanSite.customerName,
+          consumerNo: loanSite.consumerNo,
+          paymentType: 'CASH',
+          rawPaymentType: 'Payment',
+          paymentStage: 'PARTIAL',
+          amount: 5000.0,
+          paymentDate: DateTime(2026, 11, 18),
+          paymentMode: 'Online',
+          referenceNumber: 'AMBIG-5K',
+          status: 'Approved',
+        ),
+      ];
+
+      // Duplicate Margin Receipt doc matching MR-2026-01 (12,000) MUST NOT double count
+      final dupMarginDoc = CustomerMarginReceipt.create(
+        customerId: loanSite.customerId,
+        consumerNo: loanSite.consumerNo!,
+        customerName: loanSite.customerName!,
+        address: 'Nashik',
+        villageCity: 'Nashik',
+        district: 'Nashik',
+        mobileNo: '9876543210',
+        receiptNo: 'MR-2026-01',
+        totalSystemCost: 200000.0,
+        bankLoanAmount: 180000.0,
+        marginAmount: 12000.0,
+        transactionRef: 'UTR-MR-12K',
+        paymentDate: DateTime(2026, 11, 2),
+      );
+
+      final rec = SubVendorFinancialEngine.computeCustomerReceivables(
+        assignments: [loanSite, cashSite, cancelledSite, otherVendorSite],
+        customerPayments: payments,
+        marginReceipts: [dupMarginDoc],
+        vendorId: v1,
+        asOfDate: DateTime(2026, 12, 1),
+      );
+
+      // Verify strict account separation
+      expect(rec.marginReceipt.totalAmount, equals(20000.0));
+      expect(rec.marginReceipt.receivedAmount, equals(12000.0)); // Never double counted!
+      expect(rec.marginReceipt.pendingAmount, equals(8000.0));
+
+      expect(rec.customerCash.totalAmount, equals(150000.0));
+      expect(rec.customerCash.receivedAmount, equals(100000.0)); // Pending 50k excluded
+      expect(rec.customerCash.pendingAmount, equals(50000.0));
+
+      expect(rec.loanAccount.totalAmount, equals(180000.0));
+      expect(rec.loanAccount.receivedAmount, equals(90000.0)); // Sanction 180k != Disbursed 90k
+      expect(rec.loanAccount.pendingAmount, equals(90000.0));
+
+      expect(rec.otherReceivables.totalAmount, equals(12000.0));
+      expect(rec.otherReceivables.receivedAmount, equals(8000.0));
+      expect(rec.otherReceivables.pendingAmount, equals(4000.0));
+
+      // Total Receivables = 8k + 50k + 90k + 4k = 1,52,000.00
+      expect(rec.totalPendingAmount, equals(152000.0));
+      expect(rec.totalAmountReceived, equals(210000.0));
+      // Overdue only from loanSite (8k margin + 90k loan = 98k), kept separate from Pending!
+      expect(rec.totalOverdueAmount, equals(98000.0));
+      expect(rec.overdueSitesCount, equals(1));
+      // Unclassified flagged for Admin Review (never guessed!)
+      expect(rec.flaggedForAdminReviewCount, equals(1));
+      expect(rec.flaggedForAdminReview.first.referenceNumber, equals('AMBIG-5K'));
+
+      // Verify Reconciliation Engine agrees 100%
+      final recAuditRows = SubVendorReconciliationEngine.buildCustomerReceivablesAuditRows(
+        vendorId: v1,
+        vendorName: vName,
+        assignments: [loanSite, cashSite, cancelledSite],
+        customerPayments: payments,
+        marginReceipts: [dupMarginDoc],
+        asOfDate: DateTime(2026, 12, 1),
+      );
+      expect(recAuditRows.length, equals(5));
+      for (final row in recAuditRows) {
+        expect(row.isMatched, isTrue);
+      }
+      expect(recAuditRows.first.expectedTotal, equals(152000.0));
+    });
+
+    testWidgets('Admin Management Customer Payments tab displays 5 separated receivable cards & drilldown',
+        (tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      const vendor = SubVendor(
+        id: vId,
+        vendorCode: vCode,
+        name: vName,
+        mobile: '9876543210',
+        email: 'dhanshree@siya.com',
+        status: 'Active',
+      );
+      final loanSite = VendorSiteAssignment(
+        id: 'asg-adm-1',
+        vendorId: vId,
+        vendorName: vName,
+        customerId: 'cust-adm-1',
+        customerName: 'Ramesh Jadhav',
+        consumerNo: 'CN-ADM-101',
+        assignedDate: DateTime(2026, 11, 1),
+        paymentType: 'Bank Loan Customer',
+        quotationTotalAmount: 200000.0,
+        expectedLoanAmount: 180000.0,
+        remaining10Percent: 20000.0,
+        loanSanctionedAmount: 180000.0,
+        totalLoanCredited: 60000.0,
+        status: 'Assigned',
+      );
+      final loanPay = VendorCustomerPayment(
+        id: 'vcp-adm-loan-1',
+        assignmentId: loanSite.id,
+        vendorId: vId,
+        customerId: loanSite.customerId,
+        customerName: loanSite.customerName,
+        consumerNo: loanSite.consumerNo,
+        paymentType: 'BANK_LOAN',
+        paymentStage: 'LOAN_CREDIT',
+        amount: 60000.0,
+        paymentDate: DateTime(2026, 11, 12),
+        paymentMode: 'NEFT/RTGS',
+        referenceNumber: 'UTR-ADM-LOAN-60K',
+        status: 'Approved',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SubVendorManagementScreen(
+            initialTabIndex: 5,
+            debugVendors: const [vendor],
+            debugAssignments: [loanSite],
+            debugCustomerPayments: [loanPay],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Total Receivables'), findsOneWidget);
+      expect(find.text('Margin Receipt'), findsOneWidget);
+      expect(find.text('Customer Cash'), findsOneWidget);
+      expect(find.text('Loan Account'), findsOneWidget);
+      expect(find.text('Other Receivables'), findsOneWidget);
+
+      await tester.tap(find.text('Loan Account'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Loan Account — Transaction List'), findsOneWidget);
+      expect(find.text('UTR-ADM-LOAN-60K'), findsOneWidget);
+      expect(find.text('CN-ADM-101'), findsOneWidget);
     });
   });
 }

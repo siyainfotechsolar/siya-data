@@ -1,4 +1,6 @@
+import '../models/customer_margin_receipt.dart';
 import '../models/sub_vendor_account_ledger.dart';
+import '../models/sub_vendor_customer_receivables.dart';
 import '../models/sub_vendor_ledger_entry.dart';
 import '../models/sub_vendor_material_outward.dart';
 import '../models/unified_sub_vendor_material.dart';
@@ -81,6 +83,7 @@ class SubVendorReconciliationEngine {
     required List<VendorCustomerPayment> customerPayments,
     required List<VendorGstRecovery> gstRecoveries,
     required List<SubVendorAccountLedgerEntry> accountLedgerEntries,
+    List<CustomerMarginReceipt> marginReceipts = const [],
     DateTime? fromDate,
     DateTime? toDate,
     Map<String, double> observedSectionTotals = const {},
@@ -463,6 +466,125 @@ class SubVendorReconciliationEngine {
         excluded: [...excludedCp, ...excludedOutwards, ...excludedSiteMats, ...excludedPayouts],
         expected: summary.netSettlementPayable,
         key: 'admin_panel_net_balance',
+      ),
+    ];
+  }
+
+  /// Customer Receivables separate-accounts audit breakdown across Total Receivables,
+  /// Margin Receipt, Customer Cash, Loan Account, Other Receivables & Flagged rows.
+  static List<SubVendorReconciliationRow> buildCustomerReceivablesAuditRows({
+    required String vendorId,
+    required String vendorName,
+    required List<VendorSiteAssignment> assignments,
+    required List<VendorCustomerPayment> customerPayments,
+    List<CustomerMarginReceipt> marginReceipts = const [],
+    DateTime? asOfDate,
+    Map<String, double> observedTotals = const {},
+  }) {
+    final r = SubVendorCustomerReceivablesSummary.compute(
+      assignments: assignments,
+      customerPayments: customerPayments,
+      marginReceipts: marginReceipts,
+      vendorId: vendorId,
+      asOfDate: asOfDate,
+    );
+
+    SubVendorReconciliationTxRef toRef(CustomerReceivableTransactionItem t, {String? exclusion}) {
+      return SubVendorReconciliationTxRef(
+        id: t.id,
+        sourceTable: t.sourceTable,
+        type: t.category.code,
+        referenceNo: t.referenceNumber,
+        date: t.paymentDate,
+        amount: t.transactionAmount,
+        status: t.paymentStatus,
+        exclusionReason: exclusion,
+      );
+    }
+
+    List<SubVendorReconciliationTxRef> includedFor(CustomerReceivableCategory? cat) => r.transactions
+        .where((t) => !t.needsAdminReview && t.isApproved && (cat == null || t.category == cat))
+        .map((t) => toRef(t))
+        .toList();
+
+    List<SubVendorReconciliationTxRef> excludedFor(CustomerReceivableCategory? cat) => r.transactions
+        .where((t) => (!t.isApproved || t.needsAdminReview) && (cat == null || t.category == cat))
+        .map((t) => toRef(
+              t,
+              exclusion: t.needsAdminReview
+                  ? (t.reviewReason ?? 'Flagged for Admin Review')
+                  : 'Status: ${t.paymentStatus}',
+            ))
+        .toList();
+
+    SubVendorReconciliationRow row({
+      required String section,
+      required String bucket,
+      required String formula,
+      required CustomerReceivableCategory? cat,
+      required double expected,
+      required String key,
+    }) {
+      final inc = includedFor(cat);
+      final exc = excludedFor(cat);
+      final disp = observedTotals.containsKey(key) ? observedTotals[key]! : expected;
+      final diff = SubVendorFinancialEngine.round2(disp - expected);
+      return SubVendorReconciliationRow(
+        vendorId: vendorId,
+        vendorName: vendorName,
+        sectionName: section,
+        accountBucket: bucket,
+        calculationFormula: formula,
+        sourceTransactionIds: [...inc.map((e) => e.id), ...exc.map((e) => e.id)],
+        includedTransactions: inc,
+        excludedTransactions: exc,
+        expectedTotal: expected,
+        displayedTotal: disp,
+        difference: diff,
+        rootCause: diff.abs() <= 0.01 ? 'Matched cleanly' : 'Variance: ₹${diff.toStringAsFixed(2)}',
+      );
+    }
+
+    return [
+      row(
+        section: 'Total Customer Receivables (Pending)',
+        bucket: '2. Customer Payment Account',
+        formula: 'Margin Pending + Customer Cash Pending + Loan Pending + Other Pending (Overdue kept separate)',
+        cat: null,
+        expected: r.totalPendingAmount,
+        key: 'total_receivables_pending',
+      ),
+      row(
+        section: 'A. Margin Receipt (Pending)',
+        bucket: 'Margin Receipt Account',
+        formula: 'Total Margin Amount - Approved Margin Received',
+        cat: CustomerReceivableCategory.marginReceipt,
+        expected: r.marginReceipt.pendingAmount,
+        key: 'margin_pending',
+      ),
+      row(
+        section: 'B. Customer Cash (Pending)',
+        bucket: 'Customer Cash Account',
+        formula: 'Total Customer Cash - Approved Cash Received',
+        cat: CustomerReceivableCategory.customerCash,
+        expected: r.customerCash.pendingAmount,
+        key: 'cash_pending',
+      ),
+      row(
+        section: 'C. Loan Account (Pending Disbursement)',
+        bucket: 'Loan Account',
+        formula: 'Expected Loan - Actual Loan Disbursed (Sanction != Disbursement)',
+        cat: CustomerReceivableCategory.loanAccount,
+        expected: r.loanAccount.pendingAmount,
+        key: 'loan_pending',
+      ),
+      row(
+        section: 'D. Other Receivables (Pending)',
+        bucket: 'Other Receivables Account',
+        formula: 'Other Receivables Total - Other Amount Received',
+        cat: CustomerReceivableCategory.otherReceivable,
+        expected: r.otherReceivables.pendingAmount,
+        key: 'other_pending',
       ),
     ];
   }

@@ -40,6 +40,7 @@ class SubVendorMobileDashboardScreen extends StatefulWidget {
   final List<SubVendorNotification>? preloadedNotifications;
   final List<SubVendorQuery>? preloadedQueries;
   final List<SubVendorTransactionAudit>? preloadedAudits;
+  final List<CustomerMarginReceipt>? preloadedMarginReceipts;
 
   const SubVendorMobileDashboardScreen({
     super.key,
@@ -54,6 +55,7 @@ class SubVendorMobileDashboardScreen extends StatefulWidget {
     this.preloadedNotifications,
     this.preloadedQueries,
     this.preloadedAudits,
+    this.preloadedMarginReceipts,
   });
 
   @override
@@ -78,6 +80,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
   List<VendorPayout> _payouts = [];
   List<SubVendorAccountLedgerEntry> _ledgerEntries = [];
   List<VendorCustomerPayment> _customerPayments = [];
+  List<CustomerMarginReceipt> _marginReceipts = [];
   List<VendorGstRecovery> _gstRecoveries = [];
   List<SubVendorNotification> _notifications = [];
   List<SubVendorQuery> _queries = [];
@@ -107,6 +110,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
   String _ledgerModeFilter = 'All'; // 'All' or paymentMode / 'BANK_ONLY'
   String _custPaySiteFilter = 'All';
   String _custPayStatusFilter = 'All';
+  CustomerReceivableCategory? _custPayCategoryFilter;
   DateTime? _custPayFromDate;
   DateTime? _custPayToDate;
   int _selectedMonth = DateTime.now().month;
@@ -128,7 +132,8 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
           widget.preloadedLedgerEntries != null ||
           widget.preloadedNotifications != null ||
           widget.preloadedQueries != null ||
-          widget.preloadedAudits != null);
+          widget.preloadedAudits != null ||
+          widget.preloadedMarginReceipts != null);
 
   @override
   void initState() {
@@ -158,6 +163,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
       _customerPayments = (widget.preloadedCustomerPayments ?? [])
           .where((p) => p.vendorId == _vendor!.id)
           .toList();
+      _marginReceipts = widget.preloadedMarginReceipts ?? [];
       _notifications = widget.preloadedNotifications ?? [];
       _queries = widget.preloadedQueries ?? [];
       _audits = widget.preloadedAudits ?? [];
@@ -263,6 +269,12 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
         table: 'customer_quotations',
         callback: onDbChange,
       );
+      channel.onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'customer_documents',
+        callback: onDbChange,
+      );
       channel.subscribe();
       _realtimeChannel = channel;
     } catch (_) {}
@@ -284,6 +296,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
           'outwards': _outwards.map((o) => o.toJson()).toList(),
           'payouts': _payouts.map((p) => p.toJson()).toList(),
           'customer_payments': _customerPayments.map((c) => c.toJson()).toList(),
+          'margin_receipts': _marginReceipts.map((m) => m.toJson()).toList(),
           'gst_recoveries': _gstRecoveries.map((g) => g.toJson()).toList(),
           'ledger': _ledgerEntries.map((e) => e.toJson()).toList(),
         }),
@@ -320,6 +333,9 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
           .toList();
       _customerPayments = (decoded['customer_payments'] as List? ?? [])
           .map((e) => VendorCustomerPayment.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+      _marginReceipts = (decoded['margin_receipts'] as List? ?? [])
+          .map((e) => CustomerMarginReceipt.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
       _gstRecoveries = (decoded['gst_recoveries'] as List? ?? [])
           .map((e) => VendorGstRecovery.fromJson(Map<String, dynamic>.from(e as Map)))
@@ -388,6 +404,9 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
         assignments: assignments,
         rethrowOnError: true,
       );
+      final marginReceipts = await SubVendorService.fetchMarginReceiptsForSites(
+        assignments: assignments,
+      );
       final outwardsRaw = await SubVendorService.fetchVendorMaterialOutwards(
         v.id,
         rethrowOnError: true,
@@ -424,6 +443,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
           _payouts = payoutsRaw.where((p) => p.vendorId == v.id).toList();
           _companyBanks = companyBanks;
           _customerPayments = customerPayments;
+          _marginReceipts = marginReceipts;
           _gstRecoveries = gstRecoveries;
           _outwards = outwards;
           _ledgerEntries = ledgerEntries;
@@ -464,6 +484,14 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
         gstRecoveries: _gstRecoveries,
         materialOutwards: _outwards,
         accountLedgerEntries: _ledgerEntries,
+      );
+
+  SubVendorCustomerReceivablesSummary get _customerReceivables =>
+      SubVendorFinancialEngine.computeCustomerReceivables(
+        assignments: _assignments,
+        customerPayments: _customerPayments,
+        marginReceipts: _marginReceipts,
+        vendorId: _vendor?.id,
       );
 
   List<SubVendorMaterialOutward> get _activeOutwards => _outwards.where((o) => o.isActive).toList();
@@ -747,11 +775,16 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
     final cashSitesCount = _assignments.where((a) => !a.isBankLoan).length;
     final loanSitesCount = _assignments.where((a) => a.isBankLoan).length;
 
-    return ListView(
+    return SingleChildScrollView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(12),
-      children: [
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
         _buildPendingBalanceHeroCard(s, b, f),
-        const SizedBox(height: 8),
+        const SizedBox(height: 12),
+        _buildCustomerReceivablesHomeSection(s, _customerReceivables),
+        const SizedBox(height: 12),
         GridView.count(
           crossAxisCount: 2,
           shrinkWrap: true,
@@ -1005,7 +1038,8 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
                 trailing: const Icon(Icons.chevron_right, size: 16, color: Color(0xFF94A3B8)),
               )).toList(),
         ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -2056,6 +2090,13 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
       if (_custPayStatusFilter == 'Approved' && !p.isApproved) return false;
       if (_custPayStatusFilter == 'Pending' && st != 'pending') return false;
       if (_custPayStatusFilter == 'Cancelled' && st != 'cancelled' && st != 'rejected' && st != 'void') return false;
+      if (_custPayCategoryFilter != null) {
+        final cls = SubVendorCustomerReceivablesSummary.classifyPayment(
+          p,
+          site: _assignmentForId(p.assignmentId, p.customerId),
+        );
+        if (cls.category != _custPayCategoryFilter) return false;
+      }
       if (!SubVendorFinancialEngine.isWithinDateRange(
         p.paymentDate,
         fromDate: _custPayFromDate,
@@ -2152,6 +2193,19 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
                         DropdownMenuItem(value: 'Cancelled', child: Text('Cancelled / Rejected')),
                       ],
                       onChanged: (v) => setState(() => _custPayStatusFilter = v ?? 'All'),
+                    ),
+                    const SizedBox(width: 8),
+                    DropdownButton<CustomerReceivableCategory?>(
+                      value: _custPayCategoryFilter,
+                      items: const [
+                        DropdownMenuItem(value: null, child: Text('All Categories')),
+                        DropdownMenuItem(value: CustomerReceivableCategory.marginReceipt, child: Text('Margin Receipt')),
+                        DropdownMenuItem(value: CustomerReceivableCategory.customerCash, child: Text('Customer Cash')),
+                        DropdownMenuItem(value: CustomerReceivableCategory.loanAccount, child: Text('Loan Account')),
+                        DropdownMenuItem(value: CustomerReceivableCategory.otherReceivable, child: Text('Other Receivables')),
+                        DropdownMenuItem(value: CustomerReceivableCategory.unclassified, child: Text('Admin Review')),
+                      ],
+                      onChanged: (v) => setState(() => _custPayCategoryFilter = v),
                     ),
                     const SizedBox(width: 8),
                     OutlinedButton.icon(
@@ -3260,6 +3314,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
     final bytes = await SubVendorStatementBuilder.buildMonthlyStatementPdf(
       vendor: _vendor!,
       statement: stmt,
+      receivablesSummary: _customerReceivables,
       pdfTheme: pdfTheme,
     );
     await Printing.layoutPdf(
@@ -3280,6 +3335,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
     final bytes = SubVendorStatementBuilder.buildMonthlyStatementExcel(
       vendor: _vendor!,
       statement: stmt,
+      receivablesSummary: _customerReceivables,
     );
     await _saveAndOpenOrShareBytes(
       bytes,
@@ -4333,6 +4389,707 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
                   ),
                 )),
         ],
+      ),
+    );
+  }
+
+  Widget _buildCustomerReceivablesHomeSection(
+    SubVendorStrings s,
+    SubVendorCustomerReceivablesSummary r,
+  ) {
+    final hasAnyData =
+        r.activeSitesCount > 0 || r.transactions.isNotEmpty || r.flaggedForAdminReviewCount > 0;
+    return Card(
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: Color(0xFFE2E8F0)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.account_balance_wallet_outlined, color: _navy, size: 18),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    s.customerReceivablesSection,
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: _navy),
+                  ),
+                ),
+                InkWell(
+                  onTap: () => _showCustomerReceivablesDetailSheet(initialCategory: null),
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                    child: Text(
+                      'All Details ›',
+                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: _navy),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            // Card 1: Overall Total Receivables Summary (Pending & Overdue kept separate)
+            InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () => _showCustomerReceivablesDetailSheet(initialCategory: null),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF0F4FF),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: _navy.withValues(alpha: 0.25)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            s.totalReceivables,
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: _navy),
+                          ),
+                        ),
+                        Text(
+                          _currency.format(r.totalPendingAmount),
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 15,
+                            color: r.totalPendingAmount > 0.01 ? _red : _green,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 4,
+                      children: [
+                        _miniMetricPair('Total', _currency.format(r.totalReceivablesContractValue), _navy),
+                        _miniMetricPair('Received', _currency.format(r.totalAmountReceived), _green),
+                        _miniMetricPair(
+                          'Pending',
+                          _currency.format(r.totalPendingAmount),
+                          r.totalPendingAmount > 0.01 ? _amber : _green,
+                        ),
+                        _miniMetricPair(
+                          s.totalOverdue,
+                          _currency.format(r.totalOverdueAmount),
+                          r.totalOverdueAmount > 0.01 ? _red : const Color(0xFF64748B),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (!hasAnyData) ...[
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.info_outline, size: 16, color: Color(0xFF64748B)),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'No customer receivables recorded for assigned sites yet.',
+                        style: TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => _loadDashboardData(),
+                      child: const Text('Refresh', style: TextStyle(fontSize: 11.5)),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 8),
+            // Separate Category Cards Row 1: Margin Receipt & Customer Cash
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: _receivableCategoryCard(
+                    title: s.marginReceipt,
+                    catTotal: r.marginReceipt,
+                    accent: const Color(0xFF7C3AED),
+                    icon: Icons.receipt_long,
+                    receivedLabel: 'Received',
+                    onTap: () => _showCustomerReceivablesDetailSheet(
+                      initialCategory: CustomerReceivableCategory.marginReceipt,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _receivableCategoryCard(
+                    title: s.customerCash,
+                    catTotal: r.customerCash,
+                    accent: _green,
+                    icon: Icons.payments_outlined,
+                    receivedLabel: 'Received',
+                    onTap: () => _showCustomerReceivablesDetailSheet(
+                      initialCategory: CustomerReceivableCategory.customerCash,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            // Separate Category Cards Row 2: Loan Account & Other Receivables
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: _receivableCategoryCard(
+                    title: s.loanAccount,
+                    catTotal: r.loanAccount,
+                    accent: _navy,
+                    icon: Icons.account_balance_outlined,
+                    receivedLabel: s.loanDisbursed,
+                    onTap: () => _showCustomerReceivablesDetailSheet(
+                      initialCategory: CustomerReceivableCategory.loanAccount,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _receivableCategoryCard(
+                    title: s.otherReceivables,
+                    catTotal: r.otherReceivables,
+                    accent: _amber,
+                    icon: Icons.add_card_outlined,
+                    receivedLabel: 'Received',
+                    onTap: () => _showCustomerReceivablesDetailSheet(
+                      initialCategory: CustomerReceivableCategory.otherReceivable,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (r.flaggedForAdminReviewCount > 0) ...[
+              const SizedBox(height: 8),
+              InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => _showCustomerReceivablesDetailSheet(
+                  initialCategory: CustomerReceivableCategory.unclassified,
+                ),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF3C7),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0xFFF59E0B)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.warning_amber_rounded, size: 16, color: Color(0xFFB45309)),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          '${r.flaggedForAdminReviewCount} payment record(s) ${s.adminReviewFlagged}',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF92400E),
+                          ),
+                        ),
+                      ),
+                      const Text('View ›', style: TextStyle(fontSize: 11, color: Color(0xFF92400E))),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _miniMetricPair(String label, String value, Color color) {
+    return Text.rich(
+      TextSpan(
+        style: const TextStyle(fontSize: 11, color: Color(0xFF475569)),
+        children: [
+          TextSpan(text: '$label: '),
+          TextSpan(
+            text: value,
+            style: TextStyle(fontWeight: FontWeight.bold, color: color),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _receivableCategoryCard({
+    required String title,
+    required CustomerReceivableCategoryTotal catTotal,
+    required Color accent,
+    required IconData icon,
+    required String receivedLabel,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: accent.withValues(alpha: 0.28)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 15, color: accent),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: accent),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                Icon(Icons.chevron_right, size: 15, color: accent),
+              ],
+            ),
+            const SizedBox(height: 6),
+            _catAmtLine('Total', _currency.format(catTotal.totalAmount), const Color(0xFF0F172A)),
+            const SizedBox(height: 2),
+            _catAmtLine(receivedLabel, _currency.format(catTotal.receivedAmount), _green),
+            const SizedBox(height: 2),
+            _catAmtLine(
+              'Pending',
+              _currency.format(catTotal.pendingAmount),
+              catTotal.pendingAmount > 0.01 ? _red : _green,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _catAmtLine(String label, String amount, Color color) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Flexible(
+          child: Text(
+            label,
+            style: const TextStyle(fontSize: 10.5, color: Color(0xFF64748B)),
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        const SizedBox(width: 4),
+        Text(
+          amount,
+          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: color),
+        ),
+      ],
+    );
+  }
+
+  void _showCustomerReceivablesDetailSheet({
+    CustomerReceivableCategory? initialCategory,
+  }) {
+    CustomerReceivableCategory? selectedCat = initialCategory;
+    String statusFilter = 'All'; // All, Pending, Received, Overdue
+    String searchQuery = '';
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final r = _customerReceivables;
+          final catTotal = selectedCat == null
+              ? CustomerReceivableCategoryTotal(
+                  category: CustomerReceivableCategory.customerCash,
+                  totalAmount: r.totalReceivablesContractValue,
+                  receivedAmount: r.totalAmountReceived,
+                  pendingAmount: r.totalPendingAmount,
+                  overdueAmount: r.totalOverdueAmount,
+                  siteCount: r.activeSitesCount,
+                  transactionCount: r.transactions.length,
+                )
+              : r.categoryTotal(selectedCat!);
+
+          final q = searchQuery.trim().toLowerCase();
+
+          final matchingSites = r.siteBreakdowns.where((sb) {
+            if (selectedCat == CustomerReceivableCategory.unclassified) {
+              return sb.unclassifiedCount > 0;
+            }
+            if (selectedCat != null) {
+              final ct = sb.forCategory(selectedCat!);
+              if (ct.totalAmount <= 0 && ct.receivedAmount <= 0 && ct.pendingAmount <= 0) {
+                return false;
+              }
+              if (statusFilter == 'Pending' && ct.pendingAmount <= 0.01) return false;
+              if (statusFilter == 'Received' && ct.receivedAmount <= 0.01) return false;
+              if (statusFilter == 'Overdue' && (!sb.isOverdue || ct.pendingAmount <= 0.01)) {
+                return false;
+              }
+            } else {
+              if (statusFilter == 'Pending' && sb.pendingAmount <= 0.01) return false;
+              if (statusFilter == 'Received' && sb.receivedAmount <= 0.01) return false;
+              if (statusFilter == 'Overdue' && !sb.isOverdue) return false;
+            }
+            if (q.isEmpty) return true;
+            final blob =
+                '${sb.assignment.customerName ?? ''} ${sb.assignment.consumerNo ?? ''} ${sb.assignment.id}'
+                    .toLowerCase();
+            return blob.contains(q);
+          }).toList();
+
+          final matchingTxs = r.transactionsForCategory(selectedCat).where((t) {
+            if (statusFilter == 'Pending' && !t.isPending && t.pendingAmount <= 0.01) return false;
+            if (statusFilter == 'Received' && !t.isApproved) return false;
+            if (statusFilter == 'Overdue' && !t.isOverdue) return false;
+            if (q.isEmpty) return true;
+            final blob =
+                '${t.customerName} ${t.consumerNo} ${t.assignmentId} ${t.receiptOrTransactionId} ${t.referenceNumber} ${t.paymentMode}'
+                    .toLowerCase();
+            return blob.contains(q);
+          }).toList();
+
+          final titleText = selectedCat == null
+              ? _s.totalReceivables
+              : '${selectedCat!.label} Details';
+
+          return DraggableScrollableSheet(
+            initialChildSize: 0.85,
+            minChildSize: 0.5,
+            maxChildSize: 0.95,
+            expand: false,
+            builder: (_, scrollCtrl) => Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade300,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          titleText,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            color: _navy,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close, size: 20),
+                        onPressed: () => Navigator.of(ctx).pop(),
+                      ),
+                    ],
+                  ),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        ChoiceChip(
+                          label: const Text('All Receivables'),
+                          selected: selectedCat == null,
+                          onSelected: (_) => setModalState(() => selectedCat = null),
+                        ),
+                        const SizedBox(width: 6),
+                        for (final cat in [
+                          CustomerReceivableCategory.marginReceipt,
+                          CustomerReceivableCategory.customerCash,
+                          CustomerReceivableCategory.loanAccount,
+                          CustomerReceivableCategory.otherReceivable,
+                          if (r.flaggedForAdminReviewCount > 0)
+                            CustomerReceivableCategory.unclassified,
+                        ]) ...[
+                          ChoiceChip(
+                            label: Text(cat.label),
+                            selected: selectedCat == cat,
+                            onSelected: (_) => setModalState(() => selectedCat = cat),
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: Wrap(
+                      spacing: 14,
+                      runSpacing: 4,
+                      children: [
+                        _miniMetricPair('Total', _currency.format(catTotal.totalAmount), _navy),
+                        _miniMetricPair(
+                          selectedCat == CustomerReceivableCategory.loanAccount
+                              ? _s.loanDisbursed
+                              : 'Received',
+                          _currency.format(catTotal.receivedAmount),
+                          _green,
+                        ),
+                        _miniMetricPair(
+                          'Pending',
+                          _currency.format(catTotal.pendingAmount),
+                          catTotal.pendingAmount > 0.01 ? _amber : _green,
+                        ),
+                        _miniMetricPair(
+                          'Overdue',
+                          _currency.format(catTotal.overdueAmount),
+                          catTotal.overdueAmount > 0.01 ? _red : const Color(0xFF64748B),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          decoration: const InputDecoration(
+                            hintText: 'Search Customer, Site ID, Consumer No, UTR...',
+                            prefixIcon: Icon(Icons.search, size: 17),
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                          onChanged: (v) => setModalState(() => searchQuery = v),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      DropdownButton<String>(
+                        value: statusFilter,
+                        items: const [
+                          DropdownMenuItem(value: 'All', child: Text('All')),
+                          DropdownMenuItem(value: 'Pending', child: Text('Pending')),
+                          DropdownMenuItem(value: 'Received', child: Text('Received')),
+                          DropdownMenuItem(value: 'Overdue', child: Text('Overdue')),
+                        ],
+                        onChanged: (v) => setModalState(() => statusFilter = v ?? 'All'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: (matchingSites.isEmpty && matchingTxs.isEmpty)
+                        ? const Center(
+                            child: Text('No records match this receivable category.'),
+                          )
+                        : ListView(
+                            controller: scrollCtrl,
+                            children: [
+                              if (matchingSites.isNotEmpty) ...[
+                                Text(
+                                  'Customer-wise Balances (${matchingSites.length})',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 12.5,
+                                    color: _navy,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                ...matchingSites.map((sb) {
+                                  final a = sb.assignment;
+                                  final metrics = selectedCat == null
+                                      ? (total: sb.totalAmount, recv: sb.receivedAmount, pend: sb.pendingAmount)
+                                      : () {
+                                          final c = sb.forCategory(selectedCat!);
+                                          return (total: c.totalAmount, recv: c.receivedAmount, pend: c.pendingAmount);
+                                        }();
+                                  return Card(
+                                    margin: const EdgeInsets.only(bottom: 6),
+                                    elevation: 0,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(8),
+                                      side: const BorderSide(color: Color(0xFFE2E8F0)),
+                                    ),
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(10),
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  '${a.customerName ?? 'Customer'} (${a.consumerNo ?? '—'})',
+                                                  style: const TextStyle(
+                                                    fontWeight: FontWeight.bold,
+                                                    fontSize: 12.5,
+                                                    color: _navy,
+                                                  ),
+                                                ),
+                                              ),
+                                              if (sb.isOverdue)
+                                                Container(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                  decoration: BoxDecoration(
+                                                    color: _red.withValues(alpha: 0.1),
+                                                    borderRadius: BorderRadius.circular(4),
+                                                  ),
+                                                  child: const Text(
+                                                    'Overdue',
+                                                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: _red),
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            'Site ID: ${a.id}${a.customerPaymentDueDate != null ? ' • Due: ${_dateFormat.format(a.customerPaymentDueDate!)}' : ''}',
+                                            style: const TextStyle(fontSize: 10.5, color: Color(0xFF64748B)),
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Wrap(
+                                            spacing: 10,
+                                            runSpacing: 2,
+                                            children: [
+                                              _miniMetricPair('Total', _currency.format(metrics.total), _navy),
+                                              _miniMetricPair('Received', _currency.format(metrics.recv), _green),
+                                              _miniMetricPair(
+                                                'Pending',
+                                                _currency.format(metrics.pend),
+                                                metrics.pend > 0.01 ? _red : _green,
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                }),
+                                const SizedBox(height: 10),
+                              ],
+                              Text(
+                                'Transactions (${matchingTxs.length})',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12.5,
+                                  color: _navy,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              if (matchingTxs.isEmpty)
+                                const Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 12),
+                                  child: Text(
+                                    'No payments or receipts recorded in this category yet.',
+                                    style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                                  ),
+                                )
+                              else
+                                ...matchingTxs.map((tx) {
+                                  final badgeColor = tx.needsAdminReview
+                                      ? _amber
+                                      : (tx.isApproved
+                                          ? _green
+                                          : (tx.isCancelled ? _red : _amber));
+                                  return Card(
+                                    margin: const EdgeInsets.only(bottom: 8),
+                                    elevation: 0,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(8),
+                                      side: BorderSide(color: badgeColor.withValues(alpha: 0.35)),
+                                    ),
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(10),
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  tx.customerName,
+                                                  style: const TextStyle(
+                                                    fontWeight: FontWeight.bold,
+                                                    fontSize: 13,
+                                                    color: _navy,
+                                                  ),
+                                                ),
+                                              ),
+                                              Text(
+                                                _currency.format(tx.transactionAmount),
+                                                style: TextStyle(
+                                                  fontWeight: FontWeight.bold,
+                                                  fontSize: 13.5,
+                                                  color: badgeColor,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 3),
+                                          _detailKvRow('Site ID', tx.assignmentId),
+                                          _detailKvRow('Consumer No', tx.consumerNo),
+                                          _detailKvRow('Receipt / Txn ID', tx.receiptOrTransactionId),
+                                          _detailKvRow('Payment Date', _dateFormat.format(tx.paymentDate)),
+                                          _detailKvRow('Payment Mode', tx.paymentMode),
+                                          _detailKvRow('Reference No', tx.referenceNumber),
+                                          _detailKvRow('Payment Status', tx.paymentStatus, bold: true, valueColor: badgeColor),
+                                          _detailKvRow('Total Amount', _currency.format(tx.totalAmount)),
+                                          _detailKvRow('Received Amount', _currency.format(tx.receivedAmount), valueColor: _green),
+                                          _detailKvRow(
+                                            'Pending Amount',
+                                            _currency.format(tx.pendingAmount),
+                                            valueColor: tx.pendingAmount > 0.01 ? _red : _green,
+                                          ),
+                                          if (tx.reviewReason != null && tx.reviewReason!.isNotEmpty)
+                                            Text(
+                                              'Admin Review: ${tx.reviewReason}',
+                                              style: const TextStyle(fontSize: 11, color: _amber, fontWeight: FontWeight.w600),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                }),
+                            ],
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
   }

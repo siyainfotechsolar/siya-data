@@ -30,6 +30,7 @@ class SubVendorManagementScreen extends StatefulWidget {
   final List<VendorPayout>? debugPayouts;
   final List<VendorCustomerPayment>? debugCustomerPayments;
   final List<VendorGstRecovery>? debugGstRecoveries;
+  final List<CustomerMarginReceipt>? debugMarginReceipts;
   final Map<String, Map<String, double>>? debugCentralExtras;
 
   const SubVendorManagementScreen({
@@ -42,6 +43,7 @@ class SubVendorManagementScreen extends StatefulWidget {
     this.debugPayouts,
     this.debugCustomerPayments,
     this.debugGstRecoveries,
+    this.debugMarginReceipts,
     this.debugCentralExtras,
   });
 
@@ -60,6 +62,7 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
   List<SubVendorAccountLedgerEntry> _allLedgerEntries = [];
   List<VendorPayout> _allPayouts = [];
   List<VendorCustomerPayment> _allCustomerPayments = [];
+  List<CustomerMarginReceipt> _allMarginReceipts = [];
   List<VendorGstRecovery> _allGstRecoveries = [];
   Map<String, Map<String, double>> _vendorCentralExtras = {};
 
@@ -88,6 +91,7 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
       _allOutwards = widget.debugOutwards ?? [];
       _allPayouts = widget.debugPayouts ?? [];
       _allCustomerPayments = widget.debugCustomerPayments ?? [];
+      _allMarginReceipts = widget.debugMarginReceipts ?? [];
       _allGstRecoveries = widget.debugGstRecoveries ?? [];
       _vendorCentralExtras = widget.debugCentralExtras ?? {};
       _isLoading = false;
@@ -141,9 +145,20 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
 
       List<VendorCustomerPayment> customerPayments = [];
       try {
-        customerPayments = await SubVendorService.fetchCustomerPayments();
+        customerPayments = await SubVendorService.fetchCustomerPayments(
+          assignments: assignments,
+        );
       } catch (e) {
         debugPrint('Customer payments fetch: $e');
+      }
+
+      List<CustomerMarginReceipt> marginReceipts = [];
+      try {
+        marginReceipts = await SubVendorService.fetchMarginReceipts(
+          assignments: assignments,
+        );
+      } catch (e) {
+        debugPrint('Customer margin receipts fetch: $e');
       }
 
       List<SubVendorMaterialOutward> outwards = [];
@@ -190,6 +205,7 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
           _allLedgerEntries = ledgerEntries;
           _allPayouts = payouts;
           _allCustomerPayments = customerPayments;
+          _allMarginReceipts = marginReceipts;
           _allGstRecoveries = gstRecoveries;
           _vendorCentralExtras = centralExtras;
           _errorMessage = null;
@@ -1996,28 +2012,22 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
   // ============================================================================
 
   Widget _buildCustomerPaymentsTab() {
-    double totalCollection = 0.0;
-    double totalCash = 0.0;
-    double totalLoanCredited = 0.0;
-    double totalLoanSanctioned = 0.0;
-    double totalLoanPending = 0.0;
-    double totalOutstanding = 0.0;
-
-    for (final a in SubVendorFinancialEngine.filterActiveAssignments(
-      _assignments,
+    final receivables = SubVendorFinancialEngine.computeCustomerReceivables(
+      assignments: _assignments,
+      customerPayments: _allCustomerPayments,
+      marginReceipts: _allMarginReceipts,
       vendorId: _selectedVendorFilter,
-    )) {
-      totalCash = SubVendorFinancialEngine.round2(totalCash + a.totalCashReceived);
-      totalLoanCredited = SubVendorFinancialEngine.round2(totalLoanCredited + a.totalLoanCredited);
-      totalLoanSanctioned = SubVendorFinancialEngine.round2(totalLoanSanctioned + a.loanSanctionedAmount);
-      totalLoanPending = SubVendorFinancialEngine.round2(totalLoanPending + a.loanPendingCredit);
-      totalCollection = SubVendorFinancialEngine.round2(totalCollection + a.effectiveReceivedAmount);
-      totalOutstanding = SubVendorFinancialEngine.round2(totalOutstanding + a.effectiveCustomerOutstanding);
-    }
+    );
 
     final filtered = _allCustomerPayments.where((p) {
       final matchesVendor = _selectedVendorFilter == null || p.vendorId == _selectedVendorFilter;
-      final matchesCat = _customerPaymentCategoryFilter == 'All' || p.paymentType == _customerPaymentCategoryFilter;
+      final matchesCat = _customerPaymentCategoryFilter == 'All' ||
+          p.paymentType == _customerPaymentCategoryFilter ||
+          SubVendorCustomerReceivablesSummary.classifyPayment(
+                p,
+                site: _assignments.where((a) => a.id == p.assignmentId).firstOrNull,
+              ).category.code ==
+              _customerPaymentCategoryFilter;
       final q = _customerPaymentSearchQuery.toLowerCase();
       final matchesSearch = q.isEmpty ||
           (p.customerName ?? '').toLowerCase().contains(q) ||
@@ -2033,74 +2043,193 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 4 KPI Summary Cards
-          Row(
-            children: [
-              _metricSummaryCard('Total Collection', _currency.format(totalCollection), const Color(0xFF0D2B6F), icon: Icons.savings),
-              _metricSummaryCard('Cash Received', _currency.format(totalCash), Colors.blueGrey, icon: Icons.payments),
-              _metricSummaryCard(
-                'Bank Loan Credited',
-                _currency.format(totalLoanCredited),
-                const Color(0xFF047857),
-                icon: Icons.account_balance,
-                subtitle: 'Sanctioned: ${_currency.format(totalLoanSanctioned)} | Pending: ${_currency.format(totalLoanPending)}',
-              ),
-              _metricSummaryCard('Customer Outstanding', _currency.format(totalOutstanding), Colors.deepOrange, icon: Icons.pending_actions),
-            ],
+          // 5 Separate Clickable Customer Receivables Cards (Unified Engine)
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final cards = [
+                _adminReceivableSummaryCard(
+                  title: 'Total Receivables',
+                  primaryValue: _currency.format(receivables.totalPendingAmount),
+                  total: receivables.totalReceivablesContractValue,
+                  received: receivables.totalAmountReceived,
+                  pending: receivables.totalPendingAmount,
+                  extraLabel: 'Overdue: ${_currency.format(receivables.totalOverdueAmount)}',
+                  accent: const Color(0xFF0D2B6F),
+                  icon: Icons.account_balance_wallet,
+                  onTap: () => _showAdminCustomerReceivablesDialog(receivables, initialCategory: null),
+                ),
+                _adminReceivableSummaryCard(
+                  title: 'Margin Receipt',
+                  primaryValue: _currency.format(receivables.marginReceipt.pendingAmount),
+                  total: receivables.marginReceipt.totalAmount,
+                  received: receivables.marginReceipt.receivedAmount,
+                  pending: receivables.marginReceipt.pendingAmount,
+                  accent: const Color(0xFF7C3AED),
+                  icon: Icons.receipt_long,
+                  onTap: () => _showAdminCustomerReceivablesDialog(
+                    receivables,
+                    initialCategory: CustomerReceivableCategory.marginReceipt,
+                  ),
+                ),
+                _adminReceivableSummaryCard(
+                  title: 'Customer Cash',
+                  primaryValue: _currency.format(receivables.customerCash.pendingAmount),
+                  total: receivables.customerCash.totalAmount,
+                  received: receivables.customerCash.receivedAmount,
+                  pending: receivables.customerCash.pendingAmount,
+                  accent: const Color(0xFF059669),
+                  icon: Icons.payments,
+                  onTap: () => _showAdminCustomerReceivablesDialog(
+                    receivables,
+                    initialCategory: CustomerReceivableCategory.customerCash,
+                  ),
+                ),
+                _adminReceivableSummaryCard(
+                  title: 'Loan Account',
+                  primaryValue: _currency.format(receivables.loanAccount.pendingAmount),
+                  total: receivables.loanAccount.totalAmount,
+                  received: receivables.loanAccount.receivedAmount,
+                  pending: receivables.loanAccount.pendingAmount,
+                  receivedLabel: 'Disbursed',
+                  accent: const Color(0xFF1D4ED8),
+                  icon: Icons.account_balance,
+                  onTap: () => _showAdminCustomerReceivablesDialog(
+                    receivables,
+                    initialCategory: CustomerReceivableCategory.loanAccount,
+                  ),
+                ),
+                _adminReceivableSummaryCard(
+                  title: 'Other Receivables',
+                  primaryValue: _currency.format(receivables.otherReceivables.pendingAmount),
+                  total: receivables.otherReceivables.totalAmount,
+                  received: receivables.otherReceivables.receivedAmount,
+                  pending: receivables.otherReceivables.pendingAmount,
+                  accent: const Color(0xFFD97706),
+                  icon: Icons.add_card,
+                  onTap: () => _showAdminCustomerReceivablesDialog(
+                    receivables,
+                    initialCategory: CustomerReceivableCategory.otherReceivable,
+                  ),
+                ),
+              ];
+              if (constraints.maxWidth >= 980) {
+                return Row(
+                  children: [
+                    for (var i = 0; i < cards.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 10),
+                      Expanded(child: cards[i]),
+                    ],
+                  ],
+                );
+              }
+              return Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: cards
+                    .map((c) => SizedBox(width: 240, child: c))
+                    .toList(),
+              );
+            },
           ),
+          if (receivables.flaggedForAdminReviewCount > 0) ...[
+            const SizedBox(height: 8),
+            InkWell(
+              onTap: () => _showAdminCustomerReceivablesDialog(
+                receivables,
+                initialCategory: CustomerReceivableCategory.unclassified,
+              ),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEF3C7),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFFF59E0B)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.warning_amber_rounded, size: 18, color: Color(0xFFB45309)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '${receivables.flaggedForAdminReviewCount} payment record(s) require Admin review to identify their receivable category.',
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF92400E)),
+                      ),
+                    ),
+                    const Text('Inspect Flagged ›', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF92400E))),
+                  ],
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 14),
 
           // Search, Filter & Quick Action Row
-          Row(
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Expanded(
-                flex: 3,
+              SizedBox(
+                width: 280,
                 child: TextField(
                   decoration: InputDecoration(
                     hintText: 'Search by Customer, CA No, Bank, or UTR / Txn ID...',
                     prefixIcon: const Icon(Icons.search),
+                    isDense: true,
                     contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                   ),
                   onChanged: (val) => setState(() => _customerPaymentSearchQuery = val),
                 ),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                flex: 2,
+              SizedBox(
+                width: 220,
                 child: DropdownButtonFormField<String?>(
                   value: _selectedVendorFilter,
+                  isExpanded: true,
                   decoration: InputDecoration(
                     labelText: 'Sub-Vendor',
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                   ),
                   items: [
-                    const DropdownMenuItem(value: null, child: Text('All Sub-Vendors')),
-                    ..._vendors.map((v) => DropdownMenuItem(value: v.id, child: Text('${v.name} (${v.vendorCode})'))),
+                    const DropdownMenuItem(value: null, child: Text('All Sub-Vendors', overflow: TextOverflow.ellipsis)),
+                    ..._vendors.map(
+                      (v) => DropdownMenuItem(
+                        value: v.id,
+                        child: Text('${v.name} (${v.vendorCode})', overflow: TextOverflow.ellipsis),
+                      ),
+                    ),
                   ],
                   onChanged: (v) => setState(() => _selectedVendorFilter = v),
                 ),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                flex: 2,
+              SizedBox(
+                width: 210,
                 child: DropdownButtonFormField<String>(
                   value: _customerPaymentCategoryFilter,
+                  isExpanded: true,
                   decoration: InputDecoration(
                     labelText: 'Category',
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                   ),
                   items: const [
-                    DropdownMenuItem(value: 'All', child: Text('All Categories')),
-                    DropdownMenuItem(value: 'CASH', child: Text('Cash Only')),
-                    DropdownMenuItem(value: 'BANK_LOAN', child: Text('Bank Loan Credit Only')),
+                    DropdownMenuItem(value: 'All', child: Text('All Categories', overflow: TextOverflow.ellipsis)),
+                    DropdownMenuItem(value: 'MARGIN_RECEIPT', child: Text('Margin Receipt', overflow: TextOverflow.ellipsis)),
+                    DropdownMenuItem(value: 'CUSTOMER_CASH', child: Text('Customer Cash', overflow: TextOverflow.ellipsis)),
+                    DropdownMenuItem(value: 'LOAN_ACCOUNT', child: Text('Loan Account', overflow: TextOverflow.ellipsis)),
+                    DropdownMenuItem(value: 'OTHER_RECEIVABLE', child: Text('Other Receivables', overflow: TextOverflow.ellipsis)),
+                    DropdownMenuItem(value: 'UNCLASSIFIED', child: Text('Needs Admin Review', overflow: TextOverflow.ellipsis)),
+                    DropdownMenuItem(value: 'CASH', child: Text('All Cash Entries', overflow: TextOverflow.ellipsis)),
+                    DropdownMenuItem(value: 'BANK_LOAN', child: Text('All Bank Loan Entries', overflow: TextOverflow.ellipsis)),
                   ],
                   onChanged: (v) => setState(() => _customerPaymentCategoryFilter = v ?? 'All'),
                 ),
               ),
-              const SizedBox(width: 10),
               ElevatedButton.icon(
                 icon: const Icon(Icons.add, size: 16),
                 label: const Text('Record Payment / Credit'),
@@ -2112,7 +2241,6 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                 ),
                 onPressed: _openQuickRecordPaymentDialog,
               ),
-              const SizedBox(width: 8),
               OutlinedButton.icon(
                 icon: const Icon(Icons.file_download, size: 16),
                 label: const Text('Export CSV'),
@@ -2122,7 +2250,6 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                 ),
                 onPressed: () => _exportPaymentsCsv(filtered),
               ),
-              const SizedBox(width: 8),
               ElevatedButton.icon(
                 icon: const Icon(Icons.calculate, size: 16),
                 label: const Text('Settlement Calculator'),
@@ -3354,6 +3481,242 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
           ),
         ),
         actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
+      ),
+    );
+  }
+
+  Widget _adminReceivableSummaryCard({
+    required String title,
+    required String primaryValue,
+    required double total,
+    required double received,
+    required double pending,
+    String receivedLabel = 'Received',
+    String? extraLabel,
+    required Color accent,
+    required IconData icon,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: onTap,
+      child: Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: accent.withValues(alpha: 0.3)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(icon, size: 15, color: accent),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: accent),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  Icon(Icons.open_in_new, size: 13, color: accent),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                primaryValue,
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: pending > 0.01 ? accent : const Color(0xFF059669)),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Total: ${_currency.format(total)}',
+                style: const TextStyle(fontSize: 10.5, color: Color(0xFF475569)),
+                overflow: TextOverflow.ellipsis,
+              ),
+              Text(
+                '$receivedLabel: ${_currency.format(received)}',
+                style: const TextStyle(fontSize: 10.5, color: Color(0xFF059669), fontWeight: FontWeight.w600),
+                overflow: TextOverflow.ellipsis,
+              ),
+              Text(
+                'Pending: ${_currency.format(pending)}',
+                style: TextStyle(fontSize: 10.5, color: pending > 0.01 ? const Color(0xFFDC2626) : const Color(0xFF059669), fontWeight: FontWeight.w600),
+                overflow: TextOverflow.ellipsis,
+              ),
+              if (extraLabel != null)
+                Text(
+                  extraLabel,
+                  style: const TextStyle(fontSize: 10.5, color: Color(0xFFB45309), fontWeight: FontWeight.w600),
+                  overflow: TextOverflow.ellipsis,
+                ),
+            ],
+          ),
+        ),
+      );
+  }
+
+  Future<void> _showAdminCustomerReceivablesDialog(
+    SubVendorCustomerReceivablesSummary receivables, {
+    CustomerReceivableCategory? initialCategory,
+  }) async {
+    CustomerReceivableCategory? selectedCat = initialCategory;
+    String searchQuery = '';
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) {
+          final rows = receivables.transactionsForCategory(selectedCat).where((t) {
+            if (searchQuery.trim().isEmpty) return true;
+            final q = searchQuery.trim().toLowerCase();
+            return '${t.customerName} ${t.assignmentId} ${t.consumerNo} ${t.receiptOrTransactionId} ${t.referenceNumber} ${t.vendorName}'
+                .toLowerCase()
+                .contains(q);
+          }).toList();
+
+          final catTotal = selectedCat == null
+              ? CustomerReceivableCategoryTotal(
+                  category: CustomerReceivableCategory.customerCash,
+                  totalAmount: receivables.totalReceivablesContractValue,
+                  receivedAmount: receivables.totalAmountReceived,
+                  pendingAmount: receivables.totalPendingAmount,
+                  overdueAmount: receivables.totalOverdueAmount,
+                )
+              : receivables.categoryTotal(selectedCat!);
+
+          return AlertDialog(
+            title: Row(
+              children: [
+                const Icon(Icons.account_balance_wallet, color: Color(0xFF0D2B6F)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    selectedCat == null
+                        ? 'All Customer Receivables — Customer-wise Transactions'
+                        : '${selectedCat!.label} — Transaction List',
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 980,
+              height: 540,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        ChoiceChip(
+                          label: const Text('Total Receivables'),
+                          selected: selectedCat == null,
+                          onSelected: (_) => setDlgState(() => selectedCat = null),
+                        ),
+                        const SizedBox(width: 6),
+                        for (final cat in [
+                          CustomerReceivableCategory.marginReceipt,
+                          CustomerReceivableCategory.customerCash,
+                          CustomerReceivableCategory.loanAccount,
+                          CustomerReceivableCategory.otherReceivable,
+                          if (receivables.flaggedForAdminReviewCount > 0)
+                            CustomerReceivableCategory.unclassified,
+                        ]) ...[
+                          ChoiceChip(
+                            label: Text(cat.label),
+                            selected: selectedCat == cat,
+                            onSelected: (_) => setDlgState(() => selectedCat = cat),
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 16,
+                    runSpacing: 6,
+                    children: [
+                      Text('Total: ${_currency.format(catTotal.totalAmount)}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                      Text('Received: ${_currency.format(catTotal.receivedAmount)}', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF059669))),
+                      Text('Pending: ${_currency.format(catTotal.pendingAmount)}', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFFDC2626))),
+                      Text('Overdue: ${_currency.format(catTotal.overdueAmount)}', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFFB45309))),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    decoration: const InputDecoration(
+                      hintText: 'Search Customer, Vendor, Site ID, Consumer No, Receipt ID, Ref No...',
+                      prefixIcon: Icon(Icons.search, size: 18),
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                    ),
+                    onChanged: (v) => setDlgState(() => searchQuery = v),
+                  ),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: rows.isEmpty
+                        ? const Center(child: Text('No transactions recorded in this category.'))
+                        : SingleChildScrollView(
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: DataTable(
+                                headingRowColor: WidgetStateProperty.all(const Color(0xFFF1F5F9)),
+                                columns: const [
+                                  DataColumn(label: Text('Customer Name')),
+                                  DataColumn(label: Text('Site ID')),
+                                  DataColumn(label: Text('Consumer No')),
+                                  DataColumn(label: Text('Total Amt'), numeric: true),
+                                  DataColumn(label: Text('Received'), numeric: true),
+                                  DataColumn(label: Text('Pending'), numeric: true),
+                                  DataColumn(label: Text('Receipt / Txn ID')),
+                                  DataColumn(label: Text('Date')),
+                                  DataColumn(label: Text('Mode')),
+                                  DataColumn(label: Text('Ref No')),
+                                  DataColumn(label: Text('Status')),
+                                ],
+                                rows: rows
+                                    .map(
+                                      (tx) => DataRow(
+                                        cells: [
+                                          DataCell(Text('${tx.customerName}\n(${tx.vendorName})', style: const TextStyle(fontSize: 12))),
+                                          DataCell(Text(tx.assignmentId, style: const TextStyle(fontSize: 11))),
+                                          DataCell(Text(tx.consumerNo)),
+                                          DataCell(Text(_currency.format(tx.totalAmount))),
+                                          DataCell(Text(_currency.format(tx.receivedAmount), style: const TextStyle(color: Color(0xFF059669)))),
+                                          DataCell(Text(_currency.format(tx.pendingAmount), style: TextStyle(color: tx.pendingAmount > 0.01 ? const Color(0xFFDC2626) : const Color(0xFF059669)))),
+                                          DataCell(Text(tx.receiptOrTransactionId)),
+                                          DataCell(Text(DateFormat('dd-MM-yyyy').format(tx.paymentDate))),
+                                          DataCell(Text(tx.paymentMode)),
+                                          DataCell(Text(tx.referenceNumber)),
+                                          DataCell(
+                                            Chip(
+                                              label: Text(tx.paymentStatus, style: const TextStyle(fontSize: 11)),
+                                              backgroundColor: tx.needsAdminReview
+                                                  ? const Color(0xFFFEF3C7)
+                                                  : (tx.isApproved
+                                                      ? const Color(0xFFDCFCE7)
+                                                      : const Color(0xFFFEE2E2)),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    )
+                                    .toList(),
+                              ),
+                            ),
+                          ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+            ],
+          );
+        },
       ),
     );
   }

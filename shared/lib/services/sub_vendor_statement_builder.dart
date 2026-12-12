@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import '../models/sub_vendor.dart';
+import '../models/sub_vendor_customer_receivables.dart';
 import 'sub_vendor_financial_engine.dart';
 
 /// Shared, byte-identical PDF & Excel (.xlsx) generator used by both Admin Panel
@@ -69,6 +70,7 @@ class SubVendorStatementBuilder {
   static Future<Uint8List> buildMonthlyStatementPdf({
     required SubVendor vendor,
     required SubVendorMonthlyStatement statement,
+    SubVendorCustomerReceivablesSummary? receivablesSummary,
     pw.ThemeData? pdfTheme,
   }) async {
     final doc = pw.Document(theme: pdfTheme);
@@ -266,6 +268,63 @@ class SubVendorStatementBuilder {
                     )),
               ],
             ),
+          if (receivablesSummary != null) ...[
+            pw.SizedBox(height: 12),
+            pw.Text('Customer Receivables (Separate Accounts Summary)',
+                style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: _navy)),
+            pw.SizedBox(height: 4),
+            pw.Table(
+              border: pw.TableBorder.all(color: _border, width: 0.5),
+              columnWidths: {
+                0: const pw.FlexColumnWidth(2.2),
+                1: const pw.FlexColumnWidth(1.3),
+                2: const pw.FlexColumnWidth(1.3),
+                3: const pw.FlexColumnWidth(1.3),
+              },
+              children: [
+                pw.TableRow(
+                  decoration: const pw.BoxDecoration(color: _navy),
+                  children: [
+                    _cell('Receivable Account', bold: true, color: PdfColors.white),
+                    _cell('Total', bold: true, color: PdfColors.white, align: pw.TextAlign.right),
+                    _cell('Received / Disb.', bold: true, color: PdfColors.white, align: pw.TextAlign.right),
+                    _cell('Pending', bold: true, color: PdfColors.white, align: pw.TextAlign.right),
+                  ],
+                ),
+                for (final cat in [
+                  receivablesSummary.marginReceipt,
+                  receivablesSummary.customerCash,
+                  receivablesSummary.loanAccount,
+                  receivablesSummary.otherReceivables,
+                ])
+                  pw.TableRow(
+                    children: [
+                      _cell(cat.category.label, bold: true),
+                      _cell(_rs.format(cat.totalAmount), align: pw.TextAlign.right),
+                      _cell(_rs.format(cat.receivedAmount), color: _green, align: pw.TextAlign.right),
+                      _cell(_rs.format(cat.pendingAmount), color: _amber, align: pw.TextAlign.right),
+                    ],
+                  ),
+                pw.TableRow(
+                  decoration: const pw.BoxDecoration(color: _slateLight),
+                  children: [
+                    _cell('Total Customer Receivables', bold: true),
+                    _cell(_rs.format(receivablesSummary.totalReceivablesContractValue), bold: true, align: pw.TextAlign.right),
+                    _cell(_rs.format(receivablesSummary.totalAmountReceived), bold: true, color: _green, align: pw.TextAlign.right),
+                    _cell(_rs.format(receivablesSummary.totalPendingAmount), bold: true, color: _red, align: pw.TextAlign.right),
+                  ],
+                ),
+                pw.TableRow(
+                  children: [
+                    _cell('Overdue Amount (Separate)', bold: true, color: _red),
+                    _cell('-', align: pw.TextAlign.right),
+                    _cell('-', align: pw.TextAlign.right),
+                    _cell(_rs.format(receivablesSummary.totalOverdueAmount), bold: true, color: _red, align: pw.TextAlign.right),
+                  ],
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -278,6 +337,7 @@ class SubVendorStatementBuilder {
   static Uint8List buildMonthlyStatementExcel({
     required SubVendor vendor,
     required SubVendorMonthlyStatement statement,
+    SubVendorCustomerReceivablesSummary? receivablesSummary,
   }) {
     final excel = Excel.createExcel();
     final sheetSummary = excel['Monthly Summary'];
@@ -312,6 +372,43 @@ class SubVendorStatementBuilder {
       TextCellValue(statement.isNetPayable ? 'Net Payable to Sub-Vendor (Cr)' : 'Net Receivable from Sub-Vendor (Dr)'),
       DoubleCellValue(statement.closingNetBalance.abs()),
     ]);
+    if (receivablesSummary != null) {
+      sheetSummary.appendRow([]);
+      sheetSummary.appendRow([
+        TextCellValue('D. Customer Receivables (Separate)'),
+        TextCellValue('Total Contract'),
+        DoubleCellValue(receivablesSummary.totalReceivablesContractValue),
+      ]);
+      sheetSummary.appendRow([
+        TextCellValue('D. Customer Receivables (Separate)'),
+        TextCellValue('Total Amount Received'),
+        DoubleCellValue(receivablesSummary.totalAmountReceived),
+      ]);
+      sheetSummary.appendRow([
+        TextCellValue('D. Customer Receivables (Separate)'),
+        TextCellValue('Total Pending Receivables'),
+        DoubleCellValue(receivablesSummary.totalPendingAmount),
+      ]);
+      sheetSummary.appendRow([
+        TextCellValue('D. Customer Receivables (Separate)'),
+        TextCellValue('Total Overdue (Separate)'),
+        DoubleCellValue(receivablesSummary.totalOverdueAmount),
+      ]);
+      for (final cat in [
+        receivablesSummary.marginReceipt,
+        receivablesSummary.customerCash,
+        receivablesSummary.loanAccount,
+        receivablesSummary.otherReceivables,
+      ]) {
+        sheetSummary.appendRow([
+          TextCellValue(cat.category.label),
+          TextCellValue('Total / Received / Pending'),
+          DoubleCellValue(cat.totalAmount),
+          DoubleCellValue(cat.receivedAmount),
+          DoubleCellValue(cat.pendingAmount),
+        ]);
+      }
+    }
 
     final sheetOutward = excel['Material Outwards'];
     sheetOutward.appendRow([

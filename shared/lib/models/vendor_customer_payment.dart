@@ -35,6 +35,8 @@ class VendorCustomerPayment {
   final String? consumerNo;
   final String? vendorName;
   final String? vendorCode;
+  final String? rawPaymentType;
+  final String? additionalCategory;
 
   const VendorCustomerPayment({
     required this.id,
@@ -67,6 +69,8 @@ class VendorCustomerPayment {
     this.consumerNo,
     this.vendorName,
     this.vendorCode,
+    this.rawPaymentType,
+    this.additionalCategory,
   });
 
   bool get isLoan => paymentType.toUpperCase() == 'BANK_LOAN';
@@ -160,6 +164,8 @@ class VendorCustomerPayment {
       consumerNo: json['consumer_no'] as String? ?? customer?['consumer_no'] as String?,
       vendorName: json['vendor_name'] as String? ?? vendor?['name'] as String?,
       vendorCode: json['vendor_code'] as String? ?? vendor?['vendor_code'] as String?,
+      rawPaymentType: json['raw_payment_type'] as String? ?? json['payment_type'] as String?,
+      additionalCategory: json['additional_category'] as String?,
     );
   }
 
@@ -190,6 +196,9 @@ class VendorCustomerPayment {
       if (approvedBy != null) 'approved_by': approvedBy,
       if (approvedAt != null) 'approved_at': approvedAt!.toIso8601String(),
       if (createdBy != null) 'created_by': createdBy,
+      if (rawPaymentType != null && rawPaymentType!.isNotEmpty) 'raw_payment_type': rawPaymentType,
+      if (additionalCategory != null && additionalCategory!.isNotEmpty)
+        'additional_category': additionalCategory,
     };
   }
 
@@ -220,6 +229,8 @@ class VendorCustomerPayment {
     String? consumerNo,
     String? vendorName,
     String? vendorCode,
+    String? rawPaymentType,
+    String? additionalCategory,
   }) {
     return VendorCustomerPayment(
       id: id ?? this.id,
@@ -252,6 +263,8 @@ class VendorCustomerPayment {
       consumerNo: consumerNo ?? this.consumerNo,
       vendorName: vendorName ?? this.vendorName,
       vendorCode: vendorCode ?? this.vendorCode,
+      rawPaymentType: rawPaymentType ?? this.rawPaymentType,
+      additionalCategory: additionalCategory ?? this.additionalCategory,
     );
   }
 }

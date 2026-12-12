@@ -93,4 +93,16 @@ class SubVendorStrings {
   String get accountStatus => t('Account Status', 'खाते स्थिती');
   String get active => t('Active', 'सक्रिय');
   String get cancelled => t('Cancelled', 'रद्द केलेले');
+
+  // Customer Receivables Separate Accounts
+  String get customerReceivablesSection =>
+      t('Customer Receivables (Separate Accounts)', 'ग्राहक येणे बाकी (स्वतंत्र खाती)');
+  String get totalReceivables => t('Total Receivables', 'एकूण येणे बाकी');
+  String get totalOverdue => t('Total Overdue', 'एकूण थकीत (Overdue)');
+  String get marginReceipt => t('Margin Receipt', 'मार्जिन पावती (१०%)');
+  String get customerCash => t('Customer Cash', 'ग्राहक रोख / कॅश');
+  String get loanAccount => t('Loan Account', 'बँक कर्ज खाते');
+  String get otherReceivables => t('Other Receivables', 'इतर येणे बाकी');
+  String get loanDisbursed => t('Disbursed', 'वितरित (Disbursed)');
+  String get adminReviewFlagged => t('Needs Admin Review', 'अ‍ॅडमिन तपासणी बाकी');
 }

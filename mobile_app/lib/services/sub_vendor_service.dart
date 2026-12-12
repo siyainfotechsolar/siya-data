@@ -570,6 +570,7 @@ class SubVendorService {
       }).toList();
 
       // Also merge non-duplicate valid CRM customer_payment_transactions for assigned sites
+      List<VendorCustomerPayment> mergedPayments = payments;
       try {
         final siteList = assignments ?? await fetchAssignments(vendorId: vendorId);
         final targetSites = (assignmentId != null && assignmentId.isNotEmpty)
@@ -583,11 +584,6 @@ class SubVendorService {
             .toList();
 
         if (customerIds.isNotEmpty) {
-          final assignsByCustomer = <String, List<VendorSiteAssignment>>{};
-          for (final a in targetSites) {
-            assignsByCustomer.putIfAbsent(a.customerId, () => []).add(a);
-          }
-
           final List<Map<String, dynamic>> cptRows = [];
           for (var i = 0; i < customerIds.length; i += 40) {
             final chunk = customerIds.sublist(
@@ -597,7 +593,7 @@ class SubVendorService {
             final chunkData = await _fetchAllPages((from, to) {
               return client
                   .from('customer_payment_transactions')
-                  .select('id, customer_id, amount, payment_date, payment_mode, payment_type, reference_number, remarks, status, deleted, verification_status, created_at')
+                  .select('id, customer_id, amount, payment_date, payment_mode, payment_type, additional_category, reference_number, remarks, status, deleted, verification_status, created_at')
                   .inFilter('customer_id', chunk)
                   .order('payment_date', ascending: false)
                   .range(from, to);
@@ -605,84 +601,73 @@ class SubVendorService {
             cptRows.addAll(chunkData);
           }
 
-          for (final row in cptRows) {
-            final statusRaw = (row['status'] as String? ?? 'Valid').trim();
-            final deleted = row['deleted'] == true;
-            final verStatus = (row['verification_status'] as String? ?? 'Pending').trim();
-            final amt = (row['amount'] as num?)?.toDouble() ?? 0.0;
-            final custId = row['customer_id']?.toString() ?? '';
-            final custAssigns = assignsByCustomer[custId];
-            if (amt <= 0 || custAssigns == null || custAssigns.isEmpty) continue;
-            final a = custAssigns.first;
-
-            final String resolvedStatus;
-            if (deleted || statusRaw.toLowerCase() == 'cancelled') {
-              resolvedStatus = 'Cancelled';
-            } else if (verStatus.toLowerCase() == 'rejected') {
-              resolvedStatus = 'Rejected';
-            } else if (verStatus.toLowerCase() == 'void' || statusRaw.toLowerCase() == 'void') {
-              resolvedStatus = 'Void';
-            } else if (verStatus.toLowerCase() == 'verified' ||
-                verStatus.toLowerCase() == 'approved') {
-              resolvedStatus = 'Approved';
-            } else if (statusRaw.toLowerCase() == 'valid') {
-              resolvedStatus = verStatus.isNotEmpty ? verStatus : 'Valid';
-            } else {
-              resolvedStatus = statusRaw;
-            }
-
-            final pDate = row['payment_date'] != null
-                ? DateTime.tryParse(row['payment_date'].toString()) ?? DateTime.now()
-                : DateTime.now();
-            final ref = (row['reference_number']?.toString() ?? '').trim();
-
-            final isDuplicate = payments.any((existing) {
-              if (existing.assignmentId != a.id) return false;
-              final eRef = (existing.referenceNumber ?? '').trim();
-              if (ref.isNotEmpty && eRef.isNotEmpty && eRef.toUpperCase() == ref.toUpperCase()) {
-                return true;
-              }
-              return (existing.amount - amt).abs() < 0.01 &&
-                  SubVendorFinancialEngine.normalizeDate(existing.paymentDate)
-                          .difference(SubVendorFinancialEngine.normalizeDate(pDate))
-                          .inDays
-                          .abs() <=
-                      1;
-            });
-            if (isDuplicate) continue;
-
-            final rawPType = (row['payment_type']?.toString() ?? 'Payment').toLowerCase();
-            final isLoan = rawPType.contains('loan') || rawPType.contains('bank');
-            payments.add(
-              VendorCustomerPayment(
-                id: 'cpt_${row['id']}',
-                assignmentId: a.id,
-                vendorId: vendorId,
-                customerId: custId,
-                paymentType: isLoan ? 'BANK_LOAN' : 'CASH',
-                paymentStage: isLoan ? 'LOAN_CREDIT' : 'PARTIAL',
-                amount: amt,
-                paymentDate: pDate,
-                paymentMode: row['payment_mode']?.toString() ?? 'Bank Transfer',
-                referenceNumber: ref.isNotEmpty ? ref : null,
-                bankName: isLoan ? a.loanBankName : null,
-                loanApplicationId: isLoan ? a.loanApplicationId : null,
-                remarks: row['remarks']?.toString(),
-                status: resolvedStatus,
-                customerName: a.customerName,
-                consumerNo: a.consumerNo,
-              ),
-            );
-          }
-          payments.sort((x, y) => y.paymentDate.compareTo(x.paymentDate));
+          mergedPayments = SubVendorCustomerReceivablesSummary.mergeCrmTransactions(
+            existingPayments: payments,
+            crmRows: cptRows,
+            activeSites: targetSites,
+          );
         }
       } catch (cptErr) {
         debugPrint('Notice: CRM customer_payment_transactions merge skipped ($cptErr)');
       }
 
-      return SubVendorFinancialEngine.deduplicateById(payments, (e) => e.id);
+      return SubVendorFinancialEngine.deduplicateById(mergedPayments, (e) => e.id);
     } catch (e, stack) {
       debugPrint('Error in SubVendorService.fetchCustomerPayments: $e\n$stack');
+      if (rethrowOnError) rethrow;
+      return [];
+    }
+  }
+
+  /// Fetch Customer Margin Money Receipts (`customer_documents`) scoped strictly
+  /// to the vendor's active assigned customers.
+  static Future<List<CustomerMarginReceipt>> fetchMarginReceiptsForSites({
+    required List<VendorSiteAssignment> assignments,
+    bool rethrowOnError = false,
+  }) async {
+    final client = _client;
+    if (client == null) return [];
+    final activeSites = SubVendorFinancialEngine.filterActiveAssignments(assignments);
+    final customerIds = activeSites
+        .map((a) => a.customerId)
+        .where((id) => id.isNotEmpty)
+        .toSet()
+        .toList();
+    if (customerIds.isEmpty) return [];
+
+    final custNameMap = <String, String>{
+      for (final a in activeSites)
+        if (a.customerId.isNotEmpty && (a.customerName?.isNotEmpty ?? false))
+          a.customerId: a.customerName!,
+    };
+
+    try {
+      final List<CustomerMarginReceipt> receipts = [];
+      for (var i = 0; i < customerIds.length; i += 40) {
+        final chunk = customerIds.sublist(
+          i,
+          i + 40 > customerIds.length ? customerIds.length : i + 40,
+        );
+        final rows = await _fetchAllPages((from, to) {
+          return client
+              .from('customer_documents')
+              .select('id, customer_id, consumer_no, document_name, file_url, extracted_data, created_at')
+              .eq('document_type', 'Customer Margin Money Receipt')
+              .inFilter('customer_id', chunk)
+              .order('created_at', ascending: false)
+              .range(from, to);
+        });
+        for (final row in rows) {
+          final parsed = SubVendorCustomerReceivablesSummary.parseMarginReceiptDocumentRow(
+            row,
+            fallbackCustomerName: custNameMap[row['customer_id']?.toString() ?? ''],
+          );
+          if (parsed != null) receipts.add(parsed);
+        }
+      }
+      return receipts;
+    } catch (e, stack) {
+      debugPrint('Notice: fetchMarginReceiptsForSites ($e)\n$stack');
       if (rethrowOnError) rethrow;
       return [];
     }
