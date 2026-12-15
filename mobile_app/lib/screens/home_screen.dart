@@ -23,6 +23,8 @@ import 'my_tasks_screen.dart';
 import '../widgets/sync_status_indicator.dart';
 import '../services/connectivity_service.dart';
 import '../services/app_intelligence_service.dart';
+import '../services/push_notification_service.dart';
+import '../widgets/notification_bell_button.dart';
 import 'action_center_screen.dart';
 import 'admin_advance_deposit_entry_screen.dart';
 import 'admin_customer_payment_entry_screen.dart';
@@ -34,6 +36,7 @@ import 'admin_vendor_payout_entry_screen.dart';
 import 'sub_vendor_dashboard_screen.dart';
 import 'tasks_list_screen.dart';
 import 'payment_reports_screen.dart';
+import 'pm_surya_ghar_mobile_screen.dart';
 
 class MobileHomeScreen extends StatefulWidget {
   final Map<String, dynamic>? initialProfileForTesting;
@@ -152,6 +155,7 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
   }
 
   Future<void> _handleSignOut() async {
+    await PushNotificationService.deactivateOnLogout();
     await SupabaseService.signOut();
     if (mounted) {
       Navigator.of(context).pushReplacement(
@@ -208,11 +212,11 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
       case 'installation_staff':
         return module == 'installation' || module == 'customer';
       case 'loan_staff':
-        return module == 'loan' || module == 'customer' || module == 'followup';
+        return module == 'loan' || module == 'customer' || module == 'followup' || module == 'pm_surya_ghar';
       case 'sales':
-        return module == 'leads' || module == 'customer' || module == 'followup';
+        return module == 'leads' || module == 'customer' || module == 'followup' || module == 'pm_surya_ghar';
       case 'accounts':
-        return module == 'payment' || module == 'subsidy' || module == 'customer';
+        return module == 'payment' || module == 'subsidy' || module == 'customer' || module == 'pm_surya_ghar';
       default:
         return true;
     }
@@ -262,6 +266,13 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
             onPressed: _showExitDialog,
           ),
           actions: [
+            NotificationBellButton(
+              userRole: (_userProfile?['role'] ?? 'staff').toString(),
+              permissions: _userProfile?['permissions'] is Map
+                  ? Map<String, dynamic>.from(_userProfile!['permissions'] as Map)
+                  : null,
+              preloadedUnreadCount: widget.initialProfileForTesting != null ? 0 : null,
+            ),
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 12),
               child: SyncStatusIndicator(compact: true),
@@ -861,6 +872,24 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
               ),
               child: Column(
                 children: [
+                  if (_canAccessModule('pm_surya_ghar')) ...[
+                    _buildModuleTile(
+                      icon: Icons.wb_sunny_rounded,
+                      iconColor: const Color(0xFFF57C00),
+                      title: 'PM Surya Ghar Registration',
+                      onTap: () => SafeNav.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => PmSuryaGharMobileScreen(
+                            userRole: (_userProfile?['role'] as String?) ?? 'staff',
+                            userProfile: _userProfile,
+                          ),
+                        ),
+                        cooldownKey: 'mod_pm_surya_ghar',
+                      ),
+                    ),
+                    Divider(height: 1, indent: 58, endIndent: 16, color: cs.outlineVariant.withValues(alpha: 0.5)),
+                  ],
                   if (_canAccessModule('leads'))
                     _buildModuleTile(
                       icon: Icons.leaderboard_rounded,

@@ -36,6 +36,15 @@ class AppModuleRegistry {
       icon: Icons.people_alt_outlined,
     ),
     AppModuleDefinition(
+      key: 'pm_surya_ghar',
+      nameEn: 'PM Surya Ghar Registration',
+      nameMr: 'पीएम सूर्य घर नोंदणी व्यवस्थापन',
+      descriptionEn: 'Pre-portal customer collection, bulk docs, village dashboard & portal sync',
+      descriptionMr: 'पोर्टल पूर्व ग्राहक नोंदणी, कागदपत्रे, गावनिहाय डॅशबोर्ड व अहवाल',
+      category: 'Operations',
+      icon: Icons.wb_sunny_outlined,
+    ),
+    AppModuleDefinition(
       key: 'loan',
       nameEn: 'Bank Loans & Sanctions',
       nameMr: 'बँक कर्ज, मंजुरी व कागदपत्रे',

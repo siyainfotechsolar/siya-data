@@ -2,6 +2,7 @@ library siya_shared;
 
 // Models
 export 'models/activity_log.dart';
+export 'models/app_notification.dart';
 export 'models/app_update_config.dart';
 export 'models/agent_master.dart';
 export 'models/commission_payment.dart';
@@ -38,10 +39,14 @@ export 'models/sub_vendor_material_outward.dart';
 export 'models/sub_vendor_portal_models.dart';
 export 'models/unified_sub_vendor_material.dart';
 export 'models/work_completion_report_data.dart';
+export 'models/pm_surya_ghar.dart';
 
 // Services
 export 'services/apk_inspector.dart';
 export 'services/master_data_hub.dart';
+export 'services/pm_surya_ghar_engine.dart';
+export 'services/pm_surya_ghar_export_service.dart';
+export 'services/pm_surya_ghar_repository.dart';
 export 'services/sub_vendor_financial_engine.dart';
 export 'services/sub_vendor_realtime_config.dart';
 export 'services/sub_vendor_reconciliation_engine.dart';

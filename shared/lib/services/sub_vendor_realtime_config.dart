@@ -29,6 +29,7 @@ class SubVendorRealtimeConfig {
     'customer_quotations',
     'customer_documents',
     'company_bank_accounts',
+    'app_notifications',
   ];
 
   /// Every table monitored for Sub-Vendor Portal & Admin Sub-Vendor live sync.
@@ -59,6 +60,13 @@ class SubVendorRealtimeConfig {
       final oldId = oldRecord['id']?.toString();
       if (newId == null && oldId == null) return true;
       return newId == vendorId || oldId == vendorId;
+    }
+
+    if (table == 'app_notifications') {
+      final newVid = newRecord['recipient_vendor_id']?.toString();
+      final oldVid = oldRecord['recipient_vendor_id']?.toString();
+      if (newVid == null && oldVid == null) return true;
+      return newVid == vendorId || oldVid == vendorId;
     }
 
     if (vendorScopedTables.contains(table)) {

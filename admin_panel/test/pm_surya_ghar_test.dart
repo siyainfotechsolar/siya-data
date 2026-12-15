@@ -1,0 +1,92 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:admin_panel/screens/dashboard_screen.dart';
+import 'package:admin_panel/models/app_module_permission.dart';
+import 'package:admin_panel/models/user_profile.dart';
+import 'package:siya_shared/siya_shared.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  group('Admin Panel — PM Surya Ghar Registration Manager Integration Tests', () {
+    test('1. PM Surya Ghar module is registered in AppModuleRegistry and default permissions', () {
+      expect(
+        AppModuleRegistry.allModules.any((m) => m.key == 'pm_surya_ghar'),
+        isTrue,
+      );
+      expect(UserRole.defaultPermissions('admin').containsKey('pm_surya_ghar'), isTrue);
+      expect(UserRole.defaultPermissions('office_staff').containsKey('pm_surya_ghar'), isTrue);
+      expect(UserRole.defaultPermissions('viewer')['pm_surya_ghar'], ['view']);
+      expect(
+        NotificationPermissionHelper.canAccess(
+          role: 'staff',
+          moduleName: AppNotificationModules.pmSuryaGhar,
+          permissions: {'pm_surya_ghar': ['view']},
+        ),
+        isTrue,
+      );
+      expect(
+        NotificationPermissionHelper.canAccess(
+          role: 'staff',
+          moduleName: AppNotificationModules.pmSuryaGhar,
+          permissions: {'installation': ['view']},
+        ),
+        isFalse,
+      );
+    });
+
+    testWidgets('2. Admin sees PM Surya Ghar menu in NavigationRail', (tester) async {
+      tester.view.physicalSize = const Size(1366, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: AdminDashboardScreen(
+            initialProfileForTesting: {
+              'id': 'admin-1',
+              'full_name': 'Siya Admin',
+              'email': 'admin@siyasolar.com',
+              'role': 'admin',
+              'is_active': true,
+            },
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('PM Surya Ghar', skipOffstage: false), findsWidgets);
+    });
+
+    testWidgets('3. Restricted Staff without pm_surya_ghar permission cannot see PM Surya Ghar menu',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(430, 860));
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: AdminDashboardScreen(
+            initialProfileForTesting: {
+              'id': 'staff-restricted',
+              'full_name': 'Restricted Staff',
+              'email': 'restricted@siyasolar.com',
+              'role': 'staff',
+              'is_active': true,
+              'permissions': {
+                'installation': ['view'],
+              },
+            },
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('PM Surya Ghar'), findsNothing);
+    });
+  });
+}

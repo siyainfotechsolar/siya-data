@@ -18,7 +18,9 @@ import 'services/share_intent_service.dart';
 import 'services/offline_task_sync_service.dart';
 import 'services/app_database.dart';
 import 'services/connectivity_service.dart';
+import 'services/push_notification_service.dart';
 import 'services/sync_engine.dart';
+import 'utils/notification_router.dart';
 import 'package:sqflite/sqflite.dart';
 
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
@@ -66,6 +68,13 @@ void main() async {
     await ShareIntentService.initialize();
   } catch (e) {
     debugPrint('ShareIntentService init error: $e');
+  }
+
+  // 6b. Initialize Firebase FCM + Local Notifications cleanly (non-blocking if unavailable)
+  try {
+    await PushNotificationService.initialize();
+  } catch (e) {
+    debugPrint('PushNotificationService init error: $e');
   }
 
   // 7. Clean up stale WhatsApp shared docs from disk (files older than 30 days)
@@ -141,6 +150,7 @@ class _SiyaMobileAppState extends State<SiyaMobileApp>
         if (data.event == AuthChangeEvent.signedIn ||
             data.event == AuthChangeEvent.initialSession) {
           AppUpdateService.instance.checkForUpdates(force: true);
+          PushNotificationService.syncDeviceToken();
         }
       });
     } catch (_) {
@@ -149,6 +159,12 @@ class _SiyaMobileAppState extends State<SiyaMobileApp>
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       AppUpdateService.instance.checkForUpdates(force: true);
+      PushNotificationService.setOnNotificationTap((payload) {
+        final nav = navigatorKey.currentState;
+        if (nav != null) {
+          MobileNotificationRouter.openFromPayload(nav, payload);
+        }
+      });
     });
 
     // Register onDirectNavigate HERE — after the widget tree is built and

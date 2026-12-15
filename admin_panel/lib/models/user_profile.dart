@@ -56,6 +56,7 @@ class UserRole {
       case 'admin':
         return {
           'customer': ['view', 'create', 'edit', 'delete'],
+          'pm_surya_ghar': ['view', 'create', 'edit', 'delete'],
           'loan': ['view', 'create', 'edit', 'delete'],
           'installation': ['view', 'create', 'edit', 'delete'],
           'rts': ['view', 'create', 'edit', 'delete'],
@@ -85,6 +86,7 @@ class UserRole {
       case 'office_staff':
         return {
           'customer': ['view', 'create', 'edit'],
+          'pm_surya_ghar': ['view', 'create', 'edit'],
           'loan': ['view', 'edit'],
           'installation': ['view'],
           'rts': ['view', 'edit'],
@@ -99,6 +101,7 @@ class UserRole {
       case 'sales':
         return {
           'customer': ['view', 'create', 'edit'],
+          'pm_surya_ghar': ['view', 'create', 'edit'],
           'leads': ['view', 'create', 'edit'],
           'solar_quotation': ['view', 'create', 'edit'],
           'solar_cost_calculator': ['view', 'create', 'edit'],
@@ -113,6 +116,7 @@ class UserRole {
       case 'loan_staff':
         return {
           'customer': ['view'],
+          'pm_surya_ghar': ['view', 'edit'],
           'loan': ['view', 'edit'],
           'followup': ['view', 'create', 'complete'],
           'general_issue': ['view', 'create', 'edit'],
@@ -132,6 +136,7 @@ class UserRole {
       case 'accounts':
         return {
           'customer': ['view'],
+          'pm_surya_ghar': ['view', 'edit'],
           'payment': ['view', 'create', 'edit'],
           'invoices': ['view', 'create', 'edit'],
           'customer_hishob': ['view', 'create', 'edit'],
@@ -147,6 +152,7 @@ class UserRole {
       case 'viewer':
         return {
           'customer': ['view'],
+          'pm_surya_ghar': ['view'],
           'loan': ['view'],
           'installation': ['view'],
           'rts': ['view'],
@@ -180,6 +186,7 @@ class UserRole {
       default:
         return {
           'customer': ['view', 'create', 'edit'],
+          'pm_surya_ghar': ['view', 'create', 'edit'],
           'followup': ['view', 'create', 'complete'],
           'general_issue': ['view', 'create'],
           'misc': ['view', 'create'],

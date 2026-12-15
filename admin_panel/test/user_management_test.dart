@@ -104,12 +104,13 @@ void main() {
       expect(admin.hasPermission('settings', 'edit'), isTrue);
     });
 
-    test('AppModuleRegistry catalogs all 22 ERP modules with categories and bilingual labels', () {
+    test('AppModuleRegistry catalogs all 23 ERP modules with categories and bilingual labels', () {
       final all = AppModuleRegistry.allModules;
-      expect(all.length, 22);
+      expect(all.length, 23);
 
       final keys = all.map((m) => m.key).toSet();
       expect(keys.contains('customer'), isTrue);
+      expect(keys.contains('pm_surya_ghar'), isTrue);
       expect(keys.contains('loan'), isTrue);
       expect(keys.contains('installation'), isTrue);
       expect(keys.contains('rts'), isTrue);
@@ -148,7 +149,7 @@ void main() {
     test('AppModuleRegistry Presets: Full Access, Read Only, No Access, and Role Default', () {
       // 1. Full Access
       final full = AppModuleRegistry.fullAccessPermissions();
-      expect(full.length, 22);
+      expect(full.length, 23);
       for (final mod in AppModuleRegistry.allModules) {
         expect(AppModuleRegistry.hasView(full, mod.key), isTrue);
         expect(AppModuleRegistry.hasEdit(full, mod.key), isTrue);
@@ -157,7 +158,7 @@ void main() {
 
       // 2. Read Only
       final ro = AppModuleRegistry.readOnlyPermissions();
-      expect(ro.length, 22);
+      expect(ro.length, 23);
       for (final mod in AppModuleRegistry.allModules) {
         expect(AppModuleRegistry.hasView(ro, mod.key), isTrue);
         expect(AppModuleRegistry.hasEdit(ro, mod.key), isFalse);

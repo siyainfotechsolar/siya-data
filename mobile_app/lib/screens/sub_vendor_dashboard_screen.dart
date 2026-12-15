@@ -13,10 +13,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:siya_shared/siya_shared.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../services/app_notification_service.dart';
+import '../services/push_notification_service.dart';
 import '../services/sub_vendor_realtime_sync.dart';
 import '../services/sub_vendor_service.dart';
 import '../services/supabase_service.dart';
 import '../utils/back_navigation_helper.dart';
+import '../utils/notification_router.dart';
 import '../utils/tap_guard.dart';
 import '../widgets/material_date_group_header.dart';
 import 'login_screen.dart';
@@ -43,6 +46,7 @@ class SubVendorMobileDashboardScreen extends StatefulWidget {
   final List<SubVendorQuery>? preloadedQueries;
   final List<SubVendorTransactionAudit>? preloadedAudits;
   final List<CustomerMarginReceipt>? preloadedMarginReceipts;
+  final int initialTabIndex;
 
   const SubVendorMobileDashboardScreen({
     super.key,
@@ -58,6 +62,7 @@ class SubVendorMobileDashboardScreen extends StatefulWidget {
     this.preloadedQueries,
     this.preloadedAudits,
     this.preloadedMarginReceipts,
+    this.initialTabIndex = 0,
   });
 
   @override
@@ -85,6 +90,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
   List<CustomerMarginReceipt> _marginReceipts = [];
   List<VendorGstRecovery> _gstRecoveries = [];
   List<SubVendorNotification> _notifications = [];
+  List<AppNotificationItem> _unifiedNotifications = [];
   List<SubVendorQuery> _queries = [];
   List<SubVendorTransactionAudit> _audits = [];
   List<CompanyBankAccount> _companyBanks = [];
@@ -143,7 +149,11 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _tabController = TabController(length: 9, vsync: this);
+    _tabController = TabController(
+      length: 9,
+      vsync: this,
+      initialIndex: widget.initialTabIndex.clamp(0, 8),
+    );
     _vendor = widget.preloadedVendor;
     _loadLanguagePref();
     if (_hasPreloadedData) {
@@ -170,6 +180,9 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
           .toList();
       _marginReceipts = widget.preloadedMarginReceipts ?? [];
       _notifications = widget.preloadedNotifications ?? [];
+      _unifiedNotifications = _notifications
+          .map(AppNotificationItem.fromSubVendorNotification)
+          .toList();
       _queries = widget.preloadedQueries ?? [];
       _audits = widget.preloadedAudits ?? [];
       _isLoading = false;
@@ -373,6 +386,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
         rethrowOnError: true,
       );
       final notifications = await SubVendorService.fetchNotifications(v.id);
+      final unifiedNotifications = await AppNotificationService.fetchMyNotifications(vendorId: v.id);
       final queries = await SubVendorService.fetchQueries(v.id);
       final audits = await SubVendorService.fetchTransactionAudits(v.id);
 
@@ -403,6 +417,9 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
           _outwards = outwards;
           _ledgerEntries = ledgerEntries;
           _notifications = notifications;
+          _unifiedNotifications = unifiedNotifications.isNotEmpty
+              ? unifiedNotifications
+              : notifications.map(AppNotificationItem.fromSubVendorNotification).toList();
           _queries = queries;
           _audits = audits;
           _errorMessage = null;
@@ -456,7 +473,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
   double get _totalGst => SubVendorFinancialEngine.sumPaise(_activeOutwards, (o) => o.totalGst);
   double get _totalPaymentReceived =>
       SubVendorFinancialEngine.round2(_balances.totalMaterialPaymentsReceived + _balances.totalAdvanceRefundReceived);
-  int get _unreadCount => _notifications.where((n) => !n.isRead).length;
+  int get _unreadCount => _unifiedNotifications.where((n) => !n.isRead).length;
 
   Future<void> _handleLogout({bool confirm = true}) async {
     if (confirm) {
@@ -480,6 +497,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
     }
     await _realtimeSync?.dispose();
     _realtimeSync = null;
+    await PushNotificationService.deactivateOnLogout();
     try {
       final prefs = await SharedPreferences.getInstance();
       for (final key in prefs.getKeys()) {
@@ -1022,7 +1040,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
           title: s.notifications,
           onMore: () => _tabController.animateTo(7),
           emptyText: 'No notifications yet.',
-          items: _notifications.take(3).map((n) => ListTile(
+          items: _unifiedNotifications.take(3).map((n) => ListTile(
                 dense: true,
                 contentPadding: EdgeInsets.zero,
                 onTap: () => _showNotificationDetailSheet(n),
@@ -3287,29 +3305,45 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
     );
   }
 
-  Future<void> _showNotificationDetailSheet(SubVendorNotification n) async {
+  Future<void> _showNotificationDetailSheet(AppNotificationItem n) async {
     if (!n.isRead) {
-      await SubVendorService.markNotificationRead(n.id);
+      await AppNotificationService.markRead(n);
       if (mounted) {
         await _loadDashboardData(silent: true);
       }
     }
     if (!mounted) return;
+    final targetTab = MobileNotificationRouter.subVendorTabIndexForModule(n.moduleName);
     showModalBottomSheet(
       context: context,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
       builder: (ctx) => _detailSheetShell(
         title: n.title,
-        subtitle: DateFormat('dd-MM-yyyy hh:mm a').format(n.createdAt.toLocal()),
+        subtitle: '${AppNotificationModules.label(n.moduleName)} • ${DateFormat('dd-MM-yyyy hh:mm a').format(n.createdAt.toLocal())}',
         accent: _navy,
         body: [
           Text(n.message, style: const TextStyle(fontSize: 13.5)),
-          if (n.referenceType != null && n.referenceType!.isNotEmpty) ...[
-            const SizedBox(height: 8),
+          const SizedBox(height: 8),
+          _detailKvRow('From', n.senderName),
+          if (n.referenceType != null && n.referenceType!.isNotEmpty)
             _detailKvRow('Reference Type', n.referenceType!),
-          ],
-          if (n.referenceId != null && n.referenceId!.isNotEmpty) _detailKvRow('Reference ID', n.referenceId!),
+          if (n.referenceLabel != null && n.referenceLabel!.isNotEmpty)
+            _detailKvRow('Reference', n.referenceLabel!),
+          if (n.referenceId != null && n.referenceId!.isNotEmpty)
+            _detailKvRow('Reference ID', n.referenceId!),
         ],
+        actions: targetTab != 7 && targetTab != 0
+            ? [
+                ElevatedButton.icon(
+                  icon: const Icon(Icons.open_in_new, size: 16),
+                  label: const Text('Open Section'),
+                  onPressed: () {
+                    Navigator.of(ctx).pop();
+                    _tabController.animateTo(targetTab);
+                  },
+                ),
+              ]
+            : const [],
       ),
     );
   }
@@ -3567,6 +3601,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
   // ===========================================================================
   Widget _buildNotificationsTab() {
     final s = _s;
+    final items = _unifiedNotifications;
     return Column(
       children: [
         Container(
@@ -3575,14 +3610,14 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('${s.notifications} (${_notifications.length})',
+              Text('${s.notifications} (${items.length})',
                   style: const TextStyle(fontWeight: FontWeight.bold, color: _navy)),
               if (_unreadCount > 0 && _vendor != null)
                 TextButton.icon(
                   icon: const Icon(Icons.done_all, size: 16),
                   label: Text(s.markAllRead),
                   onPressed: () async {
-                    await SubVendorService.markAllNotificationsRead(_vendor!.id);
+                    await AppNotificationService.markAllRead(vendorId: _vendor!.id);
                     await _loadDashboardData(silent: true);
                   },
                 ),
@@ -3590,20 +3625,22 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
           ),
         ),
         Expanded(
-          child: _notifications.isEmpty
+          child: items.isEmpty
               ? const Center(child: Text('No notifications yet.'))
               : ListView.builder(
                   padding: const EdgeInsets.all(12),
-                  itemCount: _notifications.length,
+                  itemCount: items.length,
                   itemBuilder: (ctx, i) {
-                    final n = _notifications[i];
+                    final n = items[i];
                     return Card(
                       color: n.isRead ? Colors.white : const Color(0xFFEFF6FF),
                       child: ListTile(
                         leading: Icon(n.isRead ? Icons.notifications_none : Icons.notifications_active,
                             color: n.isRead ? Colors.grey : _navy),
                         title: Text(n.title, style: TextStyle(fontWeight: n.isRead ? FontWeight.normal : FontWeight.bold)),
-                        subtitle: Text('${n.message}\n${DateFormat('dd-MM-yyyy hh:mm a').format(n.createdAt.toLocal())}'),
+                        subtitle: Text(
+                          '${n.message}\n${AppNotificationModules.label(n.moduleName)} • ${DateFormat('dd-MM-yyyy hh:mm a').format(n.createdAt.toLocal())}',
+                        ),
                         isThreeLine: true,
                         onTap: () => _showNotificationDetailSheet(n),
                       ),

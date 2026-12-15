@@ -1,5 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:siya_shared/siya_shared.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../services/app_notification_service.dart';
 import '../services/supabase_service.dart';
 import '../services/record_service.dart';
 import '../services/realtime_service.dart';
@@ -34,6 +37,8 @@ import 'team_expense_calculator_screen.dart';
 import 'team_work_expense_screen.dart';
 import 'sales_commission_screen.dart';
 import 'msedcl_change_of_name_screen.dart';
+import 'pm_surya_ghar_screen.dart';
+import 'notification_center_screen.dart';
 import '../models/user_profile.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
@@ -58,10 +63,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   String _userRole = '';
   String _userEmail = '';
   Map<String, dynamic>? _userProfile;
+  int _unreadNotificationsCount = 0;
+  RealtimeChannel? _notifRtChannel;
+  Timer? _notifPollTimer;
 
   final List<_NavItem> _allNavItems = const [
     _NavItem(id: 'dashboard', label: 'Dashboard', icon: Icons.home_outlined, selectedIcon: Icons.home, isMainBottomNav: true),
+    _NavItem(id: 'notifications', label: 'Notifications', icon: Icons.notifications_outlined, selectedIcon: Icons.notifications_active, isMainBottomNav: false),
     _NavItem(id: 'customers', label: 'Customers', icon: Icons.people_alt_outlined, selectedIcon: Icons.people_alt, isMainBottomNav: true, moduleKey: 'customer'),
+    _NavItem(id: 'pm_surya_ghar', label: 'PM Surya Ghar', icon: Icons.wb_sunny_outlined, selectedIcon: Icons.wb_sunny, isMainBottomNav: false, moduleKey: 'pm_surya_ghar'),
     _NavItem(id: 'action_center', label: 'Action Center', icon: Icons.bolt_outlined, selectedIcon: Icons.bolt, isMainBottomNav: true, moduleKey: 'customer'),
     _NavItem(id: 'payments', label: 'Payments', icon: Icons.payments_outlined, selectedIcon: Icons.payments, isMainBottomNav: true, moduleKey: 'payment'),
     _NavItem(id: 'invoices', label: 'Invoices', icon: Icons.receipt_long_outlined, selectedIcon: Icons.receipt_long, isMainBottomNav: true, moduleKey: 'invoices'),
@@ -95,7 +105,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     if (isAdmin) return true;
     if (item.adminOnly) return false;
     if (item.moduleKey == null) {
-      return item.id == 'dashboard';
+      return item.id == 'dashboard' || item.id == 'notifications';
     }
 
     // Check granular permissions from profile if available
@@ -123,6 +133,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     if (widget.initialProfileForTesting == null) {
       _loadMetrics();
       _initMetricsRealtime();
+      _refreshUnreadNotifications();
+      _notifRtChannel = AppNotificationService.subscribeMyNotifications(
+        onChanged: _refreshUnreadNotifications,
+      );
+      _notifPollTimer = Timer.periodic(
+        const Duration(seconds: 30),
+        (_) => _refreshUnreadNotifications(),
+      );
     }
   }
 
@@ -179,8 +197,84 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     });
   }
 
+  Future<void> _refreshUnreadNotifications() async {
+    try {
+      final list = await AppNotificationService.fetchMyNotifications();
+      if (mounted) {
+        setState(() {
+          _unreadNotificationsCount = list.where((n) => !n.isRead).length;
+        });
+      }
+    } catch (_) {}
+  }
+
+  Widget _buildNotificationBellAction({double iconSize = 22}) {
+    return IconButton(
+      tooltip: 'Notification Centre',
+      icon: Badge(
+        isLabelVisible: _unreadNotificationsCount > 0,
+        label: Text(_unreadNotificationsCount > 99 ? '99+' : '$_unreadNotificationsCount'),
+        child: Icon(
+          _unreadNotificationsCount > 0
+              ? Icons.notifications_active_rounded
+              : Icons.notifications_outlined,
+          size: iconSize,
+        ),
+      ),
+      onPressed: () => _navigateToNavId('notifications'),
+    );
+  }
+
+  void _openModuleFromNotification(String moduleName) {
+    switch (moduleName.toLowerCase()) {
+      case AppNotificationModules.newCustomer:
+      case AppNotificationModules.customerMaster:
+        _navigateToNavId('customers');
+        return;
+      case AppNotificationModules.pmSuryaGhar:
+        _navigateToNavId('pm_surya_ghar');
+        return;
+      case AppNotificationModules.siteAssignment:
+      case AppNotificationModules.subVendor:
+      case AppNotificationModules.materialOutward:
+      case AppNotificationModules.materialTracking:
+      case AppNotificationModules.materialReceiptReturn:
+      case AppNotificationModules.subVendorPayments:
+      case AppNotificationModules.advanceDeposit:
+      case AppNotificationModules.gst:
+      case AppNotificationModules.ledger:
+        _navigateToNavId('sub_vendors');
+        return;
+      case AppNotificationModules.customerPayments:
+      case AppNotificationModules.customerCash:
+      case AppNotificationModules.loanAccount:
+        _navigateToNavId('payments');
+        return;
+      case AppNotificationModules.marginReceipt:
+        _navigateToNavId('margin_receipts');
+        return;
+      case AppNotificationModules.invoices:
+        _navigateToNavId('invoices');
+        return;
+      case AppNotificationModules.reports:
+        _navigateToNavId('reports');
+        return;
+      case AppNotificationModules.tasks:
+        _navigateToNavId('office_tasks');
+        return;
+      case AppNotificationModules.leads:
+        _navigateToNavId('leads');
+        return;
+      default:
+        _navigateToNavId('dashboard');
+        return;
+    }
+  }
+
   @override
   void dispose() {
+    _notifPollTimer?.cancel();
+    _notifRtChannel?.unsubscribe();
     _metricsRealtimeSub?.cancel();
     super.dispose();
   }
@@ -425,9 +519,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   child: CircularProgressIndicator(strokeWidth: 2, color: theme.colorScheme.primary),
                 ),
               ),
+            _buildNotificationBellAction(),
             IconButton(icon: const Icon(Icons.refresh_rounded), tooltip: 'Refresh', onPressed: () {
               _loadMetrics();
               _loadUserProfile();
+              _refreshUnreadNotifications();
             }),
             PopupMenuButton<String>(
               icon: const Icon(Icons.more_vert),
@@ -542,10 +638,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               ),
             ),
             const SizedBox(width: 8),
-            Text(
-              _selectedIndex < _visibleNavItems.length ? _visibleNavItems[_selectedIndex].label : 'Dashboard',
-              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
-              overflow: TextOverflow.ellipsis,
+            Expanded(
+              child: Text(
+                _selectedIndex < _visibleNavItems.length ? _visibleNavItems[_selectedIndex].label : 'Dashboard',
+                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
           ],
         ),
@@ -590,12 +688,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 child: CircularProgressIndicator(strokeWidth: 2, color: theme.colorScheme.primary),
               ),
             ),
+          _buildNotificationBellAction(iconSize: 20),
           IconButton(
             icon: const Icon(Icons.refresh_rounded, size: 20),
             tooltip: 'Refresh',
             onPressed: () {
               _loadMetrics();
               _loadUserProfile();
+              _refreshUnreadNotifications();
             },
           ),
         ],
@@ -662,6 +762,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     switch (activeItem.id) {
       case 'dashboard':
         return _buildDashboardView();
+      case 'notifications':
+        return AdminNotificationCenterScreen(
+          userRole: _userRole.isNotEmpty ? _userRole : 'staff',
+          permissions: _userProfile?['permissions'] is Map
+              ? Map<String, dynamic>.from(_userProfile!['permissions'] as Map)
+              : null,
+          onNavigateToModule: _openModuleFromNotification,
+          onUnreadChanged: _refreshUnreadNotifications,
+        );
       case 'customers':
         return RecordsScreen(
           key: ValueKey('$_selectedQueueFilter-$_selectedSiteType'),
@@ -709,6 +818,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         return const SalesCommissionScreen();
       case 'msedcl_change_of_name':
         return const MsedclChangeOfNameScreen();
+      case 'pm_surya_ghar':
+        return PmSuryaGharScreen(
+          userRole: _userRole,
+          userProfile: _userProfile,
+        );
       case 'history':
         return const HistoryScreen();
       case 'audit':

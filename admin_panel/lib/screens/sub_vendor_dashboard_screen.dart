@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:siya_shared/siya_shared.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../services/app_notification_service.dart';
 import '../services/settings_service.dart';
 import '../services/solar_quotation_font_helper.dart';
 import '../services/sub_vendor_account_ledger_pdf_service.dart';
@@ -53,6 +54,7 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
   List<SubVendorAccountLedgerEntry> _ledgerEntries = [];
   List<VendorCustomerPayment> _customerPayments = [];
   List<SubVendorNotification> _notifications = [];
+  List<AppNotificationItem> _unifiedNotifications = [];
   List<SubVendorQuery> _queries = [];
   List<SubVendorTransactionAudit> _audits = [];
   SubVendorRealtimeSyncManager? _realtimeSync;
@@ -160,6 +162,7 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
         SubVendorPortalService.fetchTransactionAudits(vendorId: v.id).catchError((_) => <SubVendorTransactionAudit>[]),
         SubVendorService.fetchVendorMaterials(v.id).catchError((_) => <VendorMaterialTransaction>[]),
         SubVendorService.fetchVendorPayouts(v.id).catchError((_) => <VendorPayout>[]),
+        AppNotificationService.fetchMyNotifications(vendorId: v.id).catchError((_) => <AppNotificationItem>[]),
       ]);
 
       final assignments = (results[0] as List<VendorSiteAssignment>)
@@ -187,6 +190,7 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
         assignments,
       );
       final payouts = (results[7] as List<VendorPayout>).where((p) => p.vendorId == v.id).toList();
+      final unifiedNotifications = results[8] as List<AppNotificationItem>;
 
       if (mounted) {
         setState(() {
@@ -197,6 +201,9 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
           _outwards = outwards;
           _ledgerEntries = ledgerEntries;
           _notifications = notifications;
+          _unifiedNotifications = unifiedNotifications.isNotEmpty
+              ? unifiedNotifications
+              : notifications.map(AppNotificationItem.fromSubVendorNotification).toList();
           _queries = queries;
           _audits = audits;
           _isLoading = false;
@@ -240,7 +247,7 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
       SubVendorFinancialEngine.sumPaise(_activeOutwards, (o) => o.totalGst);
   double get _totalPaymentReceived =>
       SubVendorFinancialEngine.round2(_balances.totalMaterialPaymentsReceived + _balances.totalAdvanceRefundReceived);
-  int get _unreadCount => _notifications.where((n) => !n.isRead).length;
+  int get _unreadCount => _unifiedNotifications.where((n) => !n.isRead).length;
 
   Future<void> _handleLogout() async {
     await _realtimeSync?.dispose();
@@ -2295,6 +2302,7 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
   // ===========================================================================
   Widget _buildNotificationsTab() {
     final s = _s;
+    final items = _unifiedNotifications;
     return Column(
       children: [
         Container(
@@ -2303,14 +2311,14 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('${s.notifications} (${_notifications.length})',
+              Text('${s.notifications} (${items.length})',
                   style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: _navy)),
               if (_unreadCount > 0 && _vendor != null)
                 TextButton.icon(
                   icon: const Icon(Icons.done_all, size: 16),
                   label: Text(s.markAllRead),
                   onPressed: () async {
-                    await SubVendorPortalService.markAllNotificationsRead(_vendor!.id);
+                    await AppNotificationService.markAllRead(vendorId: _vendor!.id);
                     await _loadDashboardData(silent: true);
                   },
                 ),
@@ -2318,23 +2326,23 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
           ),
         ),
         Expanded(
-          child: _notifications.isEmpty
+          child: items.isEmpty
               ? const Center(child: Text('No notifications yet.'))
               : ListView.builder(
                   padding: const EdgeInsets.all(16),
-                  itemCount: _notifications.length,
+                  itemCount: items.length,
                   itemBuilder: (ctx, i) {
-                    final n = _notifications[i];
+                    final n = items[i];
                     return Card(
                       color: n.isRead ? Colors.white : const Color(0xFFEFF6FF),
                       child: ListTile(
                         leading: Icon(n.isRead ? Icons.notifications_none : Icons.notifications_active, color: n.isRead ? Colors.grey : _navy),
                         title: Text(n.title, style: TextStyle(fontWeight: n.isRead ? FontWeight.normal : FontWeight.bold)),
-                        subtitle: Text('${n.message}\n${DateFormat('dd-MM-yyyy hh:mm a').format(n.createdAt.toLocal())}'),
+                        subtitle: Text('${n.message}\n${AppNotificationModules.label(n.moduleName)} • ${DateFormat('dd-MM-yyyy hh:mm a').format(n.createdAt.toLocal())}'),
                         isThreeLine: true,
                         onTap: () async {
                           if (!n.isRead) {
-                            await SubVendorPortalService.markNotificationRead(n.id);
+                            await AppNotificationService.markRead(n);
                             await _loadDashboardData(silent: true);
                           }
                         },

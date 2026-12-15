@@ -1,16 +1,16 @@
 {
   "platform": "android",
   "package_name": "com.siyainfotech.mobile_app",
-  "latest_version_name": "1.0.53",
-  "latest_version_code": 54,
-  "minimum_supported_version_code": 54,
+  "latest_version_name": "1.0.54",
+  "latest_version_code": 55,
+  "minimum_supported_version_code": 55,
   "update_enabled": true,
   "update_type": "mandatory",
-  "update_title": "Mandatory SIYA ONE Update (v1.0.53)",
-  "update_message": "Update to SIYA ONE v1.0.53 for Live Sub-Vendor Realtime Sync (auto-reconnect + resume sync + live badge), crystal-clear Date-wise Material Outward grouping with item previews & daily totals, and Customer Payment sync compatibility.",
-  "release_notes": "• Live Sub-Vendor Realtime Sync: Instant INSERT/UPDATE/DELETE & Site Reassignment updates with token-refresh sync, auto-reconnect, Android lifecycle resume reload, and foreground safety polling\n• Date-wise Material Outward Clarity: Chronological date group headers with daily totals, unified Outward Vouchers + Direct Site Issues timeline, material item previews on cards & Newest/Oldest sort toggle\n• Customer Payment CRM Compatibility: Safe wildcard queries prevent missing optional column errors on production",
-  "apk_download_url": "https://siyainfotechsolar.github.io/siya-data/siya-solar-v1.0.53.apk",
-  "apk_sha256_checksum": "2e83a5bccbc7d91b1d52e8b6953d703cfbc6046304eae774c873b6e4ff5d5366",
-  "apk_file_size": 86562923,
-  "updated_at": "2026-12-12T15:10:00+05:30"
+  "update_title": "Mandatory SIYA ONE Update (v1.0.54)",
+  "update_message": "Update to SIYA ONE v1.0.54 for Centralized Notifications (Notification Bell + Inbox + Firebase Android Push Alerts + Admin Broadcast & Audit Trail) and PM Surya Ghar Registration Manager.",
+  "release_notes": "• Centralized Notification System: Notification Bell with live unread badge, Notification Centre across Home & Sub-Vendor Portal, Role-Based alerts, Search/Filters & Mark All Read\n• Firebase Android Push Alerts (FCM): Foreground, background & closed-app push notifications with privacy-safe lock-screen previews, deep-link navigation & automatic retry audit logs\n• PM Surya Ghar Registration Manager: Full branch/village access, document workflows, Cash vs Loan tracking & mobile dashboard module",
+  "apk_download_url": "https://siyainfotechsolar.github.io/siya-data/siya-solar-v1.0.54.apk",
+  "apk_sha256_checksum": "69bec6770778432170865ae01b975d69eec3b883c2f64acf12992a2dd37838f0",
+  "apk_file_size": 88338354,
+  "updated_at": "2026-12-15T16:40:00+05:30"
 }

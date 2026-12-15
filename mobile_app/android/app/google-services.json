@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "705876286714",
+    "firebase_url": "https://siyainfotech-solar-mangment-default-rtdb.firebaseio.com",
+    "project_id": "siyainfotech-solar-mangment",
+    "storage_bucket": "siyainfotech-solar-mangment.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:705876286714:android:f286ce99cfbc9f14473d43",
+        "android_client_info": {
+          "package_name": "com.siyainfotech.mobile_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDoe_gJTBu73HHDQrWYoiTejpHzLdhMxC0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
