@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:admin_panel/screens/dashboard_screen.dart';
+import 'package:admin_panel/widgets/pm_customer_form_dialog.dart';
 import 'package:admin_panel/models/app_module_permission.dart';
 import 'package:admin_panel/models/user_profile.dart';
 import 'package:siya_shared/siya_shared.dart';
@@ -87,6 +88,35 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('PM Surya Ghar'), findsNothing);
+    });
+
+    testWidgets('4. PmCustomerFormDialog exposes inline Add Village button when branch has no villages',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PmCustomerFormDialog(
+              branches: const [
+                PmBranch(id: 'b-1', name: 'Betawad', discomName: 'MSEDCL'),
+              ],
+              villages: const [],
+              staffList: const [],
+              onSaved: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Select Documents'), findsOneWidget);
+      expect(find.text('Add Village Now'), findsOneWidget);
+      await tester.tap(find.text('Add Village Now'));
+      await tester.pumpAndSettle();
+      expect(find.text('Add Village (Betawad)'), findsOneWidget);
+      expect(find.text('Add & Select'), findsOneWidget);
     });
   });
 }

@@ -447,4 +447,25 @@ class PmSuryaGharEngine {
     }
     return parts.isEmpty ? 'All Records (No Filters)' : parts.join(' | ');
   }
+
+  /// Suggests a default PM Surya Ghar document type from a file name without blocking manual override.
+  static String suggestDocumentTypeFromName(String fileName) {
+    final lower = fileName.toLowerCase();
+    if (lower.contains('aadhar') || lower.contains('aadhaar') || lower.contains('uid')) {
+      return PmDocumentType.aadhaarCard;
+    }
+    if (lower.contains('bill') || lower.contains('mseb') || lower.contains('msedcl') || lower.contains('light')) {
+      return PmDocumentType.electricityBill;
+    }
+    if (lower.contains('passbook') || lower.contains('bank') || lower.contains('cheque')) {
+      return PmDocumentType.bankPassbook;
+    }
+    if (lower.contains('photo') || lower.contains('selfie') || lower.contains('passport')) {
+      return PmDocumentType.customerPhotograph;
+    }
+    if (lower.contains('proof') || lower.contains('portal') || lower.contains('acknowledg')) {
+      return PmDocumentType.registrationProof;
+    }
+    return PmDocumentType.unclassified;
+  }
 }

@@ -1,7 +1,24 @@
+import 'dart:typed_data';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:siya_shared/siya_shared.dart';
 import '../services/pm_surya_ghar_service.dart';
+import 'pm_web_drop_zone.dart';
+
+class _PendingFormDoc {
+  final String fileName;
+  final Uint8List bytes;
+  String documentType;
+  final String? error;
+
+  _PendingFormDoc({
+    required this.fileName,
+    required this.bytes,
+    required this.documentType,
+    this.error,
+  });
+}
 
 class PmCustomerFormDialog extends StatefulWidget {
   final PmSuryaGharRegistration? initial;
@@ -9,6 +26,7 @@ class PmCustomerFormDialog extends StatefulWidget {
   final List<PmVillage> villages;
   final List<PmStaffOption> staffList;
   final VoidCallback onSaved;
+  final ValueChanged<PmVillage>? onVillageAdded;
 
   const PmCustomerFormDialog({
     super.key,
@@ -17,6 +35,7 @@ class PmCustomerFormDialog extends StatefulWidget {
     required this.villages,
     required this.staffList,
     required this.onSaved,
+    this.onVillageAdded,
   });
 
   @override
@@ -48,6 +67,7 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
   String? _selectedBranchId;
   String? _selectedVillageId;
   String? _selectedStaffId;
+  late List<PmVillage> _allVillages;
   String _selectedCapacityOption = '3kW';
   String _paymentType = PmPaymentType.notDecided;
   DateTime? _docReceivedDate;
@@ -57,6 +77,7 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
   PmDuplicateCheckResult? _dupCheck;
   bool _linkExistingCustomer = false;
   String? _error;
+  final List<_PendingFormDoc> _queuedDocs = [];
 
   @override
   void initState() {
@@ -89,6 +110,7 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
     );
     _loanRemarksCtrl = TextEditingController(text: r?.loanRemarks ?? '');
 
+    _allVillages = List<PmVillage>.of(widget.villages);
     _selectedBranchId = r?.branchId ?? (widget.branches.isNotEmpty ? widget.branches.first.id : null);
     _selectedVillageId = r?.villageId;
     _selectedStaffId = r?.assignedStaffId;
@@ -124,8 +146,109 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
   }
 
   List<PmVillage> get _branchVillages {
-    if (_selectedBranchId == null) return widget.villages;
-    return widget.villages.where((v) => v.branchId == _selectedBranchId).toList();
+    if (_selectedBranchId == null) return _allVillages;
+    return _allVillages.where((v) => v.branchId == _selectedBranchId).toList();
+  }
+
+  Future<void> _quickAddVillage() async {
+    final branchId = _selectedBranchId;
+    if (branchId == null) {
+      setState(() => _error = 'Please select a Branch before adding a village.');
+      return;
+    }
+    final branchName = widget.branches.where((b) => b.id == branchId).firstOrNull?.name ?? 'Branch';
+    final nameCtrl = TextEditingController();
+    final talukaCtrl = TextEditingController();
+    String? dialogErr;
+    bool saving = false;
+
+    final created = await showDialog<PmVillage>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: Text('Add Village ($branchName)'),
+          content: SizedBox(
+            width: 380,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (dialogErr != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(dialogErr!, style: const TextStyle(color: Colors.red, fontSize: 12)),
+                  ),
+                TextField(
+                  controller: nameCtrl,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Village Name *',
+                    hintText: 'e.g. Betawad, Nardana',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: talukaCtrl,
+                  decoration: const InputDecoration(labelText: 'Taluka (Optional)'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: saving ? null : () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton.icon(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final vName = nameCtrl.text.trim();
+                      if (vName.isEmpty) {
+                        setS(() => dialogErr = 'Please enter a village name.');
+                        return;
+                      }
+                      setS(() {
+                        saving = true;
+                        dialogErr = null;
+                      });
+                      try {
+                        final v = await PmSuryaGharService.repo.quickAddVillage(
+                          branchId: branchId,
+                          name: vName,
+                          taluka: talukaCtrl.text.trim(),
+                        );
+                        if (ctx.mounted) Navigator.pop(ctx, v);
+                      } catch (e) {
+                        setS(() {
+                          saving = false;
+                          dialogErr = e.toString().replaceAll('Exception: ', '');
+                        });
+                      }
+                    },
+              icon: saving
+                  ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.add_location_alt_outlined, size: 16),
+              label: const Text('Add & Select'),
+            ),
+          ],
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+    talukaCtrl.dispose();
+
+    if (created != null && mounted) {
+      setState(() {
+        final idx = _allVillages.indexWhere((v) => v.id == created.id);
+        if (idx >= 0) {
+          _allVillages[idx] = created;
+        } else {
+          _allVillages.add(created);
+          _allVillages.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+        }
+        _selectedVillageId = created.id;
+        _error = null;
+      });
+      widget.onVillageAdded?.call(created);
+    }
   }
 
   Future<void> _checkConsumerDuplicate() async {
@@ -210,6 +333,42 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
     return _selectedCapacityOption;
   }
 
+  Future<void> _pickDocuments() async {
+    final picked = await FilePicker.platform.pickFiles(
+      allowMultiple: true,
+      withData: true,
+      type: FileType.custom,
+      allowedExtensions: PmDocumentType.supportedExtensions,
+    );
+    if (picked == null || picked.files.isEmpty) return;
+    final dropped = picked.files
+        .where((f) => f.bytes != null)
+        .map((f) => DroppedUploadFile(name: f.name, bytes: f.bytes!))
+        .toList();
+    _enqueueDroppedFiles(dropped);
+  }
+
+  void _enqueueDroppedFiles(List<DroppedUploadFile> files) {
+    if (files.isEmpty) return;
+    setState(() {
+      for (final f in files) {
+        final err = PmSuryaGharEngine.validateDocumentFile(
+          fileName: f.name,
+          byteLength: f.bytes.length,
+        );
+        _queuedDocs.add(
+          _PendingFormDoc(
+            fileName: f.name,
+            bytes: f.bytes,
+            documentType: PmSuryaGharEngine.suggestDocumentTypeFromName(f.name),
+            error: err,
+          ),
+        );
+      }
+      _docReceivedDate ??= DateTime.now();
+    });
+  }
+
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
     if (_selectedBranchId == null || _selectedVillageId == null) {
@@ -224,10 +383,16 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
 
     try {
       final branch = widget.branches.firstWhere((b) => b.id == _selectedBranchId);
-      final village = widget.villages.firstWhere((v) => v.id == _selectedVillageId);
+      final village = _allVillages.firstWhere((v) => v.id == _selectedVillageId);
       final staff = _selectedStaffId != null
           ? widget.staffList.where((s) => s.id == _selectedStaffId).firstOrNull
           : null;
+
+      final validDocs = _queuedDocs.where((d) => d.error == null).toList();
+      final effectiveDocDate = _docReceivedDate ?? (validDocs.isNotEmpty ? DateTime.now() : null);
+
+      late final String targetCustomerId;
+      late final String targetConsumerNo;
 
       if (widget.initial == null) {
         final dup = await PmSuryaGharService.repo.checkConsumerNoDuplicate(_consumerNoCtrl.text.trim());
@@ -241,7 +406,7 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
           return;
         }
 
-        await PmSuryaGharService.repo.createRegistration(
+        final created = await PmSuryaGharService.repo.createRegistration(
           customerName: _nameCtrl.text.trim(),
           mobile: _mobileCtrl.text.trim(),
           consumerNo: _consumerNoCtrl.text.trim(),
@@ -252,7 +417,7 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
           villageName: village.name,
           fullAddress: _addressCtrl.text.trim(),
           systemCapacity: _effectiveCapacity,
-          documentReceivedDate: _docReceivedDate,
+          documentReceivedDate: effectiveDocDate,
           assignedStaffId: staff?.id,
           assignedStaffName: staff?.fullName,
           paymentType: _paymentType,
@@ -266,6 +431,8 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
           appliedLoanAmount: double.tryParse(_appliedLoanCtrl.text.trim()),
           loanRemarks: _loanRemarksCtrl.text.trim(),
         );
+        targetCustomerId = created.customerId;
+        targetConsumerNo = created.consumerNo;
       } else {
         await PmSuryaGharService.repo.updateRegistrationDetails(
           current: widget.initial!,
@@ -278,16 +445,47 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
           villageName: village.name,
           fullAddress: _addressCtrl.text.trim(),
           systemCapacity: _effectiveCapacity,
-          documentReceivedDate: _docReceivedDate,
+          documentReceivedDate: effectiveDocDate,
           assignedStaffId: staff?.id,
           assignedStaffName: staff?.fullName,
           paymentType: _paymentType,
           remarks: _remarksCtrl.text.trim(),
         );
+        targetCustomerId = widget.initial!.customerId;
+        targetConsumerNo = widget.initial!.consumerNo;
+      }
+
+      int uploadedCount = 0;
+      final failedUploads = <String>[];
+      for (final d in validDocs) {
+        try {
+          await PmSuryaGharService.repo.uploadCustomerDocument(
+            customerId: targetCustomerId,
+            consumerNo: targetConsumerNo,
+            fileName: d.fileName,
+            bytes: d.bytes,
+            documentType: d.documentType,
+          );
+          uploadedCount++;
+        } catch (e) {
+          failedUploads.add('${d.fileName}: $e');
+        }
       }
 
       if (mounted) {
         widget.onSaved();
+        if (validDocs.isNotEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                failedUploads.isEmpty
+                    ? 'Saved customer and uploaded $uploadedCount document(s).'
+                    : 'Customer saved ($uploadedCount uploaded, ${failedUploads.length} failed).',
+              ),
+              backgroundColor: failedUploads.isEmpty ? Colors.green : Colors.orange,
+            ),
+          );
+        }
         Navigator.pop(context);
       }
     } catch (e) {
@@ -474,23 +672,62 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
                           ),
                           const SizedBox(width: 12),
                           Expanded(
-                            child: DropdownButtonFormField<String>(
-                              initialValue: _selectedVillageId,
-                              decoration: const InputDecoration(labelText: 'Village Name *'),
-                              items: villages
-                                  .map((v) => DropdownMenuItem(value: v.id, child: Text(v.name)))
-                                  .toList(),
-                              onChanged: (v) => setState(() => _selectedVillageId = v),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: DropdownButtonFormField<String>(
+                                    key: ValueKey('village_${_selectedBranchId ?? 'none'}_${_selectedVillageId ?? 'none'}_${villages.length}'),
+                                    initialValue: _selectedVillageId,
+                                    isExpanded: true,
+                                    decoration: const InputDecoration(labelText: 'Village Name *'),
+                                    items: villages
+                                        .map((v) => DropdownMenuItem(
+                                              value: v.id,
+                                              child: Text(v.name, overflow: TextOverflow.ellipsis),
+                                            ))
+                                        .toList(),
+                                    onChanged: (v) => setState(() => _selectedVillageId = v),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: OutlinedButton.icon(
+                                    onPressed: _selectedBranchId == null ? null : _quickAddVillage,
+                                    icon: const Icon(Icons.add_location_alt_outlined, size: 16),
+                                    label: const Text('Add'),
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ],
                       ),
                       if (villages.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.only(top: 6),
-                          child: Text(
-                            'No villages configured for this branch yet. Ask Admin to add villages in Masters & Portal.',
-                            style: TextStyle(color: Colors.orange, fontSize: 12),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 8,
+                            children: [
+                              const Text(
+                                'No villages in this branch yet.',
+                                style: TextStyle(color: Colors.orange, fontSize: 12),
+                              ),
+                              TextButton.icon(
+                                onPressed: _selectedBranchId == null ? null : _quickAddVillage,
+                                icon: const Icon(Icons.add_circle_outline, size: 15),
+                                label: const Text('Add Village Now'),
+                                style: TextButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       const SizedBox(height: 12),
@@ -641,6 +878,114 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
                         ),
                       ],
 
+                      const SizedBox(height: 14),
+                      PmWebDropZone(
+                        onFilesDropped: _enqueueDroppedFiles,
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Colors.blue.withValues(alpha: 0.05),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: Colors.blue.withValues(alpha: 0.3)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(Icons.upload_file_rounded, size: 18, color: Color(0xFF1D4ED8)),
+                                  const SizedBox(width: 8),
+                                  const Expanded(
+                                    child: Text(
+                                      'Upload Documents (PDF / JPG / PNG • Max 15 MB)',
+                                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                                    ),
+                                  ),
+                                  OutlinedButton.icon(
+                                    onPressed: _isSaving ? null : _pickDocuments,
+                                    icon: const Icon(Icons.attach_file, size: 16),
+                                    label: const Text('Select Documents'),
+                                  ),
+                                ],
+                              ),
+                              if (_queuedDocs.isEmpty)
+                                const Padding(
+                                  padding: EdgeInsets.only(top: 4),
+                                  child: Text(
+                                    'Drag & drop or click "Select Documents" to attach Bill, Aadhaar, Passbook, Photo now.',
+                                    style: TextStyle(fontSize: 12, color: Colors.grey),
+                                  ),
+                                )
+                              else ...[
+                                const SizedBox(height: 8),
+                                ..._queuedDocs.asMap().entries.map((entry) {
+                                  final idx = entry.key;
+                                  final doc = entry.value;
+                                  final kb = (doc.bytes.length / 1024).toStringAsFixed(0);
+                                  return Container(
+                                    margin: const EdgeInsets.only(bottom: 6),
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                    decoration: BoxDecoration(
+                                      color: doc.error != null ? Colors.red.withValues(alpha: 0.08) : Colors.white,
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color: doc.error != null ? Colors.red.shade300 : Colors.grey.shade300,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          doc.fileName.toLowerCase().endsWith('.pdf')
+                                              ? Icons.picture_as_pdf
+                                              : Icons.image_outlined,
+                                          size: 18,
+                                          color: doc.error != null ? Colors.red : const Color(0xFF1D4ED8),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          flex: 3,
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Text(doc.fileName, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                                              Text(doc.error ?? '$kb KB • Will upload on save', style: TextStyle(fontSize: 11, color: doc.error != null ? Colors.red : Colors.grey.shade700)),
+                                            ],
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          flex: 2,
+                                          child: DropdownButtonFormField<String>(
+                                            initialValue: doc.documentType,
+                                            isDense: true,
+                                            isExpanded: true,
+                                            decoration: const InputDecoration(
+                                              contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                                              border: OutlineInputBorder(),
+                                            ),
+                                            items: PmDocumentType.allTypes
+                                                .map((t) => DropdownMenuItem(value: t, child: Text(t, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12))))
+                                                .toList(),
+                                            onChanged: (v) {
+                                              if (v != null) setState(() => doc.documentType = v);
+                                            },
+                                          ),
+                                        ),
+                                        IconButton(
+                                          tooltip: 'Remove',
+                                          icon: const Icon(Icons.close, size: 16),
+                                          onPressed: _isSaving ? null : () => setState(() => _queuedDocs.removeAt(idx)),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                }),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
                       const SizedBox(height: 12),
                       TextFormField(
                         controller: _remarksCtrl,

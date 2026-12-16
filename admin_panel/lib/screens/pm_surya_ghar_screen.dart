@@ -273,6 +273,14 @@ class _PmSuryaGharScreenState extends State<PmSuryaGharScreen>
                             villages: _villages,
                             staffList: _staffList,
                             onSaved: _loadAll,
+                            onVillageAdded: (v) {
+                              if (mounted && !_villages.any((e) => e.id == v.id)) {
+                                setState(() {
+                                  _villages = [..._villages, v]
+                                    ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+                                });
+                              }
+                            },
                           ),
                         );
                       },
@@ -1325,12 +1333,25 @@ class _PmSuryaGharScreenState extends State<PmSuryaGharScreen>
       ),
     );
     if (ok == true && nameCtrl.text.trim().isNotEmpty) {
-      await PmSuryaGharService.repo.createVillage(
-        branchId: selectedBranchId,
-        name: nameCtrl.text.trim(),
-        taluka: talukaCtrl.text.trim(),
-      );
-      _loadAll();
+      try {
+        await PmSuryaGharService.repo.quickAddVillage(
+          branchId: selectedBranchId,
+          name: nameCtrl.text.trim(),
+          taluka: talukaCtrl.text.trim(),
+        );
+        await _loadAll();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Village "${nameCtrl.text.trim()}" added!'), backgroundColor: Colors.green),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Failed to add village: ${e.toString().replaceAll('Exception: ', '')}'), backgroundColor: Colors.red),
+          );
+        }
+      }
     }
     nameCtrl.dispose();
     talukaCtrl.dispose();

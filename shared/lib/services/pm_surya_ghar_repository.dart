@@ -143,6 +143,39 @@ class PmSuryaGharRepository {
         .toList();
   }
 
+  Future<PmVillage> quickAddVillage({
+    required String branchId,
+    required String name,
+    String? taluka,
+  }) async {
+    final cleanName = name.trim();
+    if (cleanName.isEmpty) {
+      throw Exception('Village name is required.');
+    }
+    try {
+      final res = await client.rpc(
+        'quick_add_pm_village',
+        params: {
+          'p_branch_id': branchId,
+          'p_name': cleanName,
+          if (taluka != null && taluka.trim().isNotEmpty) 'p_taluka': taluka.trim(),
+        },
+      );
+      if (res is Map) {
+        return PmVillage.fromJson(Map<String, dynamic>.from(res));
+      }
+      if (res is List && res.isNotEmpty) {
+        return PmVillage.fromJson(Map<String, dynamic>.from(res.first as Map));
+      }
+    } catch (e) {
+      final msg = e.toString().toLowerCase();
+      if (!msg.contains('quick_add_pm_village')) {
+        rethrow;
+      }
+    }
+    return createVillage(branchId: branchId, name: cleanName, taluka: taluka);
+  }
+
   Future<PmVillage> createVillage({
     required String branchId,
     required String name,
