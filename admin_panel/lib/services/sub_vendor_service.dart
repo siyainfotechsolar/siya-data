@@ -152,9 +152,12 @@ class SubVendorService {
       }
 
       // 2. Fallback: Direct table insert into sub_vendors
+      final resolvedCode = vendorCode.trim().isEmpty
+          ? 'SIYA-VND-${DateTime.now().millisecondsSinceEpoch % 10000}'
+          : vendorCode.trim().toUpperCase();
       final newVendor = SubVendor(
         id: '',
-        vendorCode: vendorCode.trim().toUpperCase(),
+        vendorCode: resolvedCode,
         name: name.trim(),
         contactPerson: contactPerson?.trim(),
         mobile: mobile.trim(),

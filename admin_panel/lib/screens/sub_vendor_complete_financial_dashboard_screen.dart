@@ -1092,6 +1092,8 @@ class _SubVendorCompleteFinancialDashboardScreenState
                     if (calc.directVendorPayments > 0)
                       _buildBannerFormulaChip('Direct Paid to SIYA', '+ ${_currency.format(calc.directVendorPayments)}', const Color(0xFFA7F3D0)),
                     _buildBannerFormulaChip('SIYA Fee (₹1,000/kW)', '- ${_currency.format(vendorCharges)}', const Color(0xFFFED7AA)),
+                    _buildBannerFormulaChip('Output GST Total', _currency.format(calc.totalCustomerOutputGst), const Color(0xFFE9D5FF)),
+                    _buildBannerFormulaChip('Input GST Total', _currency.format(s.totalCombinedInputGst), const Color(0xFFA7F3D0)),
                     _buildBannerFormulaChip('Less: Net GST Payable', _currency.format(calc.netGstLiability), const Color(0xFFFDE68A)),
                     if (approvedGstRecovery > 0)
                       _buildBannerFormulaChip('Approved GST Recovery', '- ${_currency.format(approvedGstRecovery)}', const Color(0xFFFDE68A)),
@@ -1166,8 +1168,8 @@ class _SubVendorCompleteFinancialDashboardScreenState
             spacing: 12,
             runSpacing: 12,
             children: [
-              _buildMetricCard('Customer Output GST', _currency.format(totalCustomerOutputGst), Icons.receipt_long, const Color(0xFF7C3AED)),
-              _buildMetricCard('Material Input GST', _currency.format(totalMaterialGst), Icons.input, const Color(0xFF0284C7), subtitle: 'Site: ${_currency.format(unifiedForGst.siteGstTotal)} | Outward: ${_currency.format(unifiedForGst.outwardGstTotal)}'),
+              _buildMetricCard('Output GST Total', _currency.format(totalCustomerOutputGst), Icons.receipt_long, const Color(0xFF7C3AED)),
+              _buildMetricCard('Input GST Total', _currency.format(s.totalCombinedInputGst), Icons.input, const Color(0xFF0284C7), subtitle: 'Site: ${_currency.format(totalEligibleItc)} | Outward: ${_currency.format(totalOutwardItc)}'),
               _buildMetricCard('Site Allocated ITC', _currency.format(totalEligibleItc), Icons.assignment_turned_in, const Color(0xFF047857)),
               if (totalOutwardItc > 0)
                 _buildMetricCard('Unallocated Outward ITC', _currency.format(totalOutwardItc), Icons.local_shipping_outlined, const Color(0xFF059669)),

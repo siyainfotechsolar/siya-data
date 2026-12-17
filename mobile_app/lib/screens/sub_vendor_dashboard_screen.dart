@@ -4203,6 +4203,10 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
                   const SizedBox(width: 6),
                   _heroMiniChip('Customer Due', _currency.format(f.totalCustomerOutstanding)),
                   const SizedBox(width: 6),
+                  _heroMiniChip('Output GST', _currency.format(f.totalOutputGst)),
+                  const SizedBox(width: 6),
+                  _heroMiniChip('Input GST', _currency.format(f.totalCombinedInputGst)),
+                  const SizedBox(width: 6),
                   _heroMiniChip(
                     hasExcessCredit ? 'Input Credit' : 'GST Payable',
                     _currency.format(hasExcessCredit ? f.excessInputGstCredit : f.estimatedNetGstPayable),

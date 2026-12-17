@@ -2656,6 +2656,8 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
                 _webHeroBadge('Material Due', b.materialReceivableBalance > 0.01 ? _currency.format(b.materialReceivableBalance) : 'Settled'),
                 _webHeroBadge('Advance Balance', _currency.format(b.advanceBalance.abs())),
                 _webHeroBadge('Customer Due', _currency.format(f.totalCustomerOutstanding)),
+                _webHeroBadge('Output GST Total', _currency.format(f.totalOutputGst)),
+                _webHeroBadge('Input GST Total', _currency.format(f.totalCombinedInputGst)),
                 _webHeroBadge(hasExcess ? 'Excess Input GST Credit' : 'Net GST Payable', _currency.format(hasExcess ? f.excessInputGstCredit : f.estimatedNetGstPayable)),
                 _webHeroBadge('Per-kW Charges (${f.totalCapacityKw.toStringAsFixed(2)} kW)', _currency.format(f.totalVendorCharges)),
               ],

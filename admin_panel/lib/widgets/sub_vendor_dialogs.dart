@@ -93,9 +93,9 @@ class _AddEditSubVendorDialogState extends State<AddEditSubVendorDialog> {
     setState(() => _isLoading = true);
     try {
       if (widget.vendor == null) {
-        // Create new vendor
+        // Create new vendor (leave empty when blank so Supabase auto-generates SIYA-VND-###)
         await SubVendorService.createVendor(
-          vendorCode: _codeCtrl.text.trim().isEmpty ? 'SIYA-VND' : _codeCtrl.text.trim(),
+          vendorCode: _codeCtrl.text.trim(),
           name: _nameCtrl.text.trim(),
           mobile: _mobileCtrl.text.trim(),
           password: _passwordCtrl.text.trim(),
@@ -206,7 +206,8 @@ class _AddEditSubVendorDialogState extends State<AddEditSubVendorDialog> {
                         child: TextFormField(
                           controller: _codeCtrl,
                           decoration: const InputDecoration(
-                            labelText: 'Vendor Code (e.g. SIYA-VND-101)',
+                            labelText: 'Vendor Code (Auto-generated if blank)',
+                            hintText: 'e.g. SIYA-VND-101',
                             border: OutlineInputBorder(),
                             prefixIcon: Icon(Icons.tag),
                           ),

@@ -853,6 +853,24 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                                         const Color(0xFF7C3AED),
                                       ),
                                       _buildVendorCardKpi(
+                                        'Output GST Total',
+                                        _currency.format(cardSummary.totalOutputGst),
+                                        Icons.trending_up,
+                                        const Color(0xFF7C3AED),
+                                      ),
+                                      _buildVendorCardKpi(
+                                        'Input GST Total',
+                                        _currency.format(cardSummary.totalCombinedInputGst),
+                                        Icons.input,
+                                        const Color(0xFF059669),
+                                      ),
+                                      _buildVendorCardKpi(
+                                        'Net GST Payable',
+                                        _currency.format(cardSummary.totalNetGstLiability),
+                                        Icons.receipt_long,
+                                        const Color(0xFFB45309),
+                                      ),
+                                      _buildVendorCardKpi(
                                         'Pending Amount',
                                         _currency.format(totalPending),
                                         Icons.hourglass_bottom,
@@ -2830,6 +2848,8 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                     _sumBox('SIYA Fee', '- ${_currency.format(summary.totalVendorCharges)}'),
                     if (summary.totalOtherExpenses > 0)
                       _sumBox('Expenses', '- ${_currency.format(summary.totalOtherExpenses)}'),
+                    _sumBox('Output GST Total', _currency.format(summary.totalOutputGst)),
+                    _sumBox('Input GST Total', '- ${_currency.format(summary.totalCombinedInputGst)}'),
                     _sumBox('Net GST', '- ${_currency.format(summary.totalNetGstLiability)}'),
                     if (summary.totalApprovedGstRecovery > 0)
                       _sumBox('GST Recov', '- ${_currency.format(summary.totalApprovedGstRecovery)}'),
