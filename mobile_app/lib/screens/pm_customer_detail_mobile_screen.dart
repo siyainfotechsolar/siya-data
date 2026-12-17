@@ -29,6 +29,7 @@ class PmCustomerDetailMobileScreen extends StatefulWidget {
   final List<PmVillage> villages;
   final List<PmStaffOption> staffList;
   final bool canEdit;
+  final bool isSubVendor;
 
   const PmCustomerDetailMobileScreen({
     super.key,
@@ -38,6 +39,7 @@ class PmCustomerDetailMobileScreen extends StatefulWidget {
     required this.villages,
     required this.staffList,
     this.canEdit = true,
+    this.isSubVendor = false,
   });
 
   @override
@@ -63,6 +65,9 @@ class _PmCustomerDetailMobileScreenState extends State<PmCustomerDetailMobileScr
   int _uploadedCount = 0;
   int _uploadTotal = 0;
   bool _saving = false;
+
+  bool get _canManageOfficialStatus => widget.canEdit && !widget.isSubVendor;
+  bool get _canUploadOrEditDocs => widget.canEdit || widget.isSubVendor;
 
   late String _workflowStatus;
   late TextEditingController _statusRemarksCtrl;
@@ -457,7 +462,7 @@ class _PmCustomerDetailMobileScreenState extends State<PmCustomerDetailMobileScr
           ],
         ),
         actions: [
-          if (widget.canEdit)
+          if (_canUploadOrEditDocs)
             IconButton(
               icon: const Icon(Icons.edit_outlined),
               onPressed: () async {
@@ -469,6 +474,9 @@ class _PmCustomerDetailMobileScreenState extends State<PmCustomerDetailMobileScr
                       branches: widget.branches,
                       villages: widget.villages,
                       staffList: widget.staffList,
+                      isSubVendor: widget.isSubVendor,
+                      subVendorId: _reg.subVendorId,
+                      subVendorName: _reg.subVendorName,
                     ),
                   ),
                 );
@@ -522,6 +530,7 @@ class _PmCustomerDetailMobileScreenState extends State<PmCustomerDetailMobileScr
               _rowTile('Address', _reg.fullAddress),
               _rowTile('System Capacity', _reg.systemCapacity),
               _rowTile('Assigned Staff', _reg.assignedStaffName ?? 'Unassigned'),
+              _rowTile('Lead Source', _reg.isSubVendorLead ? 'Sub Vendor${(_reg.subVendorName ?? '').isNotEmpty ? ' (${_reg.subVendorName})' : ''}' : 'Office'),
               _rowTile('Payment Type', _reg.paymentType),
               _rowTile('Doc Received Date', _reg.documentReceivedDate != null ? _df.format(_reg.documentReceivedDate!) : '—'),
               _rowTile('Portal Reg ID', _reg.portalRegistrationId ?? '—'),
@@ -544,7 +553,7 @@ class _PmCustomerDetailMobileScreenState extends State<PmCustomerDetailMobileScr
                         style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
                       const SizedBox(height: 8),
-                      if (widget.canEdit)
+                      if (_canUploadOrEditDocs)
                         Wrap(
                           spacing: 8,
                           runSpacing: 8,
@@ -624,7 +633,7 @@ class _PmCustomerDetailMobileScreenState extends State<PmCustomerDetailMobileScr
                             items: PmDocumentType.allTypes
                                 .map((t) => DropdownMenuItem(value: t, child: Text(t)))
                                 .toList(),
-                            onChanged: widget.canEdit
+                            onChanged: _canManageOfficialStatus
                                 ? (v) async {
                                     if (v != null && v != doc.documentType) {
                                       await MobilePmSuryaGharService.repo.classifyDocument(doc: doc, newDocumentType: v);
@@ -636,27 +645,84 @@ class _PmCustomerDetailMobileScreenState extends State<PmCustomerDetailMobileScr
                           const SizedBox(height: 8),
                           Wrap(
                             spacing: 8,
+                            runSpacing: 6,
                             children: [
+                              OutlinedButton.icon(
+                                onPressed: () async {
+                                  final url = await MobilePmSuryaGharService.repo.resolveAccessibleFileUrl(doc);
+                                  if (!doc.isPdf && mounted) {
+                                    await showDialog(
+                                      context: context,
+                                      builder: (ctx) => Dialog(
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            AppBar(
+                                              automaticallyImplyLeading: false,
+                                              title: Text(doc.documentType, style: const TextStyle(fontSize: 15)),
+                                              actions: [
+                                                IconButton(
+                                                  icon: const Icon(Icons.download_outlined),
+                                                  onPressed: () => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
+                                                ),
+                                                IconButton(
+                                                  icon: const Icon(Icons.close),
+                                                  onPressed: () => Navigator.pop(ctx),
+                                                ),
+                                              ],
+                                            ),
+                                            SizedBox(
+                                              height: 360,
+                                              child: InteractiveViewer(
+                                                child: Image.network(
+                                                  url,
+                                                  fit: BoxFit.contain,
+                                                  errorBuilder: (_, _, _) => Center(
+                                                    child: TextButton.icon(
+                                                      onPressed: () => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
+                                                      icon: const Icon(Icons.open_in_new),
+                                                      label: const Text('Open Externally'),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                  } else {
+                                    await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+                                  }
+                                },
+                                icon: const Icon(Icons.visibility_outlined, size: 16),
+                                label: const Text('Preview'),
+                              ),
                               OutlinedButton.icon(
                                 onPressed: () async {
                                   final url = await MobilePmSuryaGharService.repo.resolveAccessibleFileUrl(doc);
                                   await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
                                 },
-                                icon: const Icon(Icons.visibility_outlined, size: 16),
-                                label: const Text('Open'),
+                                icon: const Icon(Icons.download_outlined, size: 16),
+                                label: const Text('Download'),
                               ),
-                              if (widget.canEdit) ...[
+                              if (_canManageOfficialStatus)
                                 OutlinedButton.icon(
                                   onPressed: () => _verifyDoc(doc),
                                   icon: const Icon(Icons.fact_check_outlined, size: 16),
                                   label: const Text('Verify'),
                                 ),
+                              if (_canUploadOrEditDocs)
                                 OutlinedButton.icon(
                                   onPressed: () => _replaceDoc(doc),
                                   icon: const Icon(Icons.swap_horiz, size: 16),
-                                  label: const Text('Replace'),
+                                  label: Text(
+                                    (doc.verificationStatus == PmDocVerificationStatus.rejected ||
+                                            doc.verificationStatus == PmDocVerificationStatus.reuploadRequired)
+                                        ? 'Upload Corrected'
+                                        : 'Replace',
+                                  ),
                                 ),
-                              ],
                             ],
                           ),
                         ],
@@ -683,6 +749,19 @@ class _PmCustomerDetailMobileScreenState extends State<PmCustomerDetailMobileScr
           ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              if (widget.isSubVendor) ...[
+                Card(
+                  color: const Color(0xFFEFF6FF),
+                  child: const Padding(
+                    padding: EdgeInsets.all(10),
+                    child: Text(
+                      'Live Office Registration Status (Read-Only): Only Admin & authorized Office Staff update official portal status.',
+                      style: TextStyle(fontSize: 12, color: Color(0xFF1E3A8A), fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
               Text(
                 'Portal Status: ${widget.portalSettings.portalStatus}',
                 style: TextStyle(
@@ -695,17 +774,25 @@ class _PmCustomerDetailMobileScreenState extends State<PmCustomerDetailMobileScr
                 initialValue: _workflowStatus,
                 decoration: const InputDecoration(labelText: 'Registration Status'),
                 items: PmRegistrationStatus.allStatuses.map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
-                onChanged: widget.canEdit ? (v) => setState(() => _workflowStatus = v ?? _workflowStatus) : null,
+                onChanged: _canManageOfficialStatus ? (v) => setState(() => _workflowStatus = v ?? _workflowStatus) : null,
               ),
               const SizedBox(height: 10),
-              TextField(controller: _statusRemarksCtrl, decoration: const InputDecoration(labelText: 'Status Remarks')),
+              TextField(
+                controller: _statusRemarksCtrl,
+                readOnly: !_canManageOfficialStatus,
+                decoration: const InputDecoration(labelText: 'Status Remarks'),
+              ),
               const SizedBox(height: 14),
               const Text('Registration Completion Details', style: TextStyle(fontWeight: FontWeight.bold)),
               const SizedBox(height: 8),
-              TextField(controller: _portalRegIdCtrl, decoration: const InputDecoration(labelText: 'Portal Registration ID')),
+              TextField(
+                controller: _portalRegIdCtrl,
+                readOnly: !_canManageOfficialStatus,
+                decoration: const InputDecoration(labelText: 'Portal Registration ID'),
+              ),
               const SizedBox(height: 10),
               InkWell(
-                onTap: widget.canEdit
+                onTap: _canManageOfficialStatus
                     ? () async {
                         final p = await showDatePicker(
                           context: context,
@@ -722,16 +809,29 @@ class _PmCustomerDetailMobileScreenState extends State<PmCustomerDetailMobileScr
                 ),
               ),
               const SizedBox(height: 10),
-              if (widget.canEdit)
+              if (_canManageOfficialStatus)
                 OutlinedButton.icon(
                   onPressed: _saving ? null : _uploadProof,
                   icon: const Icon(Icons.upload_file),
                   label: Text(_registrationProofUrl == null ? 'Upload Registration Proof' : 'Proof Uploaded (Replace)'),
                 ),
+              if (_registrationProofUrl != null && _registrationProofUrl!.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: () => launchUrl(Uri.parse(_registrationProofUrl!), mode: LaunchMode.externalApplication),
+                  icon: const Icon(Icons.open_in_new),
+                  label: const Text('View / Download Registration Proof'),
+                ),
+              ],
               const SizedBox(height: 10),
-              TextField(controller: _finalRemarksCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Final Remarks')),
+              TextField(
+                controller: _finalRemarksCtrl,
+                readOnly: !_canManageOfficialStatus,
+                maxLines: 2,
+                decoration: const InputDecoration(labelText: 'Final Remarks'),
+              ),
               const SizedBox(height: 12),
-              if (widget.canEdit)
+              if (_canManageOfficialStatus)
                 FilledButton(onPressed: _saving ? null : _saveWorkflow, child: const Text('Save Workflow & Completion')),
               const SizedBox(height: 16),
               const Text('Status Audit History', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -763,14 +863,18 @@ class _PmCustomerDetailMobileScreenState extends State<PmCustomerDetailMobileScr
                         initialValue: _cashStatus,
                         decoration: const InputDecoration(labelText: 'Payment Status'),
                         items: PmLoanStatuses.cashPaymentStatuses.map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
-                        onChanged: widget.canEdit ? (v) => setState(() => _cashStatus = v ?? _cashStatus) : null,
+                        onChanged: _canManageOfficialStatus ? (v) => setState(() => _cashStatus = v ?? _cashStatus) : null,
                       ),
                       const SizedBox(height: 8),
                       Text('Received: Rs. ${_reg.totalAmountReceived.toStringAsFixed(0)} | Balance: Rs. ${_reg.cashBalanceAmount.toStringAsFixed(0)}'),
                       const SizedBox(height: 8),
-                      TextField(controller: _cashRemarksCtrl, decoration: const InputDecoration(labelText: 'Payment Remarks')),
+                      TextField(
+                        controller: _cashRemarksCtrl,
+                        readOnly: !_canManageOfficialStatus,
+                        decoration: const InputDecoration(labelText: 'Payment Remarks'),
+                      ),
                       const SizedBox(height: 10),
-                      if (widget.canEdit)
+                      if (_canManageOfficialStatus)
                         FilledButton(
                           onPressed: _saving
                               ? null
@@ -815,7 +919,7 @@ class _PmCustomerDetailMobileScreenState extends State<PmCustomerDetailMobileScr
                         initialValue: _loanAppStatus,
                         decoration: const InputDecoration(labelText: 'Loan Application Status'),
                         items: PmLoanStatuses.applicationStatuses.map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
-                        onChanged: widget.canEdit ? (v) => setState(() => _loanAppStatus = v ?? _loanAppStatus) : null,
+                        onChanged: _canManageOfficialStatus ? (v) => setState(() => _loanAppStatus = v ?? _loanAppStatus) : null,
                       ),
                       const SizedBox(height: 8),
                       TextField(controller: _appliedLoanCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Applied Loan Amount')),
@@ -824,7 +928,7 @@ class _PmCustomerDetailMobileScreenState extends State<PmCustomerDetailMobileScr
                         initialValue: _loanSanctionStatus,
                         decoration: const InputDecoration(labelText: 'Loan Sanction Status'),
                         items: PmLoanStatuses.sanctionStatuses.map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
-                        onChanged: widget.canEdit ? (v) => setState(() => _loanSanctionStatus = v ?? _loanSanctionStatus) : null,
+                        onChanged: _canManageOfficialStatus ? (v) => setState(() => _loanSanctionStatus = v ?? _loanSanctionStatus) : null,
                       ),
                       const SizedBox(height: 8),
                       TextField(controller: _sanctionedLoanCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Sanctioned Amount')),
@@ -833,7 +937,7 @@ class _PmCustomerDetailMobileScreenState extends State<PmCustomerDetailMobileScr
                         initialValue: _disbursementStatus,
                         decoration: const InputDecoration(labelText: 'Disbursement Status'),
                         items: PmLoanStatuses.disbursementStatuses.map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
-                        onChanged: widget.canEdit ? (v) => setState(() => _disbursementStatus = v ?? _disbursementStatus) : null,
+                        onChanged: _canManageOfficialStatus ? (v) => setState(() => _disbursementStatus = v ?? _disbursementStatus) : null,
                       ),
                       const SizedBox(height: 8),
                       TextField(controller: _disbursedLoanCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Disbursed Amount')),
@@ -842,7 +946,7 @@ class _PmCustomerDetailMobileScreenState extends State<PmCustomerDetailMobileScr
                       const SizedBox(height: 8),
                       TextField(controller: _loanRemarksCtrl, decoration: const InputDecoration(labelText: 'Loan Remarks')),
                       const SizedBox(height: 10),
-                      if (widget.canEdit)
+                      if (_canManageOfficialStatus)
                         FilledButton(
                           onPressed: _saving
                               ? null

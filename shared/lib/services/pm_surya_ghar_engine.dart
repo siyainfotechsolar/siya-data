@@ -62,6 +62,7 @@ class PmSuryaGharEngine {
   }) {
     if (currentRegistrationStatus == PmRegistrationStatus.registeredSuccessfully ||
         currentRegistrationStatus == PmRegistrationStatus.registrationInProgress ||
+        currentRegistrationStatus == PmRegistrationStatus.registrationFailed ||
         currentRegistrationStatus == PmRegistrationStatus.registrationRejected) {
       return currentRegistrationStatus;
     }
@@ -162,6 +163,14 @@ class PmSuryaGharEngine {
       if (filters.assignedStaffId != null && filters.assignedStaffId!.isNotEmpty) {
         if (r.assignedStaffId != filters.assignedStaffId) return false;
       }
+      if (filters.subVendorId != null && filters.subVendorId!.isNotEmpty) {
+        if (r.subVendorId != filters.subVendorId) return false;
+      }
+      if (filters.sourceType != null && filters.sourceType!.isNotEmpty) {
+        if (r.sourceType.trim().toLowerCase() != filters.sourceType!.trim().toLowerCase()) {
+          return false;
+        }
+      }
       if (filters.paymentType != null && filters.paymentType!.isNotEmpty) {
         if (r.paymentType != filters.paymentType) return false;
       }
@@ -221,6 +230,7 @@ class PmSuryaGharEngine {
     int readyForReg = 0;
     int inProgress = 0;
     int registered = 0;
+    int failed = 0;
     int correction = 0;
 
     int cashCount = 0;
@@ -251,6 +261,10 @@ class PmSuryaGharEngine {
           break;
         case PmRegistrationStatus.registeredSuccessfully:
           registered++;
+          break;
+        case PmRegistrationStatus.registrationFailed:
+        case PmRegistrationStatus.registrationRejected:
+          failed++;
           break;
         case PmRegistrationStatus.correctionRequired:
           correction++;
@@ -283,6 +297,7 @@ class PmSuryaGharEngine {
       readyForRegistration: readyForReg,
       registrationInProgress: inProgress,
       registeredSuccessfully: registered,
+      registrationFailed: failed,
       correctionRequired: correction,
       totalCashCustomers: cashCount,
       totalLoanCustomers: loanCount,
@@ -341,6 +356,7 @@ class PmSuryaGharEngine {
           waitingForPortal: summary.waitingForPortal,
           readyForRegistration: summary.readyForRegistration,
           registeredSuccessfully: summary.registeredSuccessfully,
+          registrationFailed: summary.registrationFailed,
           correctionRequired: summary.correctionRequired,
           cashCustomers: summary.totalCashCustomers,
           loanCustomers: summary.totalLoanCustomers,

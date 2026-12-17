@@ -9,11 +9,25 @@ import 'pm_customer_form_mobile_screen.dart';
 class PmSuryaGharMobileScreen extends StatefulWidget {
   final String userRole;
   final Map<String, dynamic>? userProfile;
+  final bool isSubVendor;
+  final String? subVendorId;
+  final String? subVendorName;
+  final List<PmSuryaGharRegistration>? preloadedRegistrations;
+  final List<PmBranch>? preloadedBranches;
+  final List<PmVillage>? preloadedVillages;
+  final PmPortalSettings? preloadedPortalSettings;
 
   const PmSuryaGharMobileScreen({
     super.key,
     required this.userRole,
     this.userProfile,
+    this.isSubVendor = false,
+    this.subVendorId,
+    this.subVendorName,
+    this.preloadedRegistrations,
+    this.preloadedBranches,
+    this.preloadedVillages,
+    this.preloadedPortalSettings,
   });
 
   @override
@@ -49,8 +63,14 @@ class _PmSuryaGharMobileScreenState extends State<PmSuryaGharMobileScreen>
     return r == 'admin' || r == 'super_admin' || r == 'owner';
   }
 
+  bool get _isSubVendor {
+    final r = widget.userRole.toLowerCase();
+    return widget.isSubVendor || r == 'sub_vendor' || r == 'vendor';
+  }
+
   bool get _canEdit {
     if (_isAdmin) return true;
+    if (_isSubVendor) return false;
     final perms = widget.userProfile?['permissions'];
     if (perms is Map) {
       final list = perms['pm_surya_ghar'];
@@ -62,16 +82,33 @@ class _PmSuryaGharMobileScreenState extends State<PmSuryaGharMobileScreen>
     return widget.userRole.toLowerCase() != 'viewer';
   }
 
+  bool get _canAddLead => _canEdit || _isSubVendor;
+
+  List<PmSuryaGharRegistration> get _scopedRegistrations {
+    if (_isSubVendor && widget.subVendorId != null && widget.subVendorId!.isNotEmpty) {
+      return _registrations.where((r) => r.subVendorId == widget.subVendorId).toList();
+    }
+    return _registrations;
+  }
+
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 4, vsync: this);
-    _loadAll();
-    try {
-      _rtChannel = MobilePmSuryaGharService.repo.subscribeToPmUpdates(() {
-        if (mounted) _loadAll(silent: true);
-      });
-    } catch (_) {}
+    if (widget.preloadedRegistrations != null) {
+      _registrations = List<PmSuryaGharRegistration>.of(widget.preloadedRegistrations!);
+      _branches = List<PmBranch>.of(widget.preloadedBranches ?? const []);
+      _villages = List<PmVillage>.of(widget.preloadedVillages ?? const []);
+      _portalSettings = widget.preloadedPortalSettings ?? const PmPortalSettings();
+      _isLoading = false;
+    } else {
+      _loadAll();
+      try {
+        _rtChannel = MobilePmSuryaGharService.repo.subscribeToPmUpdates(() {
+          if (mounted) _loadAll(silent: true);
+        });
+      } catch (_) {}
+    }
   }
 
   @override
@@ -272,15 +309,15 @@ class _PmSuryaGharMobileScreenState extends State<PmSuryaGharMobileScreen>
         bottom: TabBar(
           controller: _tabController,
           isScrollable: true,
-          tabs: [
+            tabs: [
             const Tab(text: 'Dashboard'),
             const Tab(text: 'Villages'),
-            Tab(text: 'Customers (${_registrations.length})'),
+            Tab(text: 'Customers (${_scopedRegistrations.length})'),
             const Tab(text: 'Reports'),
           ],
         ),
       ),
-      floatingActionButton: _canEdit
+      floatingActionButton: _canAddLead
           ? FloatingActionButton.extended(
               onPressed: () async {
                 final created = await Navigator.push<bool>(
@@ -290,13 +327,16 @@ class _PmSuryaGharMobileScreenState extends State<PmSuryaGharMobileScreen>
                       branches: _branches,
                       villages: _villages,
                       staffList: _staffList,
+                      isSubVendor: _isSubVendor,
+                      subVendorId: widget.subVendorId,
+                      subVendorName: widget.subVendorName,
                     ),
                   ),
                 );
                 if (created == true) _loadAll();
               },
               icon: const Icon(Icons.person_add_alt_1_rounded),
-              label: const Text('Add Customer'),
+              label: Text(_isSubVendor ? 'Add Lead' : 'Add Customer'),
             )
           : null,
       body: _isLoading
@@ -328,7 +368,7 @@ class _PmSuryaGharMobileScreenState extends State<PmSuryaGharMobileScreen>
   }
 
   Widget _buildDashboardTab() {
-    final summary = PmSuryaGharEngine.computeDashboardSummary(_registrations);
+    final summary = PmSuryaGharEngine.computeDashboardSummary(_scopedRegistrations);
     final pColor = PmPortalAvailability.statusColor(_portalSettings.portalStatus);
 
     return RefreshIndicator(
@@ -382,34 +422,63 @@ class _PmSuryaGharMobileScreenState extends State<PmSuryaGharMobileScreen>
             ),
           ),
           const SizedBox(height: 14),
-          const Text('REGISTRATION SUMMARY', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 0.8)),
-          const SizedBox(height: 8),
-          GridView.count(
-            crossAxisCount: 2,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            childAspectRatio: 1.75,
-            crossAxisSpacing: 8,
-            mainAxisSpacing: 8,
-            children: [
-              _statTile('Total Customers', summary.totalCustomers, const Color(0xFF0F2D69),
-                  () => _jumpToCustomers(const PmSearchFilters())),
-              _statTile('Docs Pending', summary.documentsPending, const Color(0xFFD97706),
-                  () => _jumpToCustomers(const PmSearchFilters(registrationStatus: PmRegistrationStatus.documentsPending))),
-              _statTile('Docs Complete', summary.documentsComplete, const Color(0xFF0D9488),
-                  () => _jumpToCustomers(const PmSearchFilters(documentStatus: 'Complete'))),
-              _statTile('Waiting for Portal', summary.waitingForPortal, const Color(0xFF7C3AED),
-                  () => _jumpToCustomers(const PmSearchFilters(registrationStatus: PmRegistrationStatus.waitingForPortal))),
-              _statTile('Ready for Reg', summary.readyForRegistration, const Color(0xFF2563EB),
-                  () => _jumpToCustomers(const PmSearchFilters(registrationStatus: PmRegistrationStatus.readyForRegistration))),
-              _statTile('In Progress', summary.registrationInProgress, const Color(0xFFEA580C),
-                  () => _jumpToCustomers(const PmSearchFilters(registrationStatus: PmRegistrationStatus.registrationInProgress))),
-              _statTile('Registered', summary.registeredSuccessfully, const Color(0xFF059669),
-                  () => _jumpToCustomers(const PmSearchFilters(registrationStatus: PmRegistrationStatus.registeredSuccessfully))),
-              _statTile('Correction Req.', summary.correctionRequired, const Color(0xFFE11D48),
-                  () => _jumpToCustomers(const PmSearchFilters(registrationStatus: PmRegistrationStatus.correctionRequired))),
-            ],
+          Text(
+            _isSubVendor ? 'MY PM SURYA GHAR LEADS' : 'REGISTRATION SUMMARY',
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 0.8),
           ),
+          const SizedBox(height: 8),
+          if (_isSubVendor)
+            GridView.count(
+              crossAxisCount: 2,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              childAspectRatio: 1.75,
+              crossAxisSpacing: 8,
+              mainAxisSpacing: 8,
+              children: [
+                _statTile('Total Leads', summary.totalCustomers, const Color(0xFF0F2D69),
+                    () => _jumpToCustomers(const PmSearchFilters())),
+                _statTile('Documents Pending', summary.documentsPending, const Color(0xFFD97706),
+                    () => _jumpToCustomers(const PmSearchFilters(registrationStatus: PmRegistrationStatus.documentsPending))),
+                _statTile('Registration Pending', summary.registrationPending, const Color(0xFF7C3AED),
+                    () => _jumpToCustomers(const PmSearchFilters(registrationStatus: PmRegistrationStatus.waitingForPortal))),
+                _statTile('Registration In Progress', summary.registrationInProgress, const Color(0xFFEA580C),
+                    () => _jumpToCustomers(const PmSearchFilters(registrationStatus: PmRegistrationStatus.registrationInProgress))),
+                _statTile('Registered', summary.registeredSuccessfully, const Color(0xFF059669),
+                    () => _jumpToCustomers(const PmSearchFilters(registrationStatus: PmRegistrationStatus.registeredSuccessfully))),
+                _statTile('Registration Failed', summary.registrationFailed, const Color(0xFFB91C1C),
+                    () => _jumpToCustomers(const PmSearchFilters(registrationStatus: PmRegistrationStatus.registrationFailed))),
+              ],
+            )
+          else
+            GridView.count(
+              crossAxisCount: 2,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              childAspectRatio: 1.75,
+              crossAxisSpacing: 8,
+              mainAxisSpacing: 8,
+              children: [
+                _statTile('Total Customers', summary.totalCustomers, const Color(0xFF0F2D69),
+                    () => _jumpToCustomers(const PmSearchFilters())),
+                _statTile('Docs Pending', summary.documentsPending, const Color(0xFFD97706),
+                    () => _jumpToCustomers(const PmSearchFilters(registrationStatus: PmRegistrationStatus.documentsPending))),
+                _statTile('Docs Complete', summary.documentsComplete, const Color(0xFF0D9488),
+                    () => _jumpToCustomers(const PmSearchFilters(documentStatus: 'Complete'))),
+                _statTile('Waiting for Portal', summary.waitingForPortal, const Color(0xFF7C3AED),
+                    () => _jumpToCustomers(const PmSearchFilters(registrationStatus: PmRegistrationStatus.waitingForPortal))),
+                _statTile('Ready for Reg', summary.readyForRegistration, const Color(0xFF2563EB),
+                    () => _jumpToCustomers(const PmSearchFilters(registrationStatus: PmRegistrationStatus.readyForRegistration))),
+                _statTile('In Progress', summary.registrationInProgress, const Color(0xFFEA580C),
+                    () => _jumpToCustomers(const PmSearchFilters(registrationStatus: PmRegistrationStatus.registrationInProgress))),
+                _statTile('Registered', summary.registeredSuccessfully, const Color(0xFF059669),
+                    () => _jumpToCustomers(const PmSearchFilters(registrationStatus: PmRegistrationStatus.registeredSuccessfully))),
+                _statTile('Reg Failed', summary.registrationFailed, const Color(0xFFB91C1C),
+                    () => _jumpToCustomers(const PmSearchFilters(registrationStatus: PmRegistrationStatus.registrationFailed))),
+                _statTile('Correction Req.', summary.correctionRequired, const Color(0xFFE11D48),
+                    () => _jumpToCustomers(const PmSearchFilters(registrationStatus: PmRegistrationStatus.correctionRequired))),
+              ],
+            ),
           const SizedBox(height: 16),
           const Text('PAYMENT & LOAN SUMMARY', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 0.8)),
           const SizedBox(height: 8),
@@ -470,7 +539,7 @@ class _PmSuryaGharMobileScreenState extends State<PmSuryaGharMobileScreen>
 
   Widget _buildVillagesTab() {
     final rows = PmSuryaGharEngine.computeVillageSummary(
-      _registrations,
+      _scopedRegistrations,
       villageQuery: _villageSearchCtrl.text,
       staffId: _villageStaffId,
       dateFrom: _villageDateFrom,
@@ -590,15 +659,14 @@ class _PmSuryaGharMobileScreenState extends State<PmSuryaGharMobileScreen>
                                 spacing: 10,
                                 runSpacing: 4,
                                 children: [
+                                  Text('Reg Pending: ${v.registrationPending}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFFD97706))),
+                                  Text('Reg Completed: ${v.registeredSuccessfully}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF059669))),
+                                  if (v.registrationFailed > 0)
+                                    Text('Failed: ${v.registrationFailed}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFFB91C1C))),
+                                  Text('Cash: ${v.cashCustomers}', style: const TextStyle(fontSize: 12)),
+                                  Text('Loan: ${v.loanCustomers}', style: const TextStyle(fontSize: 12)),
                                   Text('Docs Pend: ${v.documentsPending}', style: const TextStyle(fontSize: 12)),
-                                  Text('Docs Done: ${v.documentsComplete}', style: const TextStyle(fontSize: 12)),
-                                  Text('Wait Portal: ${v.waitingForPortal}', style: const TextStyle(fontSize: 12)),
-                                  Text('Ready: ${v.readyForRegistration}', style: const TextStyle(fontSize: 12)),
-                                  Text('Registered: ${v.registeredSuccessfully}', style: const TextStyle(fontSize: 12)),
                                   Text('Correction: ${v.correctionRequired}', style: const TextStyle(fontSize: 12)),
-                                  Text('Cash: ${v.cashCustomers} (Pend: ${v.cashPaymentPending})', style: const TextStyle(fontSize: 12)),
-                                  Text('Loan: ${v.loanCustomers} (App Pend: ${v.loanApplicationPending}, Disb Pend: ${v.loanDisbursementPending})', style: const TextStyle(fontSize: 12)),
-                                  Text('Not Decided: ${v.notDecidedCustomers}', style: const TextStyle(fontSize: 12)),
                                 ],
                               ),
                             ],
@@ -614,7 +682,7 @@ class _PmSuryaGharMobileScreenState extends State<PmSuryaGharMobileScreen>
   }
 
   Widget _buildCustomersTab() {
-    final filtered = PmSuryaGharEngine.applyFilters(_registrations, _filters);
+    final filtered = PmSuryaGharEngine.applyFilters(_scopedRegistrations, _filters);
     return Column(
       children: [
         Padding(
@@ -666,12 +734,31 @@ class _PmSuryaGharMobileScreenState extends State<PmSuryaGharMobileScreen>
                                 villages: _villages,
                                 staffList: _staffList,
                                 canEdit: _canEdit,
+                                isSubVendor: _isSubVendor,
                               ),
                             ),
                           );
                           _loadAll(silent: true);
                         },
-                        title: Text('${r.customerName} (${r.consumerNo})', style: const TextStyle(fontWeight: FontWeight.bold)),
+                        title: Row(
+                          children: [
+                            Expanded(
+                              child: Text('${r.customerName} (${r.consumerNo})', style: const TextStyle(fontWeight: FontWeight.bold)),
+                            ),
+                            if (!_isSubVendor && r.isSubVendorLead)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF7C3AED).withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: const Text(
+                                  'Sub Vendor',
+                                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF7C3AED)),
+                                ),
+                              ),
+                          ],
+                        ),
                         subtitle: Text('${r.villageName} • ${r.systemCapacity} • ${r.paymentType} • Docs: ${r.documentCompletionStatus}'),
                         trailing: Chip(
                           label: Text(r.registrationStatus, style: TextStyle(color: c, fontSize: 10, fontWeight: FontWeight.bold)),
@@ -687,7 +774,7 @@ class _PmSuryaGharMobileScreenState extends State<PmSuryaGharMobileScreen>
   }
 
   Widget _buildReportsTab() {
-    final rows = PmSuryaGharEngine.filterForReport(_selectedReport, _registrations, _filters);
+    final rows = PmSuryaGharEngine.filterForReport(_selectedReport, _scopedRegistrations, _filters);
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 90),
       children: [
@@ -707,7 +794,7 @@ class _PmSuryaGharMobileScreenState extends State<PmSuryaGharMobileScreen>
                 onPressed: () async {
                   final bytes = await PmSuryaGharExportService.buildReportPdf(
                     reportType: _selectedReport,
-                    records: _registrations,
+                    records: _scopedRegistrations,
                     filters: _filters,
                   );
                   await MobilePmSuryaGharService.exportAndShareBytes(
@@ -725,7 +812,7 @@ class _PmSuryaGharMobileScreenState extends State<PmSuryaGharMobileScreen>
                 onPressed: () async {
                   final bytes = PmSuryaGharExportService.buildReportExcel(
                     reportType: _selectedReport,
-                    records: _registrations,
+                    records: _scopedRegistrations,
                     filters: _filters,
                   );
                   await MobilePmSuryaGharService.exportAndShareBytes(

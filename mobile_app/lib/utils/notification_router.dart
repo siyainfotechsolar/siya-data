@@ -98,6 +98,18 @@ class MobileNotificationRouter {
     }
 
     if (role == 'sub_vendor' || role == 'vendor') {
+      if (module == AppNotificationModules.pmSuryaGhar) {
+        navigator.push(
+          MaterialPageRoute(
+            builder: (_) => PmSuryaGharMobileScreen(
+              userRole: role ?? 'sub_vendor',
+              userProfile: profile,
+              isSubVendor: true,
+            ),
+          ),
+        );
+        return;
+      }
       final tabIdx = subVendorTabIndexForModule(module);
       navigator.push(
         MaterialPageRoute(builder: (_) => SubVendorMobileDashboardScreen(initialTabIndex: tabIdx)),

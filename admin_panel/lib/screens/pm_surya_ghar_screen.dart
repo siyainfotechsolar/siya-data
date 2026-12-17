@@ -446,6 +446,8 @@ class _PmSuryaGharScreenState extends State<PmSuryaGharScreen>
                     () => _openCustomersWithFilter(const PmSearchFilters(registrationStatus: PmRegistrationStatus.registrationInProgress))),
                 _metricCard('Registered Successfully', summary.registeredSuccessfully, Icons.check_circle_outline_rounded, const Color(0xFF059669),
                     () => _openCustomersWithFilter(const PmSearchFilters(registrationStatus: PmRegistrationStatus.registeredSuccessfully))),
+                _metricCard('Registration Failed', summary.registrationFailed, Icons.error_outline_rounded, const Color(0xFFB91C1C),
+                    () => _openCustomersWithFilter(const PmSearchFilters(registrationStatus: PmRegistrationStatus.registrationFailed))),
                 _metricCard('Correction Required', summary.correctionRequired, Icons.report_problem_outlined, const Color(0xFFE11D48),
                     () => _openCustomersWithFilter(const PmSearchFilters(registrationStatus: PmRegistrationStatus.correctionRequired))),
               ],
@@ -677,7 +679,9 @@ class _PmSuryaGharScreenState extends State<PmSuryaGharScreen>
                           DataColumn(label: Text('Docs Complete'), numeric: true),
                           DataColumn(label: Text('Wait Portal'), numeric: true),
                           DataColumn(label: Text('Ready Reg'), numeric: true),
-                          DataColumn(label: Text('Registered'), numeric: true),
+                          DataColumn(label: Text('Reg Pending'), numeric: true),
+                          DataColumn(label: Text('Reg Completed'), numeric: true),
+                          DataColumn(label: Text('Failed'), numeric: true),
                           DataColumn(label: Text('Correction'), numeric: true),
                           DataColumn(label: Text('Cash'), numeric: true),
                           DataColumn(label: Text('Loan'), numeric: true),
@@ -732,7 +736,9 @@ class _PmSuryaGharScreenState extends State<PmSuryaGharScreen>
                               DataCell(Text('${v.documentsComplete}')),
                               DataCell(Text('${v.waitingForPortal}')),
                               DataCell(Text('${v.readyForRegistration}')),
+                              DataCell(Text('${v.registrationPending}', style: const TextStyle(color: Color(0xFFD97706), fontWeight: FontWeight.w600))),
                               DataCell(Text('${v.registeredSuccessfully}', style: const TextStyle(color: Color(0xFF059669), fontWeight: FontWeight.bold))),
+                              DataCell(Text('${v.registrationFailed}', style: TextStyle(color: v.registrationFailed > 0 ? const Color(0xFFB91C1C) : null))),
                               DataCell(Text('${v.correctionRequired}')),
                               DataCell(Text('${v.cashCustomers}')),
                               DataCell(Text('${v.loanCustomers}')),
@@ -877,6 +883,22 @@ class _PmSuryaGharScreenState extends State<PmSuryaGharScreen>
                   }),
                 ),
               ),
+              SizedBox(
+                width: 155,
+                child: DropdownButtonFormField<String>(
+                  initialValue: _filters.sourceType,
+                  isDense: true,
+                  decoration: const InputDecoration(labelText: 'Lead Source', isDense: true),
+                  items: const [
+                    DropdownMenuItem<String>(value: null, child: Text('All Sources')),
+                    DropdownMenuItem(value: 'Office', child: Text('Office')),
+                    DropdownMenuItem(value: 'Sub Vendor', child: Text('Sub Vendor')),
+                  ],
+                  onChanged: (v) => setState(() {
+                    _filters = v == null ? _filters.copyWith(clearSourceType: true) : _filters.copyWith(sourceType: v);
+                  }),
+                ),
+              ),
               OutlinedButton.icon(
                 onPressed: () async {
                   final range = await showDateRangePicker(
@@ -969,9 +991,28 @@ class _PmSuryaGharScreenState extends State<PmSuryaGharScreen>
                               style: TextStyle(color: stColor, fontWeight: FontWeight.bold),
                             ),
                           ),
-                          title: Text(
-                            '${r.customerName}  •  ${r.consumerNo}',
-                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          title: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '${r.customerName}  •  ${r.consumerNo}',
+                                  style: const TextStyle(fontWeight: FontWeight.bold),
+                                ),
+                              ),
+                              if (r.isSubVendorLead)
+                                Container(
+                                  margin: const EdgeInsets.only(left: 8),
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF7C3AED).withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    'Sub Vendor${(r.subVendorName ?? '').isNotEmpty ? ': ${r.subVendorName}' : ''}',
+                                    style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Color(0xFF7C3AED)),
+                                  ),
+                                ),
+                            ],
                           ),
                           subtitle: Text(
                             '${r.villageName}, ${r.branchName} • ${r.systemCapacity} • ${r.mobile}'

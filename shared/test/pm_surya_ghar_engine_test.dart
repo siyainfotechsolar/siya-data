@@ -362,5 +362,112 @@ void main() {
       expect(vXlsx.isNotEmpty, isTrue);
       expect(vPdf.isNotEmpty, isTrue);
     });
+
+    test('8. Tracks Registration Failed, Village Pending/Completed, and Sub-Vendor lead isolation', () {
+      final records = [
+        PmSuryaGharRegistration(
+          id: 'reg-sv-1',
+          customerId: 'c-sv-1',
+          customerName: 'Sub Lead 1',
+          mobile: '9800000001',
+          consumerNo: '1001001001',
+          branchId: 'br-1',
+          branchName: 'Betawad',
+          villageId: 'v-1',
+          villageName: 'Betawad',
+          paymentType: PmPaymentType.cash,
+          registrationStatus: PmRegistrationStatus.documentsPending,
+          subVendorId: 'sv-1',
+          subVendorName: 'Dhanshree solar',
+          sourceType: 'Sub Vendor',
+        ),
+        PmSuryaGharRegistration(
+          id: 'reg-sv-2',
+          customerId: 'c-sv-2',
+          customerName: 'Sub Lead 2',
+          mobile: '9800000002',
+          consumerNo: '1001001002',
+          branchId: 'br-1',
+          branchName: 'Betawad',
+          villageId: 'v-1',
+          villageName: 'Betawad',
+          paymentType: PmPaymentType.loan,
+          registrationStatus: PmRegistrationStatus.registrationInProgress,
+          subVendorId: 'sv-1',
+          subVendorName: 'Dhanshree solar',
+          sourceType: 'Sub Vendor',
+        ),
+        PmSuryaGharRegistration(
+          id: 'reg-sv-3',
+          customerId: 'c-sv-3',
+          customerName: 'Sub Lead 3',
+          mobile: '9800000003',
+          consumerNo: '1001001003',
+          branchId: 'br-1',
+          branchName: 'Betawad',
+          villageId: 'v-1',
+          villageName: 'Betawad',
+          paymentType: PmPaymentType.cash,
+          registrationStatus: PmRegistrationStatus.registeredSuccessfully,
+          subVendorId: 'sv-1',
+          subVendorName: 'Dhanshree solar',
+          sourceType: 'Sub Vendor',
+        ),
+        PmSuryaGharRegistration(
+          id: 'reg-sv-4',
+          customerId: 'c-sv-4',
+          customerName: 'Sub Lead 4',
+          mobile: '9800000004',
+          consumerNo: '1001001004',
+          branchId: 'br-1',
+          branchName: 'Betawad',
+          villageId: 'v-1',
+          villageName: 'Betawad',
+          paymentType: PmPaymentType.loan,
+          registrationStatus: PmRegistrationStatus.registrationFailed,
+          subVendorId: 'sv-1',
+          subVendorName: 'Dhanshree solar',
+          sourceType: 'Sub Vendor',
+        ),
+        PmSuryaGharRegistration(
+          id: 'reg-off-1',
+          customerId: 'c-off-1',
+          customerName: 'Office Customer',
+          mobile: '9800000005',
+          consumerNo: '1001001005',
+          branchId: 'br-1',
+          branchName: 'Betawad',
+          villageId: 'v-1',
+          villageName: 'Betawad',
+          paymentType: PmPaymentType.loan,
+          registrationStatus: PmRegistrationStatus.waitingForPortal,
+          sourceType: 'Office',
+        ),
+      ];
+
+      final svOnly = PmSuryaGharEngine.applyFilters(
+        records,
+        const PmSearchFilters(subVendorId: 'sv-1', sourceType: 'Sub Vendor'),
+      );
+      expect(svOnly.length, 4);
+
+      final summary = PmSuryaGharEngine.computeDashboardSummary(svOnly);
+      expect(summary.totalCustomers, 4);
+      expect(summary.documentsPending, 1);
+      expect(summary.registrationPending, 0);
+      expect(summary.registrationInProgress, 1);
+      expect(summary.registeredSuccessfully, 1);
+      expect(summary.registrationFailed, 1);
+
+      final villages = PmSuryaGharEngine.computeVillageSummary(records);
+      expect(villages.length, 1);
+      final v = villages.single;
+      expect(v.totalCustomers, 5);
+      expect(v.cashCustomers, 2);
+      expect(v.loanCustomers, 3);
+      expect(v.registeredSuccessfully, 1);
+      expect(v.registrationFailed, 1);
+      expect(v.registrationPending, 3); // 5 - 1 completed - 1 failed = 3 pending
+    });
   });
 }

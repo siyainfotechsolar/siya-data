@@ -26,6 +26,9 @@ class PmCustomerFormMobileScreen extends StatefulWidget {
   final List<PmBranch> branches;
   final List<PmVillage> villages;
   final List<PmStaffOption> staffList;
+  final bool isSubVendor;
+  final String? subVendorId;
+  final String? subVendorName;
 
   const PmCustomerFormMobileScreen({
     super.key,
@@ -33,6 +36,9 @@ class PmCustomerFormMobileScreen extends StatefulWidget {
     required this.branches,
     required this.villages,
     required this.staffList,
+    this.isSubVendor = false,
+    this.subVendorId,
+    this.subVendorName,
   });
 
   @override
@@ -396,6 +402,9 @@ class _PmCustomerFormMobileScreenState extends State<PmCustomerFormMobileScreen>
           documentReceivedDate: effectiveDocDate,
           assignedStaffId: staff?.id,
           assignedStaffName: staff?.fullName,
+          subVendorId: widget.isSubVendor ? widget.subVendorId : null,
+          subVendorName: widget.isSubVendor ? widget.subVendorName : null,
+          sourceType: widget.isSubVendor ? 'Sub Vendor' : 'Office',
           paymentType: _paymentType,
           remarks: _remarksCtrl.text.trim(),
           linkExistingCustomerId: (_linkExisting || dup.hasConsumerRecord) ? dup.existingCustomerId : null,
@@ -421,6 +430,9 @@ class _PmCustomerFormMobileScreenState extends State<PmCustomerFormMobileScreen>
           documentReceivedDate: effectiveDocDate,
           assignedStaffId: staff?.id,
           assignedStaffName: staff?.fullName,
+          subVendorId: widget.isSubVendor ? widget.subVendorId : null,
+          subVendorName: widget.isSubVendor ? widget.subVendorName : null,
+          sourceType: widget.isSubVendor ? 'Sub Vendor' : 'Office',
           paymentType: _paymentType,
           remarks: _remarksCtrl.text.trim(),
         );
@@ -575,18 +587,20 @@ class _PmCustomerFormMobileScreenState extends State<PmCustomerFormMobileScreen>
                     onChanged: (v) => setState(() => _selectedVillageId = v),
                   ),
                 ),
-                const SizedBox(width: 8),
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: OutlinedButton.icon(
-                    onPressed: _selectedBranchId == null ? null : _quickAddVillage,
-                    icon: const Icon(Icons.add_location_alt_outlined, size: 18),
-                    label: const Text('Add'),
+                if (!widget.isSubVendor) ...[
+                  const SizedBox(width: 8),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: OutlinedButton.icon(
+                      onPressed: _selectedBranchId == null ? null : _quickAddVillage,
+                      icon: const Icon(Icons.add_location_alt_outlined, size: 18),
+                      label: const Text('Add'),
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
-            if (villages.isEmpty)
+            if (villages.isEmpty && !widget.isSubVendor)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Align(

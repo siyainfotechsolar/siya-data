@@ -23,6 +23,8 @@ import '../utils/notification_router.dart';
 import '../utils/tap_guard.dart';
 import '../widgets/material_date_group_header.dart';
 import 'login_screen.dart';
+import 'notification_center_screen.dart';
+import 'pm_surya_ghar_mobile_screen.dart';
 
 final _currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 2);
 final _dateFormat = DateFormat('dd-MM-yyyy');
@@ -935,6 +937,25 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
           scrollDirection: Axis.horizontal,
           child: Row(
             children: [
+              ActionChip(
+                avatar: const Icon(Icons.wb_sunny_outlined, size: 15, color: Color(0xFFD97706)),
+                label: const Text('PM Surya Ghar', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Color(0xFFB45309))),
+                backgroundColor: const Color(0xFFFEF3C7),
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => PmSuryaGharMobileScreen(
+                        userRole: 'sub_vendor',
+                        isSubVendor: true,
+                        subVendorId: _vendor?.id,
+                        subVendorName: _vendor?.name,
+                      ),
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(width: 6),
               ActionChip(
                 avatar: const Icon(Icons.account_balance_wallet_outlined, size: 15, color: _navy),
                 label: Text('${s.customerPayments} (${_customerPayments.length})', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),

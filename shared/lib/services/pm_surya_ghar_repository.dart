@@ -392,6 +392,9 @@ class PmSuryaGharRepository {
     DateTime? documentReceivedDate,
     String? assignedStaffId,
     String? assignedStaffName,
+    String? subVendorId,
+    String? subVendorName,
+    String? sourceType,
     required String paymentType,
     String? remarks,
     String? linkExistingCustomerId,
@@ -458,6 +461,9 @@ class PmSuryaGharRepository {
           'document_received_date': documentReceivedDate?.toIso8601String().split('T').first,
           'assigned_staff_id': assignedStaffId?.isEmpty == true ? null : assignedStaffId,
           'assigned_staff_name': assignedStaffName?.trim().isEmpty == true ? null : assignedStaffName?.trim(),
+          if (subVendorId != null && subVendorId.isNotEmpty) 'sub_vendor_id': subVendorId,
+          if (subVendorName != null && subVendorName.trim().isNotEmpty) 'sub_vendor_name': subVendorName.trim(),
+          'source_type': sourceType ?? (subVendorId != null && subVendorId.isNotEmpty ? 'Sub Vendor' : 'Office'),
           'payment_type': paymentType,
           'registration_status': documentReceivedDate != null
               ? PmRegistrationStatus.documentsReceived
@@ -521,6 +527,9 @@ class PmSuryaGharRepository {
     DateTime? documentReceivedDate,
     String? assignedStaffId,
     String? assignedStaffName,
+    String? subVendorId,
+    String? subVendorName,
+    String? sourceType,
     required String paymentType,
     String? remarks,
   }) async {

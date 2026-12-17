@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mobile_app/screens/home_screen.dart';
+import 'package:mobile_app/screens/pm_surya_ghar_mobile_screen.dart';
 import 'package:siya_shared/siya_shared.dart';
 
 void main() {
@@ -107,6 +108,92 @@ void main() {
       expect(filtered.length, 1);
       expect(filtered.first.pendingLoanAmount, 65000);
       expect(filtered.first.cashBalanceAmount, 0);
+    });
+
+    testWidgets('4. Sub-Vendor sees scoped PM Surya Ghar leads, 6 KPIs, and Add Lead FAB',
+        (tester) async {
+      tester.view.physicalSize = const Size(640, 1200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final records = [
+        PmSuryaGharRegistration(
+          id: 'reg-sv-a',
+          customerId: 'c-sv-a',
+          customerName: 'Own Vendor Lead',
+          mobile: '9876543210',
+          consumerNo: '9911001100',
+          branchId: 'br-1',
+          branchName: 'Betawad',
+          villageId: 'v-1',
+          villageName: 'Betawad',
+          paymentType: PmPaymentType.cash,
+          registrationStatus: PmRegistrationStatus.registrationFailed,
+          subVendorId: 'sv-own',
+          subVendorName: 'Dhanshree solar',
+          sourceType: 'Sub Vendor',
+        ),
+        PmSuryaGharRegistration(
+          id: 'reg-sv-b',
+          customerId: 'c-sv-b',
+          customerName: 'Other Vendor Secret Customer',
+          mobile: '9111222333',
+          consumerNo: '8822001100',
+          branchId: 'br-1',
+          branchName: 'Betawad',
+          villageId: 'v-1',
+          villageName: 'Betawad',
+          paymentType: PmPaymentType.loan,
+          registrationStatus: PmRegistrationStatus.registeredSuccessfully,
+          subVendorId: 'sv-other',
+          subVendorName: 'Other Vendor',
+          sourceType: 'Sub Vendor',
+        ),
+      ];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PmSuryaGharMobileScreen(
+            userRole: 'sub_vendor',
+            isSubVendor: true,
+            subVendorId: 'sv-own',
+            subVendorName: 'Dhanshree solar',
+            preloadedRegistrations: records,
+            preloadedBranches: const [PmBranch(id: 'br-1', name: 'Betawad')],
+            preloadedVillages: const [PmVillage(id: 'v-1', branchId: 'br-1', name: 'Betawad')],
+            preloadedPortalSettings: const PmPortalSettings(portalStatus: PmPortalAvailability.portalOpen),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Verifies 6 Sub-Vendor dashboard metrics
+      expect(find.text('MY PM SURYA GHAR LEADS'), findsOneWidget);
+      expect(find.text('Total Leads'), findsOneWidget);
+      expect(find.text('Documents Pending'), findsOneWidget);
+      expect(find.text('Registration Pending'), findsOneWidget);
+      expect(find.text('Registration In Progress'), findsOneWidget);
+      expect(find.text('Registered'), findsOneWidget);
+      expect(find.text('Registration Failed'), findsOneWidget);
+      expect(find.text('Add Lead'), findsOneWidget);
+
+      // Verifies scoped count (1 own lead, NOT 2)
+      expect(find.text('Customers (1)'), findsOneWidget);
+
+      // Switch to Customers tab and verify strict isolation
+      await tester.tap(find.text('Customers (1)'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Own Vendor Lead'), findsOneWidget);
+      expect(find.textContaining('Other Vendor Secret Customer'), findsNothing);
+
+      // Switch to Villages tab and verify Reg Pending / Reg Completed display
+      await tester.tap(find.text('Villages'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Reg Pending:'), findsOneWidget);
+      expect(find.textContaining('Reg Completed:'), findsOneWidget);
     });
   });
 }

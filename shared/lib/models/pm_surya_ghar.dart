@@ -35,6 +35,7 @@ class PmRegistrationStatus {
   static const String readyForRegistration = 'Ready for Registration';
   static const String registrationInProgress = 'Registration In Progress';
   static const String registeredSuccessfully = 'Registered Successfully';
+  static const String registrationFailed = 'Registration Failed';
   static const String correctionRequired = 'Correction Required';
   static const String registrationRejected = 'Registration Rejected';
 
@@ -46,6 +47,7 @@ class PmRegistrationStatus {
     readyForRegistration,
     registrationInProgress,
     registeredSuccessfully,
+    registrationFailed,
     correctionRequired,
     registrationRejected,
   ];
@@ -66,6 +68,8 @@ class PmRegistrationStatus {
         return const Color(0xFFEA580C);
       case registeredSuccessfully:
         return const Color(0xFF059669);
+      case registrationFailed:
+        return const Color(0xFFB91C1C);
       case correctionRequired:
         return const Color(0xFFE11D48);
       case registrationRejected:
@@ -453,6 +457,9 @@ class PmSuryaGharRegistration {
   final DateTime? documentReceivedDate;
   final String? assignedStaffId;
   final String? assignedStaffName;
+  final String? subVendorId;
+  final String? subVendorName;
+  final String sourceType; // 'Office' or 'Sub Vendor'
   final String paymentType; // Cash, Loan, Not Decided
   final String registrationStatus;
   final String documentCompletionStatus;
@@ -504,6 +511,9 @@ class PmSuryaGharRegistration {
     this.documentReceivedDate,
     this.assignedStaffId,
     this.assignedStaffName,
+    this.subVendorId,
+    this.subVendorName,
+    this.sourceType = 'Office',
     this.paymentType = PmPaymentType.notDecided,
     this.registrationStatus = PmRegistrationStatus.documentsPending,
     this.documentCompletionStatus = 'Pending',
@@ -534,6 +544,10 @@ class PmSuryaGharRegistration {
   });
 
   String get normalizedConsumerNo => ConsumerNoNormalizer.normalize(consumerNo);
+
+  bool get isSubVendorLead =>
+      sourceType.trim().toLowerCase() == 'sub vendor' ||
+      (subVendorId != null && subVendorId!.isNotEmpty);
 
   /// Cash Balance = Quotation Amount - Total Actual Received (never includes loan estimates).
   double get cashBalanceAmount {
@@ -610,6 +624,10 @@ class PmSuryaGharRegistration {
           : null,
       assignedStaffId: json['assigned_staff_id']?.toString(),
       assignedStaffName: json['assigned_staff_name']?.toString() ?? customerMap['assigned_staff']?.toString(),
+      subVendorId: json['sub_vendor_id']?.toString(),
+      subVendorName: json['sub_vendor_name']?.toString(),
+      sourceType: json['source_type']?.toString() ??
+          (json['sub_vendor_id'] != null ? 'Sub Vendor' : 'Office'),
       paymentType: json['payment_type']?.toString() ?? PmPaymentType.notDecided,
       registrationStatus: json['registration_status']?.toString() ?? PmRegistrationStatus.documentsPending,
       documentCompletionStatus: json['document_completion_status']?.toString() ?? 'Pending',
@@ -770,6 +788,8 @@ class PmSearchFilters {
   final String? villageName;
   final String searchQuery; // Customer Name, Consumer Number, Mobile Number
   final String? assignedStaffId;
+  final String? subVendorId;
+  final String? sourceType; // 'Office' | 'Sub Vendor'
   final String? paymentType;
   final String? documentStatus;
   final String? registrationStatus;
@@ -784,6 +804,8 @@ class PmSearchFilters {
     this.villageName,
     this.searchQuery = '',
     this.assignedStaffId,
+    this.subVendorId,
+    this.sourceType,
     this.paymentType,
     this.documentStatus,
     this.registrationStatus,
@@ -799,6 +821,8 @@ class PmSearchFilters {
       (villageName != null && villageName!.isNotEmpty) ||
       searchQuery.trim().isNotEmpty ||
       (assignedStaffId != null && assignedStaffId!.isNotEmpty) ||
+      (subVendorId != null && subVendorId!.isNotEmpty) ||
+      (sourceType != null && sourceType!.isNotEmpty) ||
       (paymentType != null && paymentType!.isNotEmpty) ||
       (documentStatus != null && documentStatus!.isNotEmpty) ||
       (registrationStatus != null && registrationStatus!.isNotEmpty) ||
@@ -813,6 +837,8 @@ class PmSearchFilters {
     String? villageName,
     String? searchQuery,
     String? assignedStaffId,
+    String? subVendorId,
+    String? sourceType,
     String? paymentType,
     String? documentStatus,
     String? registrationStatus,
@@ -823,6 +849,8 @@ class PmSearchFilters {
     bool clearBranch = false,
     bool clearVillage = false,
     bool clearStaff = false,
+    bool clearSubVendor = false,
+    bool clearSourceType = false,
     bool clearPaymentType = false,
     bool clearDocStatus = false,
     bool clearRegStatus = false,
@@ -835,6 +863,8 @@ class PmSearchFilters {
       villageName: clearVillage ? null : (villageName ?? this.villageName),
       searchQuery: searchQuery ?? this.searchQuery,
       assignedStaffId: clearStaff ? null : (assignedStaffId ?? this.assignedStaffId),
+      subVendorId: clearSubVendor ? null : (subVendorId ?? this.subVendorId),
+      sourceType: clearSourceType ? null : (sourceType ?? this.sourceType),
       paymentType: clearPaymentType ? null : (paymentType ?? this.paymentType),
       documentStatus: clearDocStatus ? null : (documentStatus ?? this.documentStatus),
       registrationStatus: clearRegStatus ? null : (registrationStatus ?? this.registrationStatus),
@@ -854,6 +884,7 @@ class PmDashboardSummary {
   final int readyForRegistration;
   final int registrationInProgress;
   final int registeredSuccessfully;
+  final int registrationFailed;
   final int correctionRequired;
 
   // Payment Summary Cards
@@ -873,6 +904,7 @@ class PmDashboardSummary {
     this.readyForRegistration = 0,
     this.registrationInProgress = 0,
     this.registeredSuccessfully = 0,
+    this.registrationFailed = 0,
     this.correctionRequired = 0,
     this.totalCashCustomers = 0,
     this.totalLoanCustomers = 0,
@@ -882,6 +914,14 @@ class PmDashboardSummary {
     this.loanSanctionPending = 0,
     this.loanDisbursementPending = 0,
   });
+
+  /// Registrations awaiting portal completion (excluding Docs Pending, In Progress, Registered & Failed).
+  int get registrationPending => (totalCustomers -
+          documentsPending -
+          registrationInProgress -
+          registeredSuccessfully -
+          registrationFailed)
+      .clamp(0, totalCustomers);
 }
 
 class PmVillageSummaryRow {
@@ -895,6 +935,7 @@ class PmVillageSummaryRow {
   final int waitingForPortal;
   final int readyForRegistration;
   final int registeredSuccessfully;
+  final int registrationFailed;
   final int correctionRequired;
   final int cashCustomers;
   final int loanCustomers;
@@ -914,6 +955,7 @@ class PmVillageSummaryRow {
     this.waitingForPortal = 0,
     this.readyForRegistration = 0,
     this.registeredSuccessfully = 0,
+    this.registrationFailed = 0,
     this.correctionRequired = 0,
     this.cashCustomers = 0,
     this.loanCustomers = 0,
@@ -922,6 +964,10 @@ class PmVillageSummaryRow {
     this.loanApplicationPending = 0,
     this.loanDisbursementPending = 0,
   });
+
+  /// Customers whose registration is not yet completed or failed.
+  int get registrationPending =>
+      (totalCustomers - registeredSuccessfully - registrationFailed).clamp(0, totalCustomers);
 
   double get registrationProgressPercent =>
       totalCustomers == 0 ? 0.0 : (registeredSuccessfully / totalCustomers) * 100.0;

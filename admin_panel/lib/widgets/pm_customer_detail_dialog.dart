@@ -479,6 +479,7 @@ class _PmCustomerDetailDialogState extends State<PmCustomerDetailDialog>
               _infoTile('Village', _reg.villageName),
               _infoTile('System Capacity', _reg.systemCapacity),
               _infoTile('Assigned Staff', _reg.assignedStaffName ?? 'Unassigned'),
+              _infoTile('Lead Source', _reg.isSubVendorLead ? 'Sub Vendor${(_reg.subVendorName ?? '').isNotEmpty ? ' (${_reg.subVendorName})' : ''}' : 'Office'),
               _infoTile('Payment Type', _reg.paymentType),
               _infoTile('Document Status', _reg.documentCompletionStatus),
               _infoTile(
