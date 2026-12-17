@@ -1,16 +1,16 @@
 {
   "platform": "android",
   "package_name": "com.siyainfotech.mobile_app",
-  "latest_version_name": "1.0.56",
-  "latest_version_code": 57,
-  "minimum_supported_version_code": 57,
+  "latest_version_name": "1.0.57",
+  "latest_version_code": 58,
+  "minimum_supported_version_code": 58,
   "update_enabled": true,
   "update_type": "mandatory",
-  "update_title": "Mandatory SIYA ONE Update (v1.0.56)",
-  "update_message": "Update to SIYA ONE v1.0.56 for Sub-Vendor PM Surya Ghar Registration Manager (Leads, Document Correction, Live Office Status & 5 Event Alerts) and Registration Failed tracking.",
-  "release_notes": "• Sub-Vendor PM Surya Ghar Portal: Add customer leads with multi-file PDF/Image upload, track live Office status & upload corrected documents\n• Village-wise & Workflow Upgrades: Registration Failed status, Village Reg Pending vs Reg Completed counts & notification routing\n• Output & Input GST Totals + Unified Settlement ITC accuracy",
-  "apk_download_url": "https://siyainfotechsolar.github.io/siya-data/siya-solar-v1.0.56.apk",
-  "apk_sha256_checksum": "310d4b18d120c476d7b462b9f0c46139cf48b0b0a30b491f9992e0694b94426a",
-  "apk_file_size": 88453278,
-  "updated_at": "2026-12-17T16:00:00+05:30"
+  "update_title": "Mandatory SIYA ONE Update (v1.0.57)",
+  "update_message": "Update to SIYA ONE v1.0.57 for top-of-dashboard PM Surya Ghar quick card (+ Add Lead) and editable Village Name entry on Sub-Vendor & Office registration forms.",
+  "release_notes": "• Top Dashboard PM Surya Ghar Card: Direct PM Surya Ghar card & '+ Add Lead' shortcut placed at the top of Sub-Vendor Home Dashboard\n• Editable Village Name: Type or pick Village Name directly in PM Surya Ghar registration forms (auto-creates/links village for Sub-Vendors & Staff)",
+  "apk_download_url": "https://siyainfotechsolar.github.io/siya-data/siya-solar-v1.0.57.apk",
+  "apk_sha256_checksum": "6879cf03ffe7a0c52fdc7410f3e434bb9db8b5785b1ec58f8d49c8ea62e48d96",
+  "apk_file_size": 88469710,
+  "updated_at": "2026-12-17T16:35:00+05:30"
 }

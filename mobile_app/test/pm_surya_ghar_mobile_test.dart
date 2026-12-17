@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mobile_app/screens/home_screen.dart';
+import 'package:mobile_app/screens/pm_customer_form_mobile_screen.dart';
 import 'package:mobile_app/screens/pm_surya_ghar_mobile_screen.dart';
 import 'package:siya_shared/siya_shared.dart';
 
@@ -194,6 +195,56 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('Reg Pending:'), findsOneWidget);
       expect(find.textContaining('Reg Completed:'), findsOneWidget);
+    });
+
+    testWidgets('5. Sub-Vendor sees editable Village Name field and openAddLead opens Lead Form',
+        (tester) async {
+      tester.view.physicalSize = const Size(640, 1200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PmCustomerFormMobileScreen(
+            branches: const [PmBranch(id: 'br-1', name: 'Betawad')],
+            villages: const [PmVillage(id: 'v-1', branchId: 'br-1', name: 'Betawad')],
+            staffList: const [],
+            isSubVendor: true,
+            subVendorId: 'sv-own',
+            subVendorName: 'Dhanshree solar',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final villageField = find.widgetWithText(TextFormField, 'Village Name *');
+      expect(villageField, findsOneWidget);
+      await tester.enterText(villageField, 'Dondaicha');
+      await tester.pump();
+      expect(find.text('Dondaicha'), findsOneWidget);
+      expect(find.text('Add'), findsOneWidget);
+
+      // Verify openAddLead shortcut automatically opens the Lead Form
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PmSuryaGharMobileScreen(
+            userRole: 'sub_vendor',
+            isSubVendor: true,
+            subVendorId: 'sv-own',
+            subVendorName: 'Dhanshree solar',
+            preloadedRegistrations: const [],
+            preloadedBranches: const [PmBranch(id: 'br-1', name: 'Betawad')],
+            preloadedVillages: const [],
+            preloadedPortalSettings: const PmPortalSettings(portalStatus: PmPortalAvailability.portalOpen),
+            openAddLead: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Add PM Surya Ghar Customer'), findsOneWidget);
     });
   });
 }

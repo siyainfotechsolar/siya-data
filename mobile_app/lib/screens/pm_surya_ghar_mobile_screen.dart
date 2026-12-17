@@ -16,6 +16,7 @@ class PmSuryaGharMobileScreen extends StatefulWidget {
   final List<PmBranch>? preloadedBranches;
   final List<PmVillage>? preloadedVillages;
   final PmPortalSettings? preloadedPortalSettings;
+  final bool openAddLead;
 
   const PmSuryaGharMobileScreen({
     super.key,
@@ -28,6 +29,7 @@ class PmSuryaGharMobileScreen extends StatefulWidget {
     this.preloadedBranches,
     this.preloadedVillages,
     this.preloadedPortalSettings,
+    this.openAddLead = false,
   });
 
   @override
@@ -57,6 +59,7 @@ class _PmSuryaGharMobileScreenState extends State<PmSuryaGharMobileScreen>
   PmReportType _selectedReport = PmReportType.allCustomers;
 
   RealtimeChannel? _rtChannel;
+  bool _didAutoOpenAddLead = false;
 
   bool get _isAdmin {
     final r = widget.userRole.toLowerCase();
@@ -101,6 +104,7 @@ class _PmSuryaGharMobileScreenState extends State<PmSuryaGharMobileScreen>
       _villages = List<PmVillage>.of(widget.preloadedVillages ?? const []);
       _portalSettings = widget.preloadedPortalSettings ?? const PmPortalSettings();
       _isLoading = false;
+      _maybeAutoOpenAddLead();
     } else {
       _loadAll();
       try {
@@ -145,6 +149,7 @@ class _PmSuryaGharMobileScreenState extends State<PmSuryaGharMobileScreen>
           _registrations = res[4] as List<PmSuryaGharRegistration>;
           _isLoading = false;
         });
+        _maybeAutoOpenAddLead();
       }
     } catch (e) {
       if (mounted) {
@@ -154,6 +159,31 @@ class _PmSuryaGharMobileScreenState extends State<PmSuryaGharMobileScreen>
         });
       }
     }
+  }
+
+  void _maybeAutoOpenAddLead() {
+    if (!widget.openAddLead || _didAutoOpenAddLead || !_canAddLead) return;
+    _didAutoOpenAddLead = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _openAddLeadForm();
+    });
+  }
+
+  Future<void> _openAddLeadForm() async {
+    final created = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PmCustomerFormMobileScreen(
+          branches: _branches,
+          villages: _villages,
+          staffList: _staffList,
+          isSubVendor: _isSubVendor,
+          subVendorId: widget.subVendorId,
+          subVendorName: widget.subVendorName,
+        ),
+      ),
+    );
+    if (created == true) _loadAll();
   }
 
   Future<void> _changePortalStatus(String newStatus) async {
@@ -319,22 +349,7 @@ class _PmSuryaGharMobileScreenState extends State<PmSuryaGharMobileScreen>
       ),
       floatingActionButton: _canAddLead
           ? FloatingActionButton.extended(
-              onPressed: () async {
-                final created = await Navigator.push<bool>(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => PmCustomerFormMobileScreen(
-                      branches: _branches,
-                      villages: _villages,
-                      staffList: _staffList,
-                      isSubVendor: _isSubVendor,
-                      subVendorId: widget.subVendorId,
-                      subVendorName: widget.subVendorName,
-                    ),
-                  ),
-                );
-                if (created == true) _loadAll();
-              },
+              onPressed: _openAddLeadForm,
               icon: const Icon(Icons.person_add_alt_1_rounded),
               label: Text(_isSubVendor ? 'Add Lead' : 'Add Customer'),
             )

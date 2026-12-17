@@ -168,7 +168,7 @@ class MobileSettingsScreen extends StatelessWidget {
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                   ),
                   subtitle: const Text(
-                    'Version 1.0.56 (Build 57)',
+                    'Version 1.0.57 (Build 58)',
                     style: TextStyle(fontSize: 12),
                   ),
                   trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14),
@@ -195,7 +195,7 @@ class MobileSettingsScreen extends StatelessWidget {
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                   ),
                   subtitle: const Text(
-                    'Download latest APK (v1.0.56)',
+                    'Download latest APK (v1.0.57)',
                     style: TextStyle(fontSize: 12),
                   ),
                   trailing: const Icon(Icons.system_update_alt_rounded, size: 18),

@@ -796,6 +796,8 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+        _buildPmSuryaGharTopCard(),
+        const SizedBox(height: 10),
         _buildPendingBalanceHeroCard(s, b, f),
         const SizedBox(height: 12),
         _buildCustomerReceivablesHomeSection(s, _customerReceivables),
@@ -4159,6 +4161,91 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
     ),
     ),
   );
+  }
+
+  Widget _buildPmSuryaGharTopCard() {
+    void openPortal({bool addLead = false}) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => PmSuryaGharMobileScreen(
+            userRole: 'sub_vendor',
+            isSubVendor: true,
+            subVendorId: _vendor?.id,
+            subVendorName: _vendor?.name,
+            openAddLead: addLead,
+          ),
+        ),
+      );
+    }
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () => openPortal(),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [Color(0xFFFEF3C7), Color(0xFFFDE68A)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFFF59E0B), width: 1.2),
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFD97706),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(Icons.wb_sunny_rounded, color: Colors.white, size: 20),
+            ),
+            const SizedBox(width: 10),
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'PM Surya Ghar',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF92400E),
+                    ),
+                  ),
+                  SizedBox(height: 1),
+                  Text(
+                    'Add Lead • Upload Docs • Live Status',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFFB45309),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            FilledButton.icon(
+              onPressed: () => openPortal(addLead: true),
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFB45309),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                textStyle: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
+              ),
+              icon: const Icon(Icons.add, size: 15),
+              label: const Text('Add Lead'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _buildPendingBalanceHeroCard(

@@ -50,6 +50,7 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
   late final TextEditingController _mobileCtrl;
   late final TextEditingController _consumerNoCtrl;
   late final TextEditingController _discomCtrl;
+  late final TextEditingController _villageNameCtrl;
   late final TextEditingController _addressCtrl;
   late final TextEditingController _otherCapacityCtrl;
   late final TextEditingController _remarksCtrl;
@@ -113,6 +114,12 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
     _allVillages = List<PmVillage>.of(widget.villages);
     _selectedBranchId = r?.branchId ?? (widget.branches.isNotEmpty ? widget.branches.first.id : null);
     _selectedVillageId = r?.villageId;
+    final initialVillageName = r?.villageName.trim().isNotEmpty == true
+        ? r!.villageName.trim()
+        : (_selectedVillageId != null
+            ? (_allVillages.where((v) => v.id == _selectedVillageId).firstOrNull?.name ?? '')
+            : '');
+    _villageNameCtrl = TextEditingController(text: initialVillageName);
     _selectedStaffId = r?.assignedStaffId;
     _docReceivedDate = r?.documentReceivedDate;
     _paymentType = r?.paymentType ?? PmPaymentType.notDecided;
@@ -133,6 +140,7 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
     _mobileCtrl.dispose();
     _consumerNoCtrl.dispose();
     _discomCtrl.dispose();
+    _villageNameCtrl.dispose();
     _addressCtrl.dispose();
     _otherCapacityCtrl.dispose();
     _remarksCtrl.dispose();
@@ -245,10 +253,38 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
           _allVillages.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
         }
         _selectedVillageId = created.id;
+        _villageNameCtrl.text = created.name;
         _error = null;
       });
       widget.onVillageAdded?.call(created);
     }
+  }
+
+  Future<PmVillage> _resolveOrCreateVillage(String branchId, String rawName) async {
+    final clean = rawName.trim();
+    final existing = _allVillages.where(
+      (v) => v.branchId == branchId && v.name.trim().toLowerCase() == clean.toLowerCase(),
+    ).firstOrNull;
+    if (existing != null) return existing;
+
+    final created = await PmSuryaGharService.repo.quickAddVillage(
+      branchId: branchId,
+      name: clean,
+    );
+    if (mounted) {
+      setState(() {
+        final idx = _allVillages.indexWhere((v) => v.id == created.id);
+        if (idx >= 0) {
+          _allVillages[idx] = created;
+        } else {
+          _allVillages.add(created);
+          _allVillages.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+        }
+        _selectedVillageId = created.id;
+      });
+      widget.onVillageAdded?.call(created);
+    }
+    return created;
   }
 
   Future<void> _checkConsumerDuplicate() async {
@@ -371,8 +407,9 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
 
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
-    if (_selectedBranchId == null || _selectedVillageId == null) {
-      setState(() => _error = 'Please select both Branch and Village from master data.');
+    final cleanVillageName = _villageNameCtrl.text.trim();
+    if (_selectedBranchId == null || cleanVillageName.isEmpty) {
+      setState(() => _error = 'Please select Branch and enter Village Name.');
       return;
     }
 
@@ -383,7 +420,7 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
 
     try {
       final branch = widget.branches.firstWhere((b) => b.id == _selectedBranchId);
-      final village = _allVillages.firstWhere((v) => v.id == _selectedVillageId);
+      final village = await _resolveOrCreateVillage(branch.id, cleanVillageName);
       final staff = _selectedStaffId != null
           ? widget.staffList.where((s) => s.id == _selectedStaffId).firstOrNull
           : null;
@@ -502,9 +539,11 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
   Widget build(BuildContext context) {
     final isEdit = widget.initial != null;
     final villages = _branchVillages;
-    if (_selectedVillageId != null && !villages.any((v) => v.id == _selectedVillageId)) {
-      _selectedVillageId = villages.isNotEmpty ? villages.first.id : null;
-    }
+    final typedVillage = _villageNameCtrl.text.trim().toLowerCase();
+    final villageSuggestions = villages
+        .where((v) => typedVillage.isEmpty || v.name.toLowerCase().contains(typedVillage))
+        .take(6)
+        .toList();
 
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -676,18 +715,40 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Expanded(
-                                  child: DropdownButtonFormField<String>(
-                                    key: ValueKey('village_${_selectedBranchId ?? 'none'}_${_selectedVillageId ?? 'none'}_${villages.length}'),
-                                    initialValue: _selectedVillageId,
-                                    isExpanded: true,
-                                    decoration: const InputDecoration(labelText: 'Village Name *'),
-                                    items: villages
-                                        .map((v) => DropdownMenuItem(
-                                              value: v.id,
-                                              child: Text(v.name, overflow: TextOverflow.ellipsis),
-                                            ))
-                                        .toList(),
-                                    onChanged: (v) => setState(() => _selectedVillageId = v),
+                                  child: TextFormField(
+                                    controller: _villageNameCtrl,
+                                    decoration: InputDecoration(
+                                      labelText: 'Village Name *',
+                                      hintText: 'Type village name or pick from list',
+                                      suffixIcon: villages.isNotEmpty
+                                          ? PopupMenuButton<PmVillage>(
+                                              icon: const Icon(Icons.arrow_drop_down_circle_outlined),
+                                              tooltip: 'Select existing village',
+                                              onSelected: (v) {
+                                                setState(() {
+                                                  _selectedVillageId = v.id;
+                                                  _villageNameCtrl.text = v.name;
+                                                  _error = null;
+                                                });
+                                              },
+                                              itemBuilder: (_) => villages
+                                                  .map((v) => PopupMenuItem<PmVillage>(
+                                                        value: v,
+                                                        child: Text(v.name),
+                                                      ))
+                                                  .toList(),
+                                            )
+                                          : null,
+                                    ),
+                                    onChanged: (val) {
+                                      final norm = val.trim().toLowerCase();
+                                      final match = villages
+                                          .where((v) => v.name.trim().toLowerCase() == norm)
+                                          .firstOrNull;
+                                      setState(() => _selectedVillageId = match?.id);
+                                    },
+                                    validator: (v) =>
+                                        (v == null || v.trim().isEmpty) ? 'Village Name is required' : null,
                                   ),
                                 ),
                                 const SizedBox(width: 6),
@@ -707,6 +768,32 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
                           ),
                         ],
                       ),
+                      if (villageSuggestions.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            children: villageSuggestions.map((v) {
+                              final selected = _selectedVillageId == v.id;
+                              return ActionChip(
+                                label: Text(v.name, style: const TextStyle(fontSize: 11.5)),
+                                avatar: Icon(
+                                  selected ? Icons.check_circle : Icons.location_on_outlined,
+                                  size: 14,
+                                ),
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () {
+                                  setState(() {
+                                    _selectedVillageId = v.id;
+                                    _villageNameCtrl.text = v.name;
+                                    _error = null;
+                                  });
+                                },
+                              );
+                            }).toList(),
+                          ),
+                        ),
                       if (villages.isEmpty)
                         Padding(
                           padding: const EdgeInsets.only(top: 6),
@@ -715,7 +802,7 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
                             spacing: 8,
                             children: [
                               const Text(
-                                'No villages in this branch yet.',
+                                'No villages in this branch yet. Type a village name above or',
                                 style: TextStyle(color: Colors.orange, fontSize: 12),
                               ),
                               TextButton.icon(

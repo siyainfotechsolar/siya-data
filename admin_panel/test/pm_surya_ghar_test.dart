@@ -112,6 +112,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Select Documents'), findsOneWidget);
+      final villageField = find.widgetWithText(TextFormField, 'Village Name *');
+      expect(villageField, findsOneWidget);
+      await tester.enterText(villageField, 'Nardana');
+      await tester.pump();
+      expect(find.text('Nardana'), findsOneWidget);
       expect(find.text('Add Village Now'), findsOneWidget);
       await tester.tap(find.text('Add Village Now'));
       await tester.pumpAndSettle();
