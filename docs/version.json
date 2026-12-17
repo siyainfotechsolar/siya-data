@@ -1,16 +1,16 @@
 {
   "platform": "android",
   "package_name": "com.siyainfotech.mobile_app",
-  "latest_version_name": "1.0.55",
-  "latest_version_code": 56,
-  "minimum_supported_version_code": 56,
+  "latest_version_name": "1.0.56",
+  "latest_version_code": 57,
+  "minimum_supported_version_code": 57,
   "update_enabled": true,
   "update_type": "mandatory",
-  "update_title": "Mandatory SIYA ONE Update (v1.0.55)",
-  "update_message": "Update to SIYA ONE v1.0.55 for Unified Output & Input GST Totals on Dashboard/Settlement, Inline Add Village & Document Upload in PM Surya Ghar, and Live FCM Push Fixes.",
-  "release_notes": "• Unified GST & Settlement Accuracy: Unallocated Material Outward ITC is now credited across Settlement, Ledger & PDF, with Output GST Total & Input GST Total shown directly on Home Dashboard\n• PM Surya Ghar Manager: Inline Quick Add Village & Document Upload directly inside the registration form\n• Centralized Notifications & Stability: Verified FCM push alerts across Admin & Sub-Vendor accounts",
-  "apk_download_url": "https://siyainfotechsolar.github.io/siya-data/siya-solar-v1.0.55.apk",
-  "apk_sha256_checksum": "b0c7a3cc9b8d513e3e96c45907d2f99068a868f414e2973d7bb11d895fe1ab1e",
-  "apk_file_size": 88420346,
-  "updated_at": "2026-12-17T15:00:00+05:30"
+  "update_title": "Mandatory SIYA ONE Update (v1.0.56)",
+  "update_message": "Update to SIYA ONE v1.0.56 for Sub-Vendor PM Surya Ghar Registration Manager (Leads, Document Correction, Live Office Status & 5 Event Alerts) and Registration Failed tracking.",
+  "release_notes": "• Sub-Vendor PM Surya Ghar Portal: Add customer leads with multi-file PDF/Image upload, track live Office status & upload corrected documents\n• Village-wise & Workflow Upgrades: Registration Failed status, Village Reg Pending vs Reg Completed counts & notification routing\n• Output & Input GST Totals + Unified Settlement ITC accuracy",
+  "apk_download_url": "https://siyainfotechsolar.github.io/siya-data/siya-solar-v1.0.56.apk",
+  "apk_sha256_checksum": "310d4b18d120c476d7b462b9f0c46139cf48b0b0a30b491f9992e0694b94426a",
+  "apk_file_size": 88453278,
+  "updated_at": "2026-12-17T16:00:00+05:30"
 }

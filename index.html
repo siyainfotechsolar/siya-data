@@ -397,7 +397,7 @@
     <h1 class="app-title">Siya Solar Staff</h1>
     <p class="app-subtitle">Official Android Application for Staff & Field Operations</p>
     <div class="badges">
-      <span class="badge badge-version" id="versionBadge">Version 1.0.55</span>
+      <span class="badge badge-version" id="versionBadge">Version 1.0.56</span>
       <span class="badge badge-status">● Production Release</span>
     </div>
   </div>
@@ -405,7 +405,7 @@
   <!-- Download & Details Card -->
   <div class="release-card">
     <!-- Primary APK Download -->
-    <a href="https://siyainfotechsolar.github.io/siya-data/siya-solar-v1.0.55.apk" download="siya-solar-v1.0.55.apk"
+    <a href="https://siyainfotechsolar.github.io/siya-data/siya-solar-v1.0.56.apk" download="siya-solar-v1.0.56.apk"
       class="btn-download-primary" id="primaryDownloadBtn">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
         stroke-linecap="round" stroke-linejoin="round">
@@ -413,7 +413,7 @@
         <polyline points="7 10 12 15 17 10" />
         <line x1="12" y1="15" x2="12" y2="3" />
       </svg>
-      <span id="btnText">DOWNLOAD APK (v1.0.55)</span>
+      <span id="btnText">DOWNLOAD APK (v1.0.56)</span>
     </a>
 
     <!-- Secondary GitHub Release Link -->
@@ -443,7 +443,7 @@
         </div>
       </div>
       <div class="qr-box" id="qrCodeContainer" aria-label="QR Code for APK Download"></div>
-      <p class="qr-caption" id="qrCaption">Scan with your Android phone camera to download <strong>v1.0.55 APK</strong>
+      <p class="qr-caption" id="qrCaption">Scan with your Android phone camera to download <strong>v1.0.56 APK</strong>
         directly.</p>
       <div class="qr-actions">
         <button type="button" class="qr-action-btn" id="copyQrUrlBtn" onclick="copyCurrentQrLink()">📋 Copy
@@ -456,7 +456,7 @@
     <div class="meta-grid">
       <div class="meta-box">
         <div class="meta-label">Version</div>
-        <div class="meta-value" id="metaVersion">1.0.55 (Build 56)</div>
+        <div class="meta-value" id="metaVersion">1.0.56 (Build 57)</div>
       </div>
       <div class="meta-box">
         <div class="meta-label">Release Date</div>
@@ -475,12 +475,12 @@
     <!-- What's New -->
     <div class="changelog-section">
       <div class="changelog-title">
-        <span>✨</span> Highlights in v1.0.55
+        <span>✨</span> Highlights in v1.0.56
       </div>
       <ul class="changelog-list" id="changelogList">
-        <li><strong>📊 Output &amp; Input GST Totals + Accurate Settlement</strong> — Direct Output GST Total &amp; Input GST Total chips on Home Dashboard, plus unallocated Material Outward ITC credited across Settlement, Ledger &amp; Statements.</li>
-        <li><strong>☀️ PM Surya Ghar Quick Add Village &amp; Documents</strong> — Add new villages inline and upload customer documents directly while registering PM Surya Ghar customers.</li>
-        <li><strong>🔔 Centralized Notifications &amp; FCM Push</strong> — Live Notification Bell, Notification Centre, Role-Based alerts &amp; verified Firebase Android push notifications.</li>
+        <li><strong>☀️ Sub-Vendor PM Surya Ghar Portal</strong> — Sub-Vendors can add leads with multi-file PDF/Image upload, track live Office status, preview/download docs &amp; upload corrected documents.</li>
+        <li><strong>📋 Village Pending/Completed &amp; Failed Tracking</strong> — Added Registration Failed status, Village Reg Pending vs Reg Completed counts &amp; all 5 registration alerts.</li>
+        <li><strong>📊 Output &amp; Input GST Totals + Settlement Sync</strong> — Direct Output &amp; Input GST chips and unified ITC credit across Settlement &amp; Ledger.</li>
       </ul>
     </div>
 
@@ -502,13 +502,13 @@
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
   <script>
     const REPO = 'siyainfotechsolar/siya-data';
-    const DIRECT_APK = 'https://siyainfotechsolar.github.io/siya-data/siya-solar-v1.0.55.apk';
+    const DIRECT_APK = 'https://siyainfotechsolar.github.io/siya-data/siya-solar-v1.0.56.apk';
     const PAGE_URL = 'https://siyainfotechsolar.github.io/siya-data/';
 
     const primaryBtn = document.getElementById('primaryDownloadBtn');
     if (primaryBtn) {
       primaryBtn.href = DIRECT_APK;
-      primaryBtn.setAttribute('download', 'siya-solar-v1.0.55.apk');
+      primaryBtn.setAttribute('download', 'siya-solar-v1.0.56.apk');
     }
 
     let qrMode = 'apk';
@@ -526,7 +526,7 @@
       if (caption) {
         caption.innerHTML = qrMode === 'page'
           ? 'Scan to open the <strong>Siya Solar App Download Page</strong> on your phone.'
-          : 'Scan with your Android phone camera to download <strong>v1.0.55 APK</strong> directly.';
+          : 'Scan with your Android phone camera to download <strong>v1.0.56 APK</strong> directly.';
       }
 
       if (typeof qrcode === 'function') {
@@ -593,7 +593,7 @@
           URL.revokeObjectURL(url);
           const a = document.createElement('a');
           a.href = canvas.toDataURL('image/png');
-          a.download = 'siya-solar-v1.0.55-qr.png';
+          a.download = 'siya-solar-v1.0.56-qr.png';
           a.click();
         };
         img.src = url;
