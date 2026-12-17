@@ -959,10 +959,11 @@ class _SubVendorCompleteFinancialDashboardScreenState
     );
     final totalMaterialGst = unifiedForGst.totalInputGst;
     final totalEligibleItc = calc.totalEligibleItc;
+    final totalOutwardItc = s.totalOutwardInputGst;
     final activeMats = SubVendorFinancialEngine.filterActiveSiteMaterials(_materials, vendorId: widget.vendor.id);
     final activeSiteMatBreakdown = SubVendorFinancialEngine.classifySiteMaterialsGst(activeMats);
     final totalIneligibleGst = activeSiteMatBreakdown.totalIneligibleInputGst;
-    final estimatedGstDiff = SubVendorFinancialEngine.round2(totalCustomerOutputGst - totalEligibleItc);
+    final estimatedGstDiff = calc.netGstLiability;
 
     final approvedGstRecovery = s.totalApprovedGstRecovery;
     final actualGstRecoveryCollected = SubVendorFinancialEngine.sumPaise(
@@ -1091,7 +1092,7 @@ class _SubVendorCompleteFinancialDashboardScreenState
                     if (calc.directVendorPayments > 0)
                       _buildBannerFormulaChip('Direct Paid to SIYA', '+ ${_currency.format(calc.directVendorPayments)}', const Color(0xFFA7F3D0)),
                     _buildBannerFormulaChip('SIYA Fee (₹1,000/kW)', '- ${_currency.format(vendorCharges)}', const Color(0xFFFED7AA)),
-                    _buildBannerFormulaChip('Net GST Liability', '- ${_currency.format(calc.netGstLiability)}', const Color(0xFFFDE68A)),
+                    _buildBannerFormulaChip('Less: Net GST Payable', _currency.format(calc.netGstLiability), const Color(0xFFFDE68A)),
                     if (approvedGstRecovery > 0)
                       _buildBannerFormulaChip('Approved GST Recovery', '- ${_currency.format(approvedGstRecovery)}', const Color(0xFFFDE68A)),
                     if (otherExpenses > 0)
@@ -1168,8 +1169,10 @@ class _SubVendorCompleteFinancialDashboardScreenState
               _buildMetricCard('Customer Output GST', _currency.format(totalCustomerOutputGst), Icons.receipt_long, const Color(0xFF7C3AED)),
               _buildMetricCard('Material Input GST', _currency.format(totalMaterialGst), Icons.input, const Color(0xFF0284C7), subtitle: 'Site: ${_currency.format(unifiedForGst.siteGstTotal)} | Outward: ${_currency.format(unifiedForGst.outwardGstTotal)}'),
               _buildMetricCard('Site Allocated ITC', _currency.format(totalEligibleItc), Icons.assignment_turned_in, const Color(0xFF047857)),
+              if (totalOutwardItc > 0)
+                _buildMetricCard('Unallocated Outward ITC', _currency.format(totalOutwardItc), Icons.local_shipping_outlined, const Color(0xFF059669)),
               _buildMetricCard('Ineligible Input GST', _currency.format(totalIneligibleGst), Icons.block, const Color(0xFF64748B)),
-              _buildMetricCard('Estimated GST Difference', _currency.format(estimatedGstDiff), Icons.compare_arrows, const Color(0xFFB45309)),
+              _buildMetricCard('Net GST Payable (Output - All ITC)', _currency.format(estimatedGstDiff), Icons.compare_arrows, const Color(0xFFB45309)),
               _buildMetricCard('Approved Sub-Vendor Recovery', _currency.format(approvedGstRecovery), Icons.gavel, const Color(0xFF4C1D95)),
               _buildMetricCard('Actual GST Recovery Received', _currency.format(actualGstRecoveryCollected), Icons.check_circle, const Color(0xFF059669)),
             ],
@@ -1217,7 +1220,7 @@ class _SubVendorCompleteFinancialDashboardScreenState
                   if (calc.directAdvanceRefunds > 0)
                     _buildSettlementRow('Add: Direct Advance Refunds Received', '+ ${_currency.format(calc.directAdvanceRefunds)}', isPositive: true),
                   _buildSettlementRow('Less: SIYA Platform Charges (₹1,000/kW)', '- ${_currency.format(vendorCharges)}', isPositive: false),
-                  _buildSettlementRow('Less: Statutory Net GST Liability (70:30 - Eligible ITC)', '- ${_currency.format(calc.netGstLiability)}', isPositive: false),
+                  _buildSettlementRow('Less: Statutory Net GST Liability (70:30 - Combined ITC)', '- ${_currency.format(calc.netGstLiability)}', isPositive: false),
                   _buildSettlementRow('Less: Other Approved Site Expenses', '- ${_currency.format(otherExpenses)}', isPositive: false),
                   _buildSettlementRow('Less: Approved Contractual GST Recovery', '- ${_currency.format(approvedGstRecovery)}', isPositive: false),
                   _buildSettlementRow('Less: Previous Advances & Bank Payouts', '- ${_currency.format(previousPayments)}', isPositive: false),
@@ -2004,9 +2007,15 @@ class _SubVendorCompleteFinancialDashboardScreenState
     final totalMaterialGst = unifiedForGst.totalInputGst;
     final totalEligibleItc = s?.totalEligibleInputGst ??
         SubVendorFinancialEngine.classifySiteMaterialsGst(activeSiteMats).totalEligibleInputGst;
+    final totalOutwardItc = s?.totalOutwardInputGst ?? 0.0;
     final totalIneligibleGst =
         SubVendorFinancialEngine.classifySiteMaterialsGst(activeSiteMats).totalIneligibleInputGst;
-    final estimatedGstDiff = SubVendorFinancialEngine.round2(totalCustomerOutputGst - totalEligibleItc);
+    final estimatedGstDiff = s?.totalNetGstLiability ??
+        SubVendorFinancialEngine.round2(
+          (totalCustomerOutputGst - totalEligibleItc - totalOutwardItc) > 0
+              ? (totalCustomerOutputGst - totalEligibleItc - totalOutwardItc)
+              : 0.0,
+        );
 
     // Contractual Recoveries
     final approvedGstRecovery = s?.totalApprovedGstRecovery ??
@@ -2055,8 +2064,10 @@ class _SubVendorCompleteFinancialDashboardScreenState
               _buildMetricCard('Customer Output GST (70:30)', _currency.format(totalCustomerOutputGst), Icons.receipt_long, const Color(0xFF7C3AED)),
               _buildMetricCard('Material Input GST', _currency.format(totalMaterialGst), Icons.input, const Color(0xFF0284C7), subtitle: 'Site: ${_currency.format(unifiedForGst.siteGstTotal)} | Outward: ${_currency.format(unifiedForGst.outwardGstTotal)}'),
               _buildMetricCard('Site Allocated ITC', _currency.format(totalEligibleItc), Icons.assignment_turned_in, const Color(0xFF047857)),
+              if (totalOutwardItc > 0)
+                _buildMetricCard('Unallocated Outward ITC', _currency.format(totalOutwardItc), Icons.local_shipping_outlined, const Color(0xFF059669)),
               _buildMetricCard('Ineligible Input GST', _currency.format(totalIneligibleGst), Icons.block, const Color(0xFF64748B)),
-              _buildMetricCard('Estimated GST Difference', _currency.format(estimatedGstDiff), Icons.compare_arrows, const Color(0xFFB45309)),
+              _buildMetricCard('Net GST Payable (Output - All ITC)', _currency.format(estimatedGstDiff), Icons.compare_arrows, const Color(0xFFB45309)),
               _buildMetricCard('Approved Contractual Recovery', _currency.format(approvedGstRecovery), Icons.gavel, const Color(0xFF4C1D95)),
               _buildMetricCard('Actual Recovery Collected', _currency.format(actualGstRecoveryCollected), Icons.check_circle, const Color(0xFF059669)),
             ],
@@ -2438,13 +2449,18 @@ class _SubVendorCompleteFinancialDashboardScreenState
     final vendorCharges = calc.vendorCharges;
     final otherExpenses = calc.otherExpenses;
 
-    // Statutory Net GST Liability (70:30 Output GST on quotation - Eligible Material Input GST Credit)
+    // Statutory Net GST Liability (70:30 Output GST on quotation - Combined Material & Outward ITC)
+    final activeForGst = SubVendorFinancialEngine.filterActiveAssignments(
+      _assignments,
+      vendorId: widget.vendor.id,
+    );
     final totalCustomerOutputGst = calc.totalCustomerOutputGst;
-    final totalGoodTaxable70 = _assignments.fold<double>(0.0, (acc, a) => acc + a.gstBreakdown.taxable70);
-    final totalGoodsGst5 = _assignments.fold<double>(0.0, (acc, a) => acc + a.gstBreakdown.gst5);
-    final totalServicesTaxable30 = _assignments.fold<double>(0.0, (acc, a) => acc + a.gstBreakdown.taxable30);
-    final totalServicesGst18 = _assignments.fold<double>(0.0, (acc, a) => acc + a.gstBreakdown.gst18);
+    final totalGoodTaxable70 = activeForGst.fold<double>(0.0, (acc, a) => acc + a.gstBreakdown.taxable70);
+    final totalGoodsGst5 = activeForGst.fold<double>(0.0, (acc, a) => acc + a.gstBreakdown.gst5);
+    final totalServicesTaxable30 = activeForGst.fold<double>(0.0, (acc, a) => acc + a.gstBreakdown.taxable30);
+    final totalServicesGst18 = activeForGst.fold<double>(0.0, (acc, a) => acc + a.gstBreakdown.gst18);
     final totalEligibleItc = calc.totalEligibleItc;
+    final totalOutwardItc = s.totalOutwardInputGst;
     final netGstLiability = calc.netGstLiability;
 
     final approvedGstRecovery = calc.approvedGstRecovery;
@@ -2490,7 +2506,9 @@ class _SubVendorCompleteFinancialDashboardScreenState
                   _buildSettlementRow('  • 70% Goods Taxable (${_currency.format(totalGoodTaxable70)}) @ 5% GST', _currency.format(totalGoodsGst5)),
                   _buildSettlementRow('  • 30% Services Taxable (${_currency.format(totalServicesTaxable30)}) @ 18% GST', _currency.format(totalServicesGst18)),
                   _buildSettlementRow('Total Customer Statutory Output GST (70:30)', _currency.format(totalCustomerOutputGst), isBold: true),
-                  _buildSettlementRow('Less: Eligible Material Input GST Credit (ITC)', '- ${_currency.format(totalEligibleItc)}', isPositive: false),
+                  _buildSettlementRow('Less: Site-Allocated Input GST Credit (ITC)', '- ${_currency.format(totalEligibleItc)}', isPositive: false),
+                  if (totalOutwardItc > 0)
+                    _buildSettlementRow('Less: Unallocated Material Outward ITC', '- ${_currency.format(totalOutwardItc)}', isPositive: false),
                   const Divider(height: 16),
                   _buildSettlementRow('Statutory Net GST Payable to Govt (Deducted from Settlement Below)', _currency.format(netGstLiability), isBold: true),
                 ],
@@ -2537,7 +2555,7 @@ class _SubVendorCompleteFinancialDashboardScreenState
                   if (calc.directAdvanceRefunds > 0)
                     _buildSettlementRow('Add: Direct Advance Refunds Received', '+ ${_currency.format(calc.directAdvanceRefunds)}', isPositive: true),
                   _buildSettlementRow('Less: SIYA Vendor Charges (₹1,000/kW)', '- ${_currency.format(vendorCharges)}', isPositive: false),
-                  _buildSettlementRow('Less: Statutory Net GST Liability (70:30 Rule - Eligible ITC)', '- ${_currency.format(netGstLiability)}', isPositive: false),
+                  _buildSettlementRow('Less: Statutory Net GST Liability (70:30 Rule - Combined ITC)', '- ${_currency.format(netGstLiability)}', isPositive: false),
                   if (approvedGstRecovery > 0)
                     _buildSettlementRow('Less: Approved Contractual GST Recovery', '- ${_currency.format(approvedGstRecovery)}', isPositive: false),
                   if (otherExpenses > 0)
@@ -2974,6 +2992,7 @@ class _SubVendorCompleteFinancialDashboardScreenState
       case 'Customer Collection':
       case 'Material Return':
       case 'Sub-Vendor Payment Credit':
+      case 'Input GST Credit (ITC)':
         return const Color(0xFF047857);
       case 'Material Outward':
       case 'Material Issue':

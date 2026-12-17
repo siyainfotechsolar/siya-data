@@ -287,6 +287,10 @@ class SubVendorLedgerBuilder {
     }
 
     // 3. SIYA Platform Charges (DEBITS) & 4. Statutory Net GST Liability (DEBITS)
+    int sumSiteOutputGstP = 0;
+    int sumSiteEligibleItcP = 0;
+    int sumSiteNetGstDebitedP = 0;
+
     for (final a in targetAssignments) {
       // SIYA Platform fee (Installed Capacity × Rate per kW)
       final charges = a.siteCapacityKw * a.ratePerKw;
@@ -343,6 +347,10 @@ class SubVendorLedgerBuilder {
       final netGst = (outputGst7030 - mEligibleItc) > 0
           ? SubVendorFinancialEngine.round2(outputGst7030 - mEligibleItc)
           : 0.0;
+
+      sumSiteOutputGstP += SubVendorFinancialEngine.toPaise(outputGst7030);
+      sumSiteEligibleItcP += SubVendorFinancialEngine.toPaise(mEligibleItc);
+      sumSiteNetGstDebitedP += SubVendorFinancialEngine.toPaise(netGst);
 
       if (netGst > 0) {
         rawEntries.add(
@@ -420,6 +428,9 @@ class SubVendorLedgerBuilder {
     // 6B. Material Outward Entries (DEBITS - Maal Dila) & Manual Account Ledger Payments (CREDITS/DEBITS)
     final Set<String> rawOutwardKeys = {};
     final Set<String> rawOutwardIds = {};
+    int unallocOutwardGstP = 0;
+    DateTime? latestUnallocOutwardDate;
+
     for (final out in dedupOutwards) {
       if (vendorId.isNotEmpty && out.vendorId != vendorId) continue;
       if (!out.isActive) continue;
@@ -429,10 +440,23 @@ class SubVendorLedgerBuilder {
       if (out.id.isNotEmpty) rawOutwardIds.add(out.id);
       final outKey = '${out.vendorId}::${out.outwardNumber.trim().toUpperCase()}';
       if (out.outwardNumber.trim().isNotEmpty) rawOutwardKeys.add(outKey);
+
+      final normalizedOutDate = SubVendorFinancialEngine.normalizeDate(out.outwardDate);
+      if (!out.isSiteAllocated) {
+        final outGst = out.items.isNotEmpty
+            ? SubVendorFinancialEngine.calculateOutwardTotals(out.items).totalGst
+            : out.totalGst;
+        unallocOutwardGstP += SubVendorFinancialEngine.toPaise(outGst);
+        if (latestUnallocOutwardDate == null ||
+            normalizedOutDate.isAfter(latestUnallocOutwardDate)) {
+          latestUnallocOutwardDate = normalizedOutDate;
+        }
+      }
+
       rawEntries.add(
         SubVendorLedgerEntry(
           id: 'outward_${out.id}',
-          date: SubVendorFinancialEngine.normalizeDate(out.outwardDate),
+          date: normalizedOutDate,
           voucherType: 'Material Outward',
           particulars: 'Material Outward (${out.totalItems} items, Qty: ${out.totalQuantity.toStringAsFixed(1)}) - ${out.outwardNumber}',
           siteName: out.customerName,
@@ -445,6 +469,30 @@ class SubVendorLedgerBuilder {
           remarks: out.remarks,
         ),
       );
+    }
+
+    // Credit back Unallocated Material Outward Input GST (and any cross-site ITC offset)
+    // when viewing the consolidated vendor ledger so Net GST matches VendorFinancialSummary.totalNetGstLiability.
+    if (filterAssignmentId == null && sumSiteNetGstDebitedP > 0) {
+      final rawVendorNetGstP =
+          sumSiteOutputGstP - (sumSiteEligibleItcP + unallocOutwardGstP);
+      final resolvedVendorNetGstP = rawVendorNetGstP > 0 ? rawVendorNetGstP : 0;
+      final itcOffsetCreditP = sumSiteNetGstDebitedP - resolvedVendorNetGstP;
+      if (itcOffsetCreditP > 0) {
+        rawEntries.add(
+          SubVendorLedgerEntry(
+            id: 'unalloc_outward_itc_${vendorId.isNotEmpty ? vendorId : "all"}',
+            date: latestUnallocOutwardDate ?? DateTime.now(),
+            voucherType: 'Input GST Credit (ITC)',
+            particulars: 'Unallocated Material Outward Input GST Credit (ITC Offset against Output GST)',
+            referenceNo: 'GST-ITC',
+            paymentMode: 'Tax Credit',
+            credit: SubVendorFinancialEngine.fromPaise(itcOffsetCreditP),
+            debit: 0.0,
+            remarks: 'Centralized ITC Reconciliation',
+          ),
+        );
+      }
     }
 
     if (filterAssignmentId == null) {

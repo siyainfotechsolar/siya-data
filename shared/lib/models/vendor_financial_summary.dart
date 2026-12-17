@@ -479,7 +479,7 @@ class VendorFinancialSummary {
     int loanCredP = 0, loanPendP = 0, custOutP = 0;
     int m5TaxP = 0, m5GstP = 0, m18TaxP = 0, m18GstP = 0, mOtherTotP = 0;
     int mEligibleItcP = 0, mTotalMatP = 0, mTaxableTotP = 0;
-    int chargesP = 0, expensesP = 0, netGstP = 0, gstRecovP = 0;
+    int chargesP = 0, expensesP = 0, gstRecovP = 0;
     int outGstP = 0, outGst5P = 0, outGst18P = 0;
 
     final siteDetails = <SiteFinancialDetail>[];
@@ -537,7 +537,6 @@ class VendorFinancialSummary {
 
       chargesP += SubVendorFinancialEngine.toPaise(detail.vendorCharges);
       expensesP += SubVendorFinancialEngine.toPaise(detail.otherExpenses);
-      netGstP += SubVendorFinancialEngine.toPaise(detail.netGstLiability);
       outGstP += SubVendorFinancialEngine.toPaise(detail.outputGstLiability);
       outGst5P += SubVendorFinancialEngine.toPaise(detail.goodsGst5);
       outGst18P += SubVendorFinancialEngine.toPaise(detail.servicesGst18);
@@ -571,6 +570,15 @@ class VendorFinancialSummary {
     final settlementP = chargesP + expensesP;
     final outstandingP = settlementP - totalPaidP;
 
+    // Vendor-level Statutory Net GST Liability =
+    // max(0, Total 70:30 Output GST - Combined Input GST [Site ITC + Unallocated Material Outward ITC]).
+    // Keeps Net GST consistent with estimatedNetGstPayable and prevents double-charging
+    // GST already included in unallocated Material Outward debits.
+    final int outwardInputGstP = SubVendorFinancialEngine.toPaise(resolvedOutwardGst);
+    final int combinedInputGstP = mEligibleItcP + outwardInputGstP;
+    final int rawVendorNetGstP = outGstP - combinedInputGstP;
+    final int resolvedNetGstP = rawVendorNetGstP > 0 ? rawVendorNetGstP : 0;
+
     return VendorFinancialSummary(
       vendorId: vendorId,
       vendorCode: vendorCode,
@@ -597,7 +605,7 @@ class VendorFinancialSummary {
       totalMaterialTaxable: SubVendorFinancialEngine.fromPaise(mTaxableTotP),
       totalEligibleInputGst: SubVendorFinancialEngine.fromPaise(mEligibleItcP),
       totalMaterialCost: SubVendorFinancialEngine.fromPaise(mTotalMatP),
-      totalNetGstLiability: SubVendorFinancialEngine.fromPaise(netGstP),
+      totalNetGstLiability: SubVendorFinancialEngine.fromPaise(resolvedNetGstP),
       totalApprovedGstRecovery: SubVendorFinancialEngine.fromPaise(gstRecovP),
       totalOutputGst: SubVendorFinancialEngine.fromPaise(outGstP),
       totalOutputGst5On70: SubVendorFinancialEngine.fromPaise(outGst5P),

@@ -2011,6 +2011,86 @@ void main() {
       expect(res.outwardGstTotal, closeTo(1500.0 + 2268.0, 0.01));
       expect(res.totalInputGst, closeTo(6750.0 + 1500.0 + 2268.0, 0.01));
     });
+
+    test('VendorFinancialSummary & SubVendorLedgerBuilder deduct unallocated Material Outward ITC from Net GST Liability', () {
+      const vid = 'vnd-unalloc-itc';
+      final site = VendorSiteAssignment(
+        id: 'asg-unalloc-1',
+        vendorId: vid,
+        customerId: 'cust-1',
+        customerName: 'Site Alpha',
+        consumerNo: 'CN-1001',
+        assignedDate: DateTime(2026, 11, 1),
+        siteCapacityKw: 3.5,
+        ratePerKw: 1000.0,
+        vendorCharges: 3500.0,
+        quotationTotalAmount: 200000.0,
+        totalCustomerSiteAmount: 200000.0,
+        totalCustomerReceived: 120000.0,
+        status: 'Assigned',
+      );
+      final directSiteMat = VendorMaterialTransaction.create(
+        assignmentId: site.id,
+        vendorId: vid,
+        customerId: site.customerId,
+        transactionType: 'ISSUE',
+        transactionDate: DateTime(2026, 11, 5),
+        itemName: 'tata 3.5kw kit',
+        itemCategory: 'SOLAR_PANEL',
+        quantity: 1,
+        unitRate: 135000.0,
+        gstRate: 5.0, // GST = 6750.0
+      );
+      final unallocOutward = SubVendorMaterialOutward(
+        id: 'out-unalloc-1',
+        outwardNumber: 'OUT-20261210-0001',
+        vendorId: vid,
+        vendorName: 'Dhanshree solar',
+        outwardDate: DateTime(2026, 12, 10),
+        totalItems: 1,
+        totalQuantity: 10,
+        subtotal: 80000.0,
+        totalGst: 4000.0,
+        totalValue: 84000.0,
+        status: 'Active',
+      );
+
+      final summary = VendorFinancialSummary.compute(
+        vendorId: vid,
+        vendorCode: 'SIYA-VND',
+        vendorName: 'Dhanshree solar',
+        assignments: [site],
+        allMaterials: [directSiteMat],
+        allPayouts: const [],
+        materialOutwards: [unallocOutward],
+      );
+
+      // Output GST (70:30 on 2,00,000) = 15,819.21
+      // Combined Input GST = 6,750.00 (site) + 4,000.00 (unallocated outward) = 10,750.00
+      // Net GST Liability = 15,819.21 - 10,750.00 = 5,069.21 (NOT 9,069.21)
+      expect(summary.totalOutputGst, closeTo(15819.21, 0.01));
+      expect(summary.totalEligibleInputGst, closeTo(6750.0, 0.01));
+      expect(summary.totalOutwardInputGst, closeTo(4000.0, 0.01));
+      expect(summary.totalCombinedInputGst, closeTo(10750.0, 0.01));
+      expect(summary.totalNetGstLiability, equals(summary.estimatedNetGstPayable));
+      expect(summary.totalNetGstLiability, closeTo(5069.21, 0.01));
+
+      final ledger = SubVendorLedgerBuilder.buildLedger(
+        vendorId: vid,
+        vendorName: 'Dhanshree solar',
+        vendorCode: 'SIYA-VND',
+        assignments: [site],
+        materials: [directSiteMat],
+        payouts: const [],
+        customerPayments: const [],
+        materialOutwards: [unallocOutward],
+      );
+      expect(
+        ledger.entries.any((e) => e.voucherType == 'Input GST Credit (ITC)' && (e.credit - 4000.0).abs() < 0.01),
+        isTrue,
+      );
+      expect(ledger.closingBalance, equals(summary.netSettlementPayable));
+    });
   });
 }
 

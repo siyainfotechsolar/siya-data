@@ -784,7 +784,7 @@ class SubVendorPdfService {
                         if (summary.totalOutwardInputGst > 0)
                           _subSummary(
                             'Unalloc. Outward ITC:',
-                            _currency.format(summary.totalOutwardInputGst),
+                            '- ${_currency.format(summary.totalOutwardInputGst)}',
                           ),
                         _subSummary('Statutory Net GST:', _currency.format(summary.totalNetGstLiability), isBold: true),
                       ],
