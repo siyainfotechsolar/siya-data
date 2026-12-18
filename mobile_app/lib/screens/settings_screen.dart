@@ -149,7 +149,7 @@ class MobileSettingsScreen extends StatelessWidget {
           const SizedBox(height: 18),
 
           // Section 3: About
-          _buildSectionHeader('ABOUT SIYA SOLAR'),
+          _buildSectionHeader('ABOUT SIYA ONE'),
           Card(
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             child: Column(
@@ -164,7 +164,7 @@ class MobileSettingsScreen extends StatelessWidget {
                     child: Icon(Icons.solar_power_rounded, color: theme.colorScheme.primary, size: 22),
                   ),
                   title: const Text(
-                    'Siya Solar Connect',
+                    'SIYA ONE',
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                   ),
                   subtitle: const Text(

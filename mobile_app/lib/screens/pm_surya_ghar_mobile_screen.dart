@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:siya_shared/siya_shared.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/pm_surya_ghar_service.dart';
+import '../services/supabase_service.dart';
 import 'pm_customer_detail_mobile_screen.dart';
 import 'pm_customer_form_mobile_screen.dart';
 
@@ -12,6 +13,9 @@ class PmSuryaGharMobileScreen extends StatefulWidget {
   final bool isSubVendor;
   final String? subVendorId;
   final String? subVendorName;
+  final bool isSalesPerson;
+  final String? salesPersonId;
+  final String? salesPersonName;
   final List<PmSuryaGharRegistration>? preloadedRegistrations;
   final List<PmBranch>? preloadedBranches;
   final List<PmVillage>? preloadedVillages;
@@ -25,6 +29,9 @@ class PmSuryaGharMobileScreen extends StatefulWidget {
     this.isSubVendor = false,
     this.subVendorId,
     this.subVendorName,
+    this.isSalesPerson = false,
+    this.salesPersonId,
+    this.salesPersonName,
     this.preloadedRegistrations,
     this.preloadedBranches,
     this.preloadedVillages,
@@ -71,6 +78,19 @@ class _PmSuryaGharMobileScreenState extends State<PmSuryaGharMobileScreen>
     return widget.isSubVendor || r == 'sub_vendor' || r == 'vendor';
   }
 
+  bool get _isSalesPerson {
+    final r = widget.userRole.toLowerCase();
+    return widget.isSalesPerson || r == 'sales' || r == 'sales_person';
+  }
+
+  String? get _effectiveSalesPersonId =>
+      widget.salesPersonId ??
+      widget.userProfile?['id']?.toString() ??
+      SupabaseService.currentUser?.id;
+
+  String? get _effectiveSalesPersonName =>
+      widget.salesPersonName ?? widget.userProfile?['full_name']?.toString();
+
   bool get _canEdit {
     if (_isAdmin) return true;
     if (_isSubVendor) return false;
@@ -85,11 +105,24 @@ class _PmSuryaGharMobileScreenState extends State<PmSuryaGharMobileScreen>
     return widget.userRole.toLowerCase() != 'viewer';
   }
 
-  bool get _canAddLead => _canEdit || _isSubVendor;
+  bool get _canManageOfficialStatus => _canEdit && !_isSubVendor && !_isSalesPerson;
+
+  bool get _canAddLead => _canEdit || _isSubVendor || _isSalesPerson;
 
   List<PmSuryaGharRegistration> get _scopedRegistrations {
     if (_isSubVendor && widget.subVendorId != null && widget.subVendorId!.isNotEmpty) {
       return _registrations.where((r) => r.subVendorId == widget.subVendorId).toList();
+    }
+    if (_isSalesPerson) {
+      final spId = _effectiveSalesPersonId;
+      if (spId != null && spId.isNotEmpty) {
+        return _registrations
+            .where((r) =>
+                r.salesPersonId == spId ||
+                r.createdBy == spId ||
+                r.assignedStaffId == spId)
+            .toList();
+      }
     }
     return _registrations;
   }
@@ -180,6 +213,9 @@ class _PmSuryaGharMobileScreenState extends State<PmSuryaGharMobileScreen>
           isSubVendor: _isSubVendor,
           subVendorId: widget.subVendorId,
           subVendorName: widget.subVendorName,
+          isSalesPerson: _isSalesPerson,
+          salesPersonId: _effectiveSalesPersonId,
+          salesPersonName: _effectiveSalesPersonName,
         ),
       ),
     );
@@ -351,7 +387,7 @@ class _PmSuryaGharMobileScreenState extends State<PmSuryaGharMobileScreen>
           ? FloatingActionButton.extended(
               onPressed: _openAddLeadForm,
               icon: const Icon(Icons.person_add_alt_1_rounded),
-              label: Text(_isSubVendor ? 'Add Lead' : 'Add Customer'),
+              label: Text(_isSalesPerson ? 'Add New Lead' : (_isSubVendor ? 'Add Lead' : 'Add Customer')),
             )
           : null,
       body: _isLoading
@@ -438,11 +474,11 @@ class _PmSuryaGharMobileScreenState extends State<PmSuryaGharMobileScreen>
           ),
           const SizedBox(height: 14),
           Text(
-            _isSubVendor ? 'MY PM SURYA GHAR LEADS' : 'REGISTRATION SUMMARY',
+            (_isSubVendor || _isSalesPerson) ? 'MY PM SURYA GHAR LEADS' : 'REGISTRATION SUMMARY',
             style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 0.8),
           ),
           const SizedBox(height: 8),
-          if (_isSubVendor)
+          if (_isSubVendor || _isSalesPerson)
             GridView.count(
               crossAxisCount: 2,
               shrinkWrap: true,
@@ -463,6 +499,10 @@ class _PmSuryaGharMobileScreenState extends State<PmSuryaGharMobileScreen>
                     () => _jumpToCustomers(const PmSearchFilters(registrationStatus: PmRegistrationStatus.registeredSuccessfully))),
                 _statTile('Registration Failed', summary.registrationFailed, const Color(0xFFB91C1C),
                     () => _jumpToCustomers(const PmSearchFilters(registrationStatus: PmRegistrationStatus.registrationFailed))),
+                _statTile('Correction Required', summary.correctionRequired, const Color(0xFFE11D48),
+                    () => _jumpToCustomers(const PmSearchFilters(registrationStatus: PmRegistrationStatus.correctionRequired))),
+                _statTile('On Hold', summary.onHold, const Color(0xFFB45309),
+                    () => _jumpToCustomers(const PmSearchFilters(registrationStatus: PmRegistrationStatus.onHold))),
               ],
             )
           else
@@ -492,6 +532,8 @@ class _PmSuryaGharMobileScreenState extends State<PmSuryaGharMobileScreen>
                     () => _jumpToCustomers(const PmSearchFilters(registrationStatus: PmRegistrationStatus.registrationFailed))),
                 _statTile('Correction Req.', summary.correctionRequired, const Color(0xFFE11D48),
                     () => _jumpToCustomers(const PmSearchFilters(registrationStatus: PmRegistrationStatus.correctionRequired))),
+                _statTile('On Hold', summary.onHold, const Color(0xFFB45309),
+                    () => _jumpToCustomers(const PmSearchFilters(registrationStatus: PmRegistrationStatus.onHold))),
               ],
             ),
           const SizedBox(height: 16),
@@ -748,8 +790,10 @@ class _PmSuryaGharMobileScreenState extends State<PmSuryaGharMobileScreen>
                                 branches: _branches,
                                 villages: _villages,
                                 staffList: _staffList,
-                                canEdit: _canEdit,
+                                canEdit: _canAddLead,
+                                canManageOfficialStatus: _canManageOfficialStatus,
                                 isSubVendor: _isSubVendor,
+                                isSalesPerson: _isSalesPerson,
                               ),
                             ),
                           );
@@ -760,21 +804,29 @@ class _PmSuryaGharMobileScreenState extends State<PmSuryaGharMobileScreen>
                             Expanded(
                               child: Text('${r.customerName} (${r.consumerNo})', style: const TextStyle(fontWeight: FontWeight.bold)),
                             ),
-                            if (!_isSubVendor && r.isSubVendorLead)
+                            if (!_isSubVendor && (r.isSubVendorLead || r.isSalesPersonLead))
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFF7C3AED).withValues(alpha: 0.12),
+                                  color: (r.isSubVendorLead ? const Color(0xFF7C3AED) : const Color(0xFF0284C7))
+                                      .withValues(alpha: 0.12),
                                   borderRadius: BorderRadius.circular(8),
                                 ),
-                                child: const Text(
-                                  'Sub Vendor',
-                                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF7C3AED)),
+                                child: Text(
+                                  r.isSubVendorLead ? 'Sub Vendor' : 'Sales Person',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                    color: r.isSubVendorLead ? const Color(0xFF7C3AED) : const Color(0xFF0284C7),
+                                  ),
                                 ),
                               ),
                           ],
                         ),
-                        subtitle: Text('${r.villageName} • ${r.systemCapacity} • ${r.paymentType} • Docs: ${r.documentCompletionStatus}'),
+                        subtitle: Text(
+                          '${r.villageName} • ${r.systemCapacity} • ${r.paymentType} • Docs: ${r.documentCompletionStatus}'
+                          '${(r.remarks != null && r.remarks!.isNotEmpty) ? '\nRemarks: ${r.remarks}' : ''}',
+                        ),
                         trailing: Chip(
                           label: Text(r.registrationStatus, style: TextStyle(color: c, fontSize: 10, fontWeight: FontWeight.bold)),
                           visualDensity: VisualDensity.compact,

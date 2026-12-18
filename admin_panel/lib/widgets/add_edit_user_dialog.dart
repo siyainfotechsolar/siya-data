@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:siya_shared/siya_shared.dart';
 import '../models/user_profile.dart';
 import '../models/app_module_permission.dart';
+import '../services/pm_surya_ghar_service.dart';
 import '../services/user_management_service.dart';
 
 class AddEditUserDialog extends StatefulWidget {
@@ -32,6 +34,9 @@ class _AddEditUserDialogState extends State<AddEditUserDialog> with SingleTicker
   late String _selectedRole;
   late String _selectedStatus;
   late Map<String, List<String>> _permissions;
+  List<PmBranch> _branches = [];
+  Set<String> _selectedBranchIds = {};
+  bool _loadingBranches = false;
   bool _isSaving = false;
   String? _errorMessage;
 
@@ -65,6 +70,28 @@ class _AddEditUserDialogState extends State<AddEditUserDialog> with SingleTicker
     _permissions = u != null
         ? Map<String, List<String>>.from(u.permissions.map((k, v) => MapEntry(k, List<String>.from(v))))
         : UserRole.defaultPermissions(_selectedRole);
+    _loadBranchAssignments();
+  }
+
+  Future<void> _loadBranchAssignments() async {
+    setState(() => _loadingBranches = true);
+    try {
+      final branches = await PmSuryaGharService.repo.fetchBranches(activeOnly: true);
+      Set<String> assigned = {};
+      if (widget.user != null) {
+        final access = await PmSuryaGharService.repo.fetchStaffBranchAccess(widget.user!.id);
+        assigned = access.map((e) => e.branchId).toSet();
+      }
+      if (mounted) {
+        setState(() {
+          _branches = branches;
+          _selectedBranchIds = assigned;
+          _loadingBranches = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loadingBranches = false);
+    }
   }
 
   @override
@@ -119,9 +146,10 @@ class _AddEditUserDialogState extends State<AddEditUserDialog> with SingleTicker
     });
 
     try {
+      String? targetUserId = widget.user?.id;
       if (widget.user == null) {
         // Create new user
-        await UserManagementService.createUser(
+        targetUserId = await UserManagementService.createUser(
           fullName: _nameCtrl.text.trim(),
           mobile: _mobileCtrl.text.trim(),
           email: _emailCtrl.text.trim(),
@@ -149,6 +177,15 @@ class _AddEditUserDialogState extends State<AddEditUserDialog> with SingleTicker
         );
       }
 
+      if (targetUserId != null && targetUserId.isNotEmpty && _branches.isNotEmpty) {
+        try {
+          await PmSuryaGharService.repo.setStaffBranches(
+            userId: targetUserId,
+            branchIds: _selectedBranchIds.toList(),
+          );
+        } catch (_) {}
+      }
+
       if (mounted) {
         widget.onSaved();
         Navigator.of(context).pop();
@@ -174,6 +211,110 @@ class _AddEditUserDialogState extends State<AddEditUserDialog> with SingleTicker
           _errorMessage = msg;
         });
       }
+    }
+  }
+
+  Future<void> _handleAdminSetPasswordDialog() async {
+    final user = widget.user;
+    if (user == null) return;
+    final passCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+    String? dialogErr;
+    bool saving = false;
+
+    final updated = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: Text('Reset Password: ${user.fullName ?? user.email}'),
+          content: SizedBox(
+            width: 380,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Set a new password (min 6 characters). Stored encrypted in authentication.',
+                  style: TextStyle(fontSize: 12.5, color: Colors.grey),
+                ),
+                const SizedBox(height: 12),
+                if (dialogErr != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(dialogErr!, style: const TextStyle(color: Colors.red, fontSize: 12)),
+                  ),
+                TextField(
+                  controller: passCtrl,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'New Password *',
+                    prefixIcon: Icon(Icons.lock_outline),
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: confirmCtrl,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Confirm Password *',
+                    prefixIcon: Icon(Icons.lock_reset),
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: saving ? null : () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton.icon(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final p1 = passCtrl.text.trim();
+                      final p2 = confirmCtrl.text.trim();
+                      if (p1.length < 6) {
+                        setS(() => dialogErr = 'Password must be at least 6 characters.');
+                        return;
+                      }
+                      if (p1 != p2) {
+                        setS(() => dialogErr = 'Passwords do not match.');
+                        return;
+                      }
+                      setS(() {
+                        saving = true;
+                        dialogErr = null;
+                      });
+                      try {
+                        await UserManagementService.setUserPassword(
+                          user.id,
+                          p1,
+                          targetUserName: user.fullName ?? user.email,
+                        );
+                        if (ctx.mounted) Navigator.pop(ctx, true);
+                      } catch (e) {
+                        setS(() {
+                          saving = false;
+                          dialogErr = e.toString().replaceAll('Exception: ', '');
+                        });
+                      }
+                    },
+              icon: const Icon(Icons.check, size: 16),
+              label: const Text('Update Password'),
+            ),
+          ],
+        ),
+      ),
+    );
+    passCtrl.dispose();
+    confirmCtrl.dispose();
+
+    if (updated == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Password reset successfully for ${user.fullName ?? user.email}.'),
+          backgroundColor: Colors.green,
+        ),
+      );
     }
   }
 
@@ -314,10 +455,21 @@ class _AddEditUserDialogState extends State<AddEditUserDialog> with SingleTicker
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 if (!isNew)
-                  OutlinedButton.icon(
-                    onPressed: _handleSendResetLink,
-                    icon: const Icon(Icons.lock_reset, size: 16),
-                    label: const Text('Send Password Reset Link'),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      FilledButton.tonalIcon(
+                        onPressed: _handleAdminSetPasswordDialog,
+                        icon: const Icon(Icons.password_rounded, size: 16),
+                        label: const Text('Set / Reset Password'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _handleSendResetLink,
+                        icon: const Icon(Icons.email_outlined, size: 16),
+                        label: const Text('Email Reset Link'),
+                      ),
+                    ],
                   )
                 else
                   const SizedBox(),
@@ -400,16 +552,21 @@ class _AddEditUserDialogState extends State<AddEditUserDialog> with SingleTicker
               Expanded(
                 child: TextFormField(
                   controller: _emailCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Email Address *',
+                  decoration: InputDecoration(
+                    labelText: isNew ? 'Email (or auto from Login ID)' : 'Email Address *',
                     hintText: 'staff@siyasolar.com',
-                    prefixIcon: Icon(Icons.email_outlined),
-                    border: OutlineInputBorder(),
+                    prefixIcon: const Icon(Icons.email_outlined),
+                    border: const OutlineInputBorder(),
                   ),
                   keyboardType: TextInputType.emailAddress,
                   validator: (v) {
-                    if (v == null || v.trim().isEmpty) return 'Email is required';
-                    if (!v.contains('@') || !v.contains('.')) return 'Enter valid email';
+                    final val = (v ?? '').trim();
+                    final emp = _employeeIdCtrl.text.trim();
+                    if (val.isEmpty) {
+                      if (isNew && emp.isNotEmpty) return null;
+                      return 'Enter Email or Login ID';
+                    }
+                    if (val.contains('@') && !val.contains('.')) return 'Enter valid email';
                     return null;
                   },
                 ),
@@ -440,13 +597,13 @@ class _AddEditUserDialogState extends State<AddEditUserDialog> with SingleTicker
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Employee / Staff ID
+              // Login ID / Employee ID
               Expanded(
                 child: TextFormField(
                   controller: _employeeIdCtrl,
                   decoration: const InputDecoration(
-                    labelText: 'Employee / Staff ID',
-                    hintText: 'e.g. SIYA-104',
+                    labelText: 'Login ID / Employee Code *',
+                    hintText: 'e.g. SIYA-104 or SALES-01',
                     prefixIcon: Icon(Icons.badge_outlined),
                     border: OutlineInputBorder(),
                   ),
@@ -529,6 +686,66 @@ class _AddEditUserDialogState extends State<AddEditUserDialog> with SingleTicker
               border: OutlineInputBorder(),
             ),
           ),
+          if (_selectedRole.toLowerCase() != UserRole.admin &&
+              _selectedRole.toLowerCase() != UserRole.superAdmin) ...[
+            const SizedBox(height: 16),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: theme.colorScheme.outlineVariant),
+                color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.25),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.account_tree_outlined, size: 18, color: theme.colorScheme.primary),
+                      const SizedBox(width: 8),
+                      const Text(
+                        'Assigned Branches (PM Surya Ghar & Operations)',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  if (_loadingBranches)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 8),
+                      child: LinearProgressIndicator(minHeight: 2),
+                    )
+                  else if (_branches.isEmpty)
+                    const Text(
+                      'No active branches configured yet.',
+                      style: TextStyle(fontSize: 12, color: Colors.grey),
+                    )
+                  else
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: _branches.map((b) {
+                        final selected = _selectedBranchIds.contains(b.id);
+                        return FilterChip(
+                          selected: selected,
+                          label: Text('${b.name} (${b.discomName})', style: const TextStyle(fontSize: 12)),
+                          onSelected: (val) {
+                            setState(() {
+                              if (val) {
+                                _selectedBranchIds.add(b.id);
+                              } else {
+                                _selectedBranchIds.remove(b.id);
+                              }
+                            });
+                          },
+                        );
+                      }).toList(),
+                    ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );

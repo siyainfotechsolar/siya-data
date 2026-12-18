@@ -25,6 +25,9 @@ class PmCustomerFormDialog extends StatefulWidget {
   final List<PmBranch> branches;
   final List<PmVillage> villages;
   final List<PmStaffOption> staffList;
+  final bool isSalesPerson;
+  final String? salesPersonId;
+  final String? salesPersonName;
   final VoidCallback onSaved;
   final ValueChanged<PmVillage>? onVillageAdded;
 
@@ -34,6 +37,9 @@ class PmCustomerFormDialog extends StatefulWidget {
     required this.branches,
     required this.villages,
     required this.staffList,
+    this.isSalesPerson = false,
+    this.salesPersonId,
+    this.salesPersonName,
     required this.onSaved,
     this.onVillageAdded,
   });
@@ -68,6 +74,8 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
   String? _selectedBranchId;
   String? _selectedVillageId;
   String? _selectedStaffId;
+  String? _selectedSalesPersonId;
+  String _sourceType = PmLeadSource.office;
   late List<PmVillage> _allVillages;
   String _selectedCapacityOption = '3kW';
   String _paymentType = PmPaymentType.notDecided;
@@ -121,6 +129,12 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
             : '');
     _villageNameCtrl = TextEditingController(text: initialVillageName);
     _selectedStaffId = r?.assignedStaffId;
+    _sourceType = widget.isSalesPerson
+        ? PmLeadSource.salesPerson
+        : (r?.sourceType ?? PmLeadSource.office);
+    _selectedSalesPersonId = widget.isSalesPerson
+        ? (r?.salesPersonId ?? widget.salesPersonId)
+        : r?.salesPersonId;
     _docReceivedDate = r?.documentReceivedDate;
     _paymentType = r?.paymentType ?? PmPaymentType.notDecided;
 
@@ -424,6 +438,15 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
       final staff = _selectedStaffId != null
           ? widget.staffList.where((s) => s.id == _selectedStaffId).firstOrNull
           : null;
+      final salesPerson = _selectedSalesPersonId != null
+          ? widget.staffList.where((s) => s.id == _selectedSalesPersonId).firstOrNull
+          : null;
+      final resolvedSpId = widget.isSalesPerson
+          ? (widget.salesPersonId ?? salesPerson?.id)
+          : (_sourceType == PmLeadSource.salesPerson ? salesPerson?.id : null);
+      final resolvedSpName = widget.isSalesPerson
+          ? (widget.salesPersonName ?? salesPerson?.fullName)
+          : (_sourceType == PmLeadSource.salesPerson ? salesPerson?.fullName : null);
 
       final validDocs = _queuedDocs.where((d) => d.error == null).toList();
       final effectiveDocDate = _docReceivedDate ?? (validDocs.isNotEmpty ? DateTime.now() : null);
@@ -457,6 +480,9 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
           documentReceivedDate: effectiveDocDate,
           assignedStaffId: staff?.id,
           assignedStaffName: staff?.fullName,
+          salesPersonId: resolvedSpId,
+          salesPersonName: resolvedSpName,
+          sourceType: _sourceType,
           paymentType: _paymentType,
           remarks: _remarksCtrl.text.trim(),
           linkExistingCustomerId:
@@ -485,6 +511,9 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
           documentReceivedDate: effectiveDocDate,
           assignedStaffId: staff?.id,
           assignedStaffName: staff?.fullName,
+          salesPersonId: resolvedSpId ?? '',
+          salesPersonName: resolvedSpName ?? '',
+          sourceType: _sourceType,
           paymentType: _paymentType,
           remarks: _remarksCtrl.text.trim(),
         );
@@ -878,6 +907,50 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
                               ),
                             ),
                           ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+
+                      Row(
+                        children: [
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              initialValue: PmLeadSource.allSources.contains(_sourceType) ? _sourceType : PmLeadSource.office,
+                              decoration: const InputDecoration(labelText: 'Lead Source *'),
+                              items: PmLeadSource.allSources
+                                  .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                                  .toList(),
+                              onChanged: widget.isSalesPerson
+                                  ? null
+                                  : (v) {
+                                      if (v != null) {
+                                        setState(() {
+                                          _sourceType = v;
+                                          if (v != PmLeadSource.salesPerson) _selectedSalesPersonId = null;
+                                        });
+                                      }
+                                    },
+                            ),
+                          ),
+                          if (_sourceType == PmLeadSource.salesPerson && !widget.isSalesPerson) ...[
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: DropdownButtonFormField<String>(
+                                initialValue: _selectedSalesPersonId,
+                                decoration: const InputDecoration(labelText: 'Sales Person'),
+                                items: [
+                                  const DropdownMenuItem<String>(value: null, child: Text('Select Sales Person')),
+                                  ...widget.staffList.map(
+                                    (s) => DropdownMenuItem<String>(
+                                      value: s.id,
+                                      child: Text(s.fullName),
+                                    ),
+                                  ),
+                                ],
+                                onChanged: (v) => setState(() => _selectedSalesPersonId = v),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                       const SizedBox(height: 12),

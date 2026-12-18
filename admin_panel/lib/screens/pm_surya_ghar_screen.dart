@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:siya_shared/siya_shared.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/pm_surya_ghar_service.dart';
+import '../services/supabase_service.dart';
 import '../widgets/pm_customer_detail_dialog.dart';
 import '../widgets/pm_customer_form_dialog.dart';
 
@@ -57,6 +58,14 @@ class _PmSuryaGharScreenState extends State<PmSuryaGharScreen>
     return r == 'admin' || r == 'super_admin' || r == 'owner';
   }
 
+  bool get _isSalesPerson {
+    final r = widget.userRole.toLowerCase();
+    return r == 'sales' || r == 'sales_person';
+  }
+
+  String? get _currentUserId =>
+      widget.userProfile?['id']?.toString() ?? SupabaseService.currentUser?.id;
+
   bool get _canEdit {
     if (_isAdmin) return true;
     final perms = widget.userProfile?['permissions'];
@@ -68,6 +77,21 @@ class _PmSuryaGharScreenState extends State<PmSuryaGharScreen>
       return false;
     }
     return widget.userRole.toLowerCase() != 'viewer';
+  }
+
+  bool get _canManageOfficialStatus => _canEdit && !_isSalesPerson;
+
+  List<PmSuryaGharRegistration> get _scopedRegistrations {
+    if (_isSalesPerson) {
+      final uid = _currentUserId;
+      if (uid != null && uid.isNotEmpty) {
+        return _registrations.where((r) =>
+            r.salesPersonId == uid ||
+            r.createdBy == uid ||
+            r.assignedStaffId == uid).toList();
+      }
+    }
+    return _registrations;
   }
 
   @override
@@ -206,7 +230,7 @@ class _PmSuryaGharScreenState extends State<PmSuryaGharScreen>
   Future<void> _exportReportExcel(PmReportType type) async {
     final bytes = PmSuryaGharExportService.buildReportExcel(
       reportType: type,
-      records: _registrations,
+      records: _scopedRegistrations,
       filters: _filters,
     );
     final name = 'PM_Surya_Ghar_${type.name}_${DateTime.now().millisecondsSinceEpoch}.xlsx';
@@ -216,7 +240,7 @@ class _PmSuryaGharScreenState extends State<PmSuryaGharScreen>
   Future<void> _exportReportPdf(PmReportType type) async {
     final bytes = await PmSuryaGharExportService.buildReportPdf(
       reportType: type,
-      records: _registrations,
+      records: _scopedRegistrations,
       filters: _filters,
     );
     final name = 'PM_Surya_Ghar_${type.name}_${DateTime.now().millisecondsSinceEpoch}.pdf';
@@ -272,6 +296,9 @@ class _PmSuryaGharScreenState extends State<PmSuryaGharScreen>
                             branches: _branches,
                             villages: _villages,
                             staffList: _staffList,
+                            isSalesPerson: _isSalesPerson,
+                            salesPersonId: _isSalesPerson ? _currentUserId : null,
+                            salesPersonName: _isSalesPerson ? (widget.userProfile?['full_name'] as String?) : null,
                             onSaved: _loadAll,
                             onVillageAdded: (v) {
                               if (mounted && !_villages.any((e) => e.id == v.id)) {
@@ -285,7 +312,7 @@ class _PmSuryaGharScreenState extends State<PmSuryaGharScreen>
                         );
                       },
                       icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
-                      label: const Text('New Customer'),
+                      label: Text(_isSalesPerson ? 'Add Lead' : 'New Customer'),
                     ),
                   const SizedBox(width: 8),
                   IconButton(
@@ -304,7 +331,7 @@ class _PmSuryaGharScreenState extends State<PmSuryaGharScreen>
                   const Tab(icon: Icon(Icons.location_city_outlined, size: 18), text: 'Village-wise'),
                   Tab(
                     icon: const Icon(Icons.people_outline, size: 18),
-                    text: 'Customers (${_registrations.length})',
+                    text: 'Customers (${_scopedRegistrations.length})',
                   ),
                   const Tab(icon: Icon(Icons.assessment_outlined, size: 18), text: 'Reports (13)'),
                   if (_isAdmin)
@@ -355,7 +382,7 @@ class _PmSuryaGharScreenState extends State<PmSuryaGharScreen>
   // TAB 1: MAIN DASHBOARD
   // ---------------------------------------------------------------------------
   Widget _buildDashboardTab() {
-    final summary = PmSuryaGharEngine.computeDashboardSummary(_registrations);
+    final summary = PmSuryaGharEngine.computeDashboardSummary(_scopedRegistrations);
     final portalColor = PmPortalAvailability.statusColor(_portalSettings.portalStatus);
 
     return RefreshIndicator(
@@ -450,6 +477,8 @@ class _PmSuryaGharScreenState extends State<PmSuryaGharScreen>
                     () => _openCustomersWithFilter(const PmSearchFilters(registrationStatus: PmRegistrationStatus.registrationFailed))),
                 _metricCard('Correction Required', summary.correctionRequired, Icons.report_problem_outlined, const Color(0xFFE11D48),
                     () => _openCustomersWithFilter(const PmSearchFilters(registrationStatus: PmRegistrationStatus.correctionRequired))),
+                _metricCard('On Hold', summary.onHold, Icons.pause_circle_outline_rounded, const Color(0xFFB45309),
+                    () => _openCustomersWithFilter(const PmSearchFilters(registrationStatus: PmRegistrationStatus.onHold))),
               ],
             ),
 
@@ -476,6 +505,100 @@ class _PmSuryaGharScreenState extends State<PmSuryaGharScreen>
                     () => _openCustomersWithFilter(const PmSearchFilters(paymentType: PmPaymentType.loan))),
               ],
             ),
+            if (!_isSalesPerson) ...[
+              const SizedBox(height: 24),
+              const Text(
+                'SALES PERSON-WISE LEAD COUNTS',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, letterSpacing: 0.8),
+              ),
+              const SizedBox(height: 10),
+              Builder(
+                builder: (context) {
+                  final spRows = PmSuryaGharEngine.computeSalesPersonSummary(_scopedRegistrations);
+                  if (spRows.isEmpty) {
+                    return Card(
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.5)),
+                      ),
+                      child: const Padding(
+                        padding: EdgeInsets.all(14),
+                        child: Text(
+                          'No Sales Person leads submitted yet.',
+                          style: TextStyle(fontSize: 12.5, color: Colors.grey),
+                        ),
+                      ),
+                    );
+                  }
+                  return Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
+                    children: spRows.map((sp) {
+                      return SizedBox(
+                        width: 255,
+                        child: Card(
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            side: BorderSide(color: const Color(0xFF0284C7).withValues(alpha: 0.3)),
+                          ),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () => _openCustomersWithFilter(
+                              PmSearchFilters(
+                                sourceType: PmLeadSource.salesPerson,
+                                salesPersonId: sp.salesPersonId,
+                              ),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      const Icon(Icons.person_pin_rounded, size: 18, color: Color(0xFF0284C7)),
+                                      const SizedBox(width: 6),
+                                      Expanded(
+                                        child: Text(
+                                          sp.salesPersonName,
+                                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      Text(
+                                        '${sp.totalLeads}',
+                                        style: const TextStyle(
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.w800,
+                                          color: Color(0xFF0284C7),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 4,
+                                    children: [
+                                      Text('Docs Pend: ${sp.documentsPending}', style: const TextStyle(fontSize: 11.5, color: Color(0xFFD97706))),
+                                      Text('Registered: ${sp.registeredSuccessfully}', style: const TextStyle(fontSize: 11.5, color: Color(0xFF059669))),
+                                      if (sp.correctionRequired > 0)
+                                        Text('Correction: ${sp.correctionRequired}', style: const TextStyle(fontSize: 11.5, color: Color(0xFFE11D48))),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  );
+                },
+              ),
+            ],
           ],
         ),
       ),
@@ -531,7 +654,7 @@ class _PmSuryaGharScreenState extends State<PmSuryaGharScreen>
   // ---------------------------------------------------------------------------
   Widget _buildVillageDashboardTab() {
     final rows = PmSuryaGharEngine.computeVillageSummary(
-      _registrations,
+      _scopedRegistrations,
       villageQuery: _villageSearchCtrl.text,
       staffId: _villageStaffId,
       branchId: _villageBranchId,
@@ -762,7 +885,7 @@ class _PmSuryaGharScreenState extends State<PmSuryaGharScreen>
   // TAB 3: CUSTOMERS & COMBINED SEARCH/FILTERS
   // ---------------------------------------------------------------------------
   Widget _buildCustomersTab() {
-    final filtered = PmSuryaGharEngine.applyFilters(_registrations, _filters);
+    final filtered = PmSuryaGharEngine.applyFilters(_scopedRegistrations, _filters);
 
     return Padding(
       padding: const EdgeInsets.all(20),
@@ -891,8 +1014,9 @@ class _PmSuryaGharScreenState extends State<PmSuryaGharScreen>
                   decoration: const InputDecoration(labelText: 'Lead Source', isDense: true),
                   items: const [
                     DropdownMenuItem<String>(value: null, child: Text('All Sources')),
-                    DropdownMenuItem(value: 'Office', child: Text('Office')),
-                    DropdownMenuItem(value: 'Sub Vendor', child: Text('Sub Vendor')),
+                    DropdownMenuItem(value: PmLeadSource.office, child: Text('Office')),
+                    DropdownMenuItem(value: PmLeadSource.salesPerson, child: Text('Sales Person')),
+                    DropdownMenuItem(value: PmLeadSource.subVendor, child: Text('Sub Vendor')),
                   ],
                   onChanged: (v) => setState(() {
                     _filters = v == null ? _filters.copyWith(clearSourceType: true) : _filters.copyWith(sourceType: v);
@@ -980,6 +1104,8 @@ class _PmSuryaGharScreenState extends State<PmSuryaGharScreen>
                                 staffList: _staffList,
                                 isAdmin: _isAdmin,
                                 canEdit: _canEdit,
+                                canManageOfficialStatus: _canManageOfficialStatus,
+                                isSalesPerson: _isSalesPerson,
                                 onUpdated: () => _loadAll(silent: true),
                               ),
                             );
@@ -999,17 +1125,24 @@ class _PmSuryaGharScreenState extends State<PmSuryaGharScreen>
                                   style: const TextStyle(fontWeight: FontWeight.bold),
                                 ),
                               ),
-                              if (r.isSubVendorLead)
+                              if (r.isSubVendorLead || r.isSalesPersonLead)
                                 Container(
                                   margin: const EdgeInsets.only(left: 8),
                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                                   decoration: BoxDecoration(
-                                    color: const Color(0xFF7C3AED).withValues(alpha: 0.12),
+                                    color: (r.isSubVendorLead ? const Color(0xFF7C3AED) : const Color(0xFF0284C7))
+                                        .withValues(alpha: 0.12),
                                     borderRadius: BorderRadius.circular(10),
                                   ),
                                   child: Text(
-                                    'Sub Vendor${(r.subVendorName ?? '').isNotEmpty ? ': ${r.subVendorName}' : ''}',
-                                    style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Color(0xFF7C3AED)),
+                                    r.isSubVendorLead
+                                        ? 'Sub Vendor${(r.subVendorName ?? '').isNotEmpty ? ': ${r.subVendorName}' : ''}'
+                                        : 'Sales Person${(r.salesPersonName ?? '').isNotEmpty ? ': ${r.salesPersonName}' : ''}',
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: r.isSubVendorLead ? const Color(0xFF7C3AED) : const Color(0xFF0284C7),
+                                    ),
                                   ),
                                 ),
                             ],
@@ -1045,7 +1178,7 @@ class _PmSuryaGharScreenState extends State<PmSuryaGharScreen>
   // TAB 4: ALL 13 REPORTS & PDF / EXCEL EXPORT
   // ---------------------------------------------------------------------------
   Widget _buildReportsTab() {
-    final rows = PmSuryaGharEngine.filterForReport(_selectedReport, _registrations, _filters);
+    final rows = PmSuryaGharEngine.filterForReport(_selectedReport, _scopedRegistrations, _filters);
 
     return Padding(
       padding: const EdgeInsets.all(20),

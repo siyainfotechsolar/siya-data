@@ -338,15 +338,15 @@ class _MobileLoginScreenState extends State<MobileLoginScreen> {
                   ),
                   const SizedBox(height: 24),
                   Text(
-                    'Siya Solar',
+                    'SIYA ONE',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Sign in to your staff account',
+                    'Unified Login — Admin, Staff, Sales Person & Sub Vendor',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
@@ -393,13 +393,13 @@ class _MobileLoginScreenState extends State<MobileLoginScreen> {
                                   keyboardType: TextInputType.emailAddress,
                                   autofillHints: const [AutofillHints.email, AutofillHints.username],
                                   decoration: InputDecoration(
-                                    labelText: 'Mobile Number / Vendor ID / Email',
-                                    hintText: 'e.g. 9822334455 or staff@siyasolar.com',
+                                    labelText: 'Login ID / Mobile / Vendor Code / Email',
+                                    hintText: 'e.g. SIYA-104, 9822334455, or staff@siyasolar.com',
                                     prefixIcon: const Icon(Icons.person_outline),
                                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                                   ),
                                   validator: (val) =>
-                                      (val == null || val.trim().isEmpty) ? 'Please enter mobile, vendor ID or email' : null,
+                                      (val == null || val.trim().isEmpty) ? 'Please enter Login ID, mobile, vendor ID or email' : null,
                                 ),
                                 const SizedBox(height: 16),
                                 TextFormField(

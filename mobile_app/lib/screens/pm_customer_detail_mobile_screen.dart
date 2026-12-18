@@ -29,7 +29,9 @@ class PmCustomerDetailMobileScreen extends StatefulWidget {
   final List<PmVillage> villages;
   final List<PmStaffOption> staffList;
   final bool canEdit;
+  final bool? canManageOfficialStatus;
   final bool isSubVendor;
+  final bool isSalesPerson;
 
   const PmCustomerDetailMobileScreen({
     super.key,
@@ -39,7 +41,9 @@ class PmCustomerDetailMobileScreen extends StatefulWidget {
     required this.villages,
     required this.staffList,
     this.canEdit = true,
+    this.canManageOfficialStatus,
     this.isSubVendor = false,
+    this.isSalesPerson = false,
   });
 
   @override
@@ -66,8 +70,9 @@ class _PmCustomerDetailMobileScreenState extends State<PmCustomerDetailMobileScr
   int _uploadTotal = 0;
   bool _saving = false;
 
-  bool get _canManageOfficialStatus => widget.canEdit && !widget.isSubVendor;
-  bool get _canUploadOrEditDocs => widget.canEdit || widget.isSubVendor;
+  bool get _canManageOfficialStatus =>
+      widget.canManageOfficialStatus ?? (widget.canEdit && !widget.isSubVendor && !widget.isSalesPerson);
+  bool get _canUploadOrEditDocs => widget.canEdit || widget.isSubVendor || widget.isSalesPerson;
 
   late String _workflowStatus;
   late TextEditingController _statusRemarksCtrl;
@@ -477,6 +482,9 @@ class _PmCustomerDetailMobileScreenState extends State<PmCustomerDetailMobileScr
                       isSubVendor: widget.isSubVendor,
                       subVendorId: _reg.subVendorId,
                       subVendorName: _reg.subVendorName,
+                      isSalesPerson: widget.isSalesPerson,
+                      salesPersonId: _reg.salesPersonId,
+                      salesPersonName: _reg.salesPersonName,
                     ),
                   ),
                 );
@@ -530,7 +538,14 @@ class _PmCustomerDetailMobileScreenState extends State<PmCustomerDetailMobileScr
               _rowTile('Address', _reg.fullAddress),
               _rowTile('System Capacity', _reg.systemCapacity),
               _rowTile('Assigned Staff', _reg.assignedStaffName ?? 'Unassigned'),
-              _rowTile('Lead Source', _reg.isSubVendorLead ? 'Sub Vendor${(_reg.subVendorName ?? '').isNotEmpty ? ' (${_reg.subVendorName})' : ''}' : 'Office'),
+              _rowTile(
+                'Lead Source',
+                _reg.isSubVendorLead
+                    ? 'Sub Vendor${(_reg.subVendorName ?? '').isNotEmpty ? ' (${_reg.subVendorName})' : ''}'
+                    : (_reg.isSalesPersonLead
+                        ? 'Sales Person${(_reg.salesPersonName ?? '').isNotEmpty ? ' (${_reg.salesPersonName})' : ''}'
+                        : 'Office'),
+              ),
               _rowTile('Payment Type', _reg.paymentType),
               _rowTile('Doc Received Date', _reg.documentReceivedDate != null ? _df.format(_reg.documentReceivedDate!) : '—'),
               _rowTile('Portal Reg ID', _reg.portalRegistrationId ?? '—'),
@@ -749,7 +764,7 @@ class _PmCustomerDetailMobileScreenState extends State<PmCustomerDetailMobileScr
           ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              if (widget.isSubVendor) ...[
+              if (widget.isSubVendor || widget.isSalesPerson) ...[
                 Card(
                   color: const Color(0xFFEFF6FF),
                   child: const Padding(
@@ -855,9 +870,19 @@ class _PmCustomerDetailMobileScreenState extends State<PmCustomerDetailMobileScr
                     children: [
                       const Text('A. Cash Customer Details', style: TextStyle(fontWeight: FontWeight.bold)),
                       const SizedBox(height: 8),
-                      TextField(controller: _quotationCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Quotation Amount')),
+                      TextField(
+                        controller: _quotationCtrl,
+                        readOnly: !_canManageOfficialStatus,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'Quotation Amount'),
+                      ),
                       const SizedBox(height: 8),
-                      TextField(controller: _advanceCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Customer Advance')),
+                      TextField(
+                        controller: _advanceCtrl,
+                        readOnly: !_canManageOfficialStatus,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'Customer Advance'),
+                      ),
                       const SizedBox(height: 8),
                       DropdownButtonFormField<String>(
                         initialValue: _cashStatus,
@@ -913,7 +938,11 @@ class _PmCustomerDetailMobileScreenState extends State<PmCustomerDetailMobileScr
                     children: [
                       const Text('B. Loan Customer Details', style: TextStyle(fontWeight: FontWeight.bold)),
                       const SizedBox(height: 8),
-                      TextField(controller: _bankNameCtrl, decoration: const InputDecoration(labelText: 'Bank Name')),
+                      TextField(
+                        controller: _bankNameCtrl,
+                        readOnly: !_canManageOfficialStatus,
+                        decoration: const InputDecoration(labelText: 'Bank Name'),
+                      ),
                       const SizedBox(height: 8),
                       DropdownButtonFormField<String>(
                         initialValue: _loanAppStatus,
@@ -922,7 +951,12 @@ class _PmCustomerDetailMobileScreenState extends State<PmCustomerDetailMobileScr
                         onChanged: _canManageOfficialStatus ? (v) => setState(() => _loanAppStatus = v ?? _loanAppStatus) : null,
                       ),
                       const SizedBox(height: 8),
-                      TextField(controller: _appliedLoanCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Applied Loan Amount')),
+                      TextField(
+                        controller: _appliedLoanCtrl,
+                        readOnly: !_canManageOfficialStatus,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'Applied Loan Amount'),
+                      ),
                       const SizedBox(height: 8),
                       DropdownButtonFormField<String>(
                         initialValue: _loanSanctionStatus,
@@ -931,7 +965,12 @@ class _PmCustomerDetailMobileScreenState extends State<PmCustomerDetailMobileScr
                         onChanged: _canManageOfficialStatus ? (v) => setState(() => _loanSanctionStatus = v ?? _loanSanctionStatus) : null,
                       ),
                       const SizedBox(height: 8),
-                      TextField(controller: _sanctionedLoanCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Sanctioned Amount')),
+                      TextField(
+                        controller: _sanctionedLoanCtrl,
+                        readOnly: !_canManageOfficialStatus,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'Sanctioned Amount'),
+                      ),
                       const SizedBox(height: 8),
                       DropdownButtonFormField<String>(
                         initialValue: _disbursementStatus,
@@ -940,11 +979,20 @@ class _PmCustomerDetailMobileScreenState extends State<PmCustomerDetailMobileScr
                         onChanged: _canManageOfficialStatus ? (v) => setState(() => _disbursementStatus = v ?? _disbursementStatus) : null,
                       ),
                       const SizedBox(height: 8),
-                      TextField(controller: _disbursedLoanCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Disbursed Amount')),
+                      TextField(
+                        controller: _disbursedLoanCtrl,
+                        readOnly: !_canManageOfficialStatus,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'Disbursed Amount'),
+                      ),
                       const SizedBox(height: 8),
                       Text('Pending Loan Amount: Rs. ${_reg.pendingLoanAmount.toStringAsFixed(0)}'),
                       const SizedBox(height: 8),
-                      TextField(controller: _loanRemarksCtrl, decoration: const InputDecoration(labelText: 'Loan Remarks')),
+                      TextField(
+                        controller: _loanRemarksCtrl,
+                        readOnly: !_canManageOfficialStatus,
+                        decoration: const InputDecoration(labelText: 'Loan Remarks'),
+                      ),
                       const SizedBox(height: 10),
                       if (_canManageOfficialStatus)
                         FilledButton(

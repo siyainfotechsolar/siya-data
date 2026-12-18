@@ -237,7 +237,7 @@ class SystemInfoService {
     ];
 
     return SystemDiagnosticsData(
-      appName: 'Siya Solar Connect',
+      appName: 'SIYA ONE',
       version: '1.0.57',
       buildNumber: '58',
       environment: kReleaseMode ? 'Production' : 'Development',

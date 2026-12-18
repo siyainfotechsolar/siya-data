@@ -37,6 +37,7 @@ class PmRegistrationStatus {
   static const String registeredSuccessfully = 'Registered Successfully';
   static const String registrationFailed = 'Registration Failed';
   static const String correctionRequired = 'Correction Required';
+  static const String onHold = 'On Hold';
   static const String registrationRejected = 'Registration Rejected';
 
   static const List<String> allStatuses = [
@@ -49,6 +50,7 @@ class PmRegistrationStatus {
     registeredSuccessfully,
     registrationFailed,
     correctionRequired,
+    onHold,
     registrationRejected,
   ];
 
@@ -72,6 +74,8 @@ class PmRegistrationStatus {
         return const Color(0xFFB91C1C);
       case correctionRequired:
         return const Color(0xFFE11D48);
+      case onHold:
+        return const Color(0xFFB45309);
       case registrationRejected:
         return const Color(0xFF64748B);
       default:
@@ -155,6 +159,15 @@ class PmDocumentType {
         return 'image/jpeg';
     }
   }
+}
+
+/// Lead source classification for PM Surya Ghar customers.
+class PmLeadSource {
+  static const String office = 'Office';
+  static const String salesPerson = 'Sales Person';
+  static const String subVendor = 'Sub Vendor';
+
+  static const List<String> allSources = [office, salesPerson, subVendor];
 }
 
 /// Payment classification for PM Surya Ghar customers.
@@ -457,9 +470,14 @@ class PmSuryaGharRegistration {
   final DateTime? documentReceivedDate;
   final String? assignedStaffId;
   final String? assignedStaffName;
+  final String? salesPersonId;
+  final String? salesPersonName;
+  final DateTime? leadDate;
   final String? subVendorId;
   final String? subVendorName;
-  final String sourceType; // 'Office' or 'Sub Vendor'
+  final String? createdBy;
+  final String? createdByName;
+  final String sourceType; // 'Office' | 'Sales Person' | 'Sub Vendor'
   final String paymentType; // Cash, Loan, Not Decided
   final String registrationStatus;
   final String documentCompletionStatus;
@@ -511,9 +529,14 @@ class PmSuryaGharRegistration {
     this.documentReceivedDate,
     this.assignedStaffId,
     this.assignedStaffName,
+    this.salesPersonId,
+    this.salesPersonName,
+    this.leadDate,
     this.subVendorId,
     this.subVendorName,
-    this.sourceType = 'Office',
+    this.createdBy,
+    this.createdByName,
+    this.sourceType = PmLeadSource.office,
     this.paymentType = PmPaymentType.notDecided,
     this.registrationStatus = PmRegistrationStatus.documentsPending,
     this.documentCompletionStatus = 'Pending',
@@ -548,6 +571,10 @@ class PmSuryaGharRegistration {
   bool get isSubVendorLead =>
       sourceType.trim().toLowerCase() == 'sub vendor' ||
       (subVendorId != null && subVendorId!.isNotEmpty);
+
+  bool get isSalesPersonLead =>
+      sourceType.trim().toLowerCase() == 'sales person' ||
+      (salesPersonId != null && salesPersonId!.isNotEmpty);
 
   /// Cash Balance = Quotation Amount - Total Actual Received (never includes loan estimates).
   double get cashBalanceAmount {
@@ -624,10 +651,19 @@ class PmSuryaGharRegistration {
           : null,
       assignedStaffId: json['assigned_staff_id']?.toString(),
       assignedStaffName: json['assigned_staff_name']?.toString() ?? customerMap['assigned_staff']?.toString(),
+      salesPersonId: json['sales_person_id']?.toString(),
+      salesPersonName: json['sales_person_name']?.toString(),
+      leadDate: json['lead_date'] != null
+          ? DateTime.tryParse(json['lead_date'].toString())
+          : (json['created_at'] != null ? DateTime.tryParse(json['created_at'].toString()) : null),
       subVendorId: json['sub_vendor_id']?.toString(),
       subVendorName: json['sub_vendor_name']?.toString(),
+      createdBy: json['created_by']?.toString(),
+      createdByName: json['created_by_name']?.toString(),
       sourceType: json['source_type']?.toString() ??
-          (json['sub_vendor_id'] != null ? 'Sub Vendor' : 'Office'),
+          (json['sub_vendor_id'] != null
+              ? PmLeadSource.subVendor
+              : (json['sales_person_id'] != null ? PmLeadSource.salesPerson : PmLeadSource.office)),
       paymentType: json['payment_type']?.toString() ?? PmPaymentType.notDecided,
       registrationStatus: json['registration_status']?.toString() ?? PmRegistrationStatus.documentsPending,
       documentCompletionStatus: json['document_completion_status']?.toString() ?? 'Pending',
@@ -788,8 +824,9 @@ class PmSearchFilters {
   final String? villageName;
   final String searchQuery; // Customer Name, Consumer Number, Mobile Number
   final String? assignedStaffId;
+  final String? salesPersonId;
   final String? subVendorId;
-  final String? sourceType; // 'Office' | 'Sub Vendor'
+  final String? sourceType; // 'Office' | 'Sales Person' | 'Sub Vendor'
   final String? paymentType;
   final String? documentStatus;
   final String? registrationStatus;
@@ -804,6 +841,7 @@ class PmSearchFilters {
     this.villageName,
     this.searchQuery = '',
     this.assignedStaffId,
+    this.salesPersonId,
     this.subVendorId,
     this.sourceType,
     this.paymentType,
@@ -821,6 +859,7 @@ class PmSearchFilters {
       (villageName != null && villageName!.isNotEmpty) ||
       searchQuery.trim().isNotEmpty ||
       (assignedStaffId != null && assignedStaffId!.isNotEmpty) ||
+      (salesPersonId != null && salesPersonId!.isNotEmpty) ||
       (subVendorId != null && subVendorId!.isNotEmpty) ||
       (sourceType != null && sourceType!.isNotEmpty) ||
       (paymentType != null && paymentType!.isNotEmpty) ||
@@ -837,6 +876,7 @@ class PmSearchFilters {
     String? villageName,
     String? searchQuery,
     String? assignedStaffId,
+    String? salesPersonId,
     String? subVendorId,
     String? sourceType,
     String? paymentType,
@@ -849,6 +889,7 @@ class PmSearchFilters {
     bool clearBranch = false,
     bool clearVillage = false,
     bool clearStaff = false,
+    bool clearSalesPerson = false,
     bool clearSubVendor = false,
     bool clearSourceType = false,
     bool clearPaymentType = false,
@@ -863,6 +904,7 @@ class PmSearchFilters {
       villageName: clearVillage ? null : (villageName ?? this.villageName),
       searchQuery: searchQuery ?? this.searchQuery,
       assignedStaffId: clearStaff ? null : (assignedStaffId ?? this.assignedStaffId),
+      salesPersonId: clearSalesPerson ? null : (salesPersonId ?? this.salesPersonId),
       subVendorId: clearSubVendor ? null : (subVendorId ?? this.subVendorId),
       sourceType: clearSourceType ? null : (sourceType ?? this.sourceType),
       paymentType: clearPaymentType ? null : (paymentType ?? this.paymentType),
@@ -886,6 +928,7 @@ class PmDashboardSummary {
   final int registeredSuccessfully;
   final int registrationFailed;
   final int correctionRequired;
+  final int onHold;
 
   // Payment Summary Cards
   final int totalCashCustomers;
@@ -906,6 +949,7 @@ class PmDashboardSummary {
     this.registeredSuccessfully = 0,
     this.registrationFailed = 0,
     this.correctionRequired = 0,
+    this.onHold = 0,
     this.totalCashCustomers = 0,
     this.totalLoanCustomers = 0,
     this.paymentNotDecided = 0,
@@ -937,6 +981,7 @@ class PmVillageSummaryRow {
   final int registeredSuccessfully;
   final int registrationFailed;
   final int correctionRequired;
+  final int onHold;
   final int cashCustomers;
   final int loanCustomers;
   final int notDecidedCustomers;
@@ -957,6 +1002,7 @@ class PmVillageSummaryRow {
     this.registeredSuccessfully = 0,
     this.registrationFailed = 0,
     this.correctionRequired = 0,
+    this.onHold = 0,
     this.cashCustomers = 0,
     this.loanCustomers = 0,
     this.notDecidedCustomers = 0,
@@ -971,6 +1017,30 @@ class PmVillageSummaryRow {
 
   double get registrationProgressPercent =>
       totalCustomers == 0 ? 0.0 : (registeredSuccessfully / totalCustomers) * 100.0;
+}
+
+class PmSalesPersonSummaryRow {
+  final String salesPersonKey;
+  final String? salesPersonId;
+  final String salesPersonName;
+  final int totalLeads;
+  final int documentsPending;
+  final int correctionRequired;
+  final int registeredSuccessfully;
+  final int onHold;
+
+  const PmSalesPersonSummaryRow({
+    required this.salesPersonKey,
+    this.salesPersonId,
+    required this.salesPersonName,
+    this.totalLeads = 0,
+    this.documentsPending = 0,
+    this.correctionRequired = 0,
+    this.registeredSuccessfully = 0,
+    this.onHold = 0,
+  });
+
+  int get pendingCount => (totalLeads - registeredSuccessfully).clamp(0, totalLeads);
 }
 
 enum PmReportType {

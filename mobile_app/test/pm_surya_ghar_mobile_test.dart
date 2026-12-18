@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mobile_app/screens/home_screen.dart';
+import 'package:mobile_app/screens/login_screen.dart';
+import 'package:mobile_app/screens/pm_customer_detail_mobile_screen.dart';
 import 'package:mobile_app/screens/pm_customer_form_mobile_screen.dart';
 import 'package:mobile_app/screens/pm_surya_ghar_mobile_screen.dart';
 import 'package:siya_shared/siya_shared.dart';
@@ -245,6 +247,128 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Add PM Surya Ghar Customer'), findsOneWidget);
+    });
+
+    testWidgets('6. Sales Person sees SIYA ONE Dashboard Add New Lead, scoped leads & read-only official workflow',
+        (tester) async {
+      tester.view.physicalSize = const Size(640, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final ownLead = PmSuryaGharRegistration(
+        id: 'reg-sp-1',
+        customerId: 'c-sp-1',
+        customerName: 'Rohan Patil',
+        mobile: '9822112233',
+        consumerNo: '7711002233',
+        branchId: 'br-1',
+        branchName: 'Betawad',
+        villageId: 'v-1',
+        villageName: 'Betawad',
+        paymentType: PmPaymentType.loan,
+        registrationStatus: PmRegistrationStatus.onHold,
+        salesPersonId: 'sp-1',
+        salesPersonName: 'Vikram Sales',
+        sourceType: PmLeadSource.salesPerson,
+        remarks: 'Waiting for clear electricity bill photo',
+      );
+      final otherLead = PmSuryaGharRegistration(
+        id: 'reg-sp-2',
+        customerId: 'c-sp-2',
+        customerName: 'Hidden Lead',
+        mobile: '9000000000',
+        consumerNo: '5511002233',
+        branchId: 'br-1',
+        branchName: 'Betawad',
+        villageId: 'v-1',
+        villageName: 'Betawad',
+        salesPersonId: 'sp-other',
+        sourceType: PmLeadSource.salesPerson,
+      );
+
+      // 1) Home Dashboard renders SIYA ONE branding, Add New Lead button & own lead only
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MobileHomeScreen(
+            initialProfileForTesting: const {
+              'id': 'sp-1',
+              'full_name': 'Vikram Sales',
+              'email': 'vikram@siyasolar.com',
+              'role': 'sales',
+              'is_active': true,
+              'permissions': {
+                'pm_surya_ghar': ['view', 'create', 'edit'],
+              },
+            },
+            initialSalesLeadsForTesting: [ownLead, otherLead],
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('SIYA ONE'), findsOneWidget);
+      expect(find.text('SIYA ONE • PM Surya Ghar Leads'), findsOneWidget);
+      expect(find.text('Add New Lead'), findsOneWidget);
+      expect(find.textContaining('Rohan Patil'), findsOneWidget);
+      expect(find.textContaining('Hidden Lead'), findsNothing);
+
+      // 2) PM Surya Ghar Manager scopes Sales Person to own leads + On Hold
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PmSuryaGharMobileScreen(
+            userRole: 'sales',
+            isSalesPerson: true,
+            salesPersonId: 'sp-1',
+            salesPersonName: 'Vikram Sales',
+            preloadedRegistrations: [ownLead, otherLead],
+            preloadedBranches: const [PmBranch(id: 'br-1', name: 'Betawad')],
+            preloadedVillages: const [PmVillage(id: 'v-1', branchId: 'br-1', name: 'Betawad')],
+            preloadedPortalSettings: const PmPortalSettings(portalStatus: PmPortalAvailability.portalOpen),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Customers (1)'), findsOneWidget);
+      expect(find.text('Add New Lead'), findsOneWidget);
+      expect(find.text('On Hold'), findsOneWidget);
+
+      // 3) Detail screen locks official registration status for Sales Person
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PmCustomerDetailMobileScreen(
+            registration: ownLead,
+            portalSettings: const PmPortalSettings(portalStatus: PmPortalAvailability.portalOpen),
+            branches: const [PmBranch(id: 'br-1', name: 'Betawad')],
+            villages: const [PmVillage(id: 'v-1', branchId: 'br-1', name: 'Betawad')],
+            staffList: const [],
+            canEdit: true,
+            canManageOfficialStatus: false,
+            isSalesPerson: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Workflow'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Live Office Registration Status (Read-Only)'), findsOneWidget);
+      expect(find.text('Save Workflow & Completion'), findsNothing);
+    });
+
+    testWidgets('7. MobileLoginScreen displays unified SIYA ONE branding and Login ID input',
+        (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: MobileLoginScreen(),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('SIYA ONE'), findsOneWidget);
+      expect(find.textContaining('Unified Login'), findsOneWidget);
+      expect(find.text('Login ID / Mobile / Vendor Code / Email'), findsOneWidget);
     });
   });
 }

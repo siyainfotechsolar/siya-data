@@ -29,12 +29,14 @@ class _QueuedUploadItem {
 class PmBulkDocumentManager extends StatefulWidget {
   final PmSuryaGharRegistration registration;
   final bool canEdit;
+  final bool canVerify;
   final VoidCallback? onDocumentsUpdated;
 
   const PmBulkDocumentManager({
     super.key,
     required this.registration,
     this.canEdit = true,
+    this.canVerify = true,
     this.onDocumentsUpdated,
   });
 
@@ -663,18 +665,23 @@ class _PmBulkDocumentManagerState extends State<PmBulkDocumentManager> {
                           icon: const Icon(Icons.visibility_outlined, size: 16),
                           label: const Text('Preview / Download'),
                         ),
-                        if (widget.canEdit) ...[
+                        if (widget.canVerify)
                           OutlinedButton.icon(
                             onPressed: () => _showVerificationDialog(doc),
                             icon: const Icon(Icons.fact_check_outlined, size: 16),
                             label: const Text('Verify'),
                           ),
+                        if (widget.canEdit)
                           OutlinedButton.icon(
                             onPressed: () => _replaceDocWithConfirmation(doc),
                             icon: const Icon(Icons.swap_horiz_rounded, size: 16),
-                            label: const Text('Replace'),
+                            label: Text(
+                              (doc.verificationStatus == PmDocVerificationStatus.rejected ||
+                                      doc.verificationStatus == PmDocVerificationStatus.reuploadRequired)
+                                  ? 'Upload Corrected'
+                                  : 'Replace',
+                            ),
                           ),
-                        ],
                       ],
                     ),
                   ],

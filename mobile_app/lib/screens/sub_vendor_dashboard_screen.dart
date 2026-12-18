@@ -609,7 +609,7 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
               children: [
                 Flexible(
                   child: Text(
-                    '${_vendor?.vendorCode ?? ''} • ${s.portalSubtitle}',
+                    'SIYA ONE • ${_vendor?.vendorCode ?? ''} • ${s.portalSubtitle}',
                     style: const TextStyle(fontSize: 9.5, color: Color(0xFFBAE6FD)),
                     overflow: TextOverflow.ellipsis,
                   ),

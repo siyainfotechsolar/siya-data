@@ -461,7 +461,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 ),
               ),
               const SizedBox(width: 10),
-              const Text('Siya Data', style: TextStyle(fontWeight: FontWeight.w700, letterSpacing: -0.3)),
+              const Text('SIYA ONE', style: TextStyle(fontWeight: FontWeight.w700, letterSpacing: -0.3)),
             ],
           ),
           actions: [

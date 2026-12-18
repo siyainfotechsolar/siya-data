@@ -390,8 +390,11 @@ class PmSuryaGharRepository {
     required String fullAddress,
     required String systemCapacity,
     DateTime? documentReceivedDate,
+    DateTime? leadDate,
     String? assignedStaffId,
     String? assignedStaffName,
+    String? salesPersonId,
+    String? salesPersonName,
     String? subVendorId,
     String? subVendorName,
     String? sourceType,
@@ -459,11 +462,20 @@ class PmSuryaGharRepository {
           'full_address': fullAddress.trim(),
           'system_capacity': systemCapacity.trim(),
           'document_received_date': documentReceivedDate?.toIso8601String().split('T').first,
+          'lead_date': (leadDate ?? DateTime.now()).toIso8601String().split('T').first,
           'assigned_staff_id': assignedStaffId?.isEmpty == true ? null : assignedStaffId,
           'assigned_staff_name': assignedStaffName?.trim().isEmpty == true ? null : assignedStaffName?.trim(),
+          if (salesPersonId != null && salesPersonId.isNotEmpty) 'sales_person_id': salesPersonId,
+          if (salesPersonName != null && salesPersonName.trim().isNotEmpty)
+            'sales_person_name': salesPersonName.trim(),
           if (subVendorId != null && subVendorId.isNotEmpty) 'sub_vendor_id': subVendorId,
           if (subVendorName != null && subVendorName.trim().isNotEmpty) 'sub_vendor_name': subVendorName.trim(),
-          'source_type': sourceType ?? (subVendorId != null && subVendorId.isNotEmpty ? 'Sub Vendor' : 'Office'),
+          'source_type': sourceType ??
+              (subVendorId != null && subVendorId.isNotEmpty
+                  ? PmLeadSource.subVendor
+                  : (salesPersonId != null && salesPersonId.isNotEmpty
+                      ? PmLeadSource.salesPerson
+                      : PmLeadSource.office)),
           'payment_type': paymentType,
           'registration_status': documentReceivedDate != null
               ? PmRegistrationStatus.documentsReceived
@@ -525,8 +537,11 @@ class PmSuryaGharRepository {
     required String fullAddress,
     required String systemCapacity,
     DateTime? documentReceivedDate,
+    DateTime? leadDate,
     String? assignedStaffId,
     String? assignedStaffName,
+    String? salesPersonId,
+    String? salesPersonName,
     String? subVendorId,
     String? subVendorName,
     String? sourceType,
@@ -556,6 +571,11 @@ class PmSuryaGharRepository {
       'document_received_date': documentReceivedDate?.toIso8601String().split('T').first,
       'assigned_staff_id': assignedStaffId?.isEmpty == true ? null : assignedStaffId,
       'assigned_staff_name': assignedStaffName?.trim().isEmpty == true ? null : assignedStaffName?.trim(),
+      if (salesPersonId != null)
+        'sales_person_id': salesPersonId.isEmpty ? null : salesPersonId,
+      if (salesPersonName != null)
+        'sales_person_name': salesPersonName.trim().isEmpty ? null : salesPersonName.trim(),
+      if (sourceType != null && sourceType.isNotEmpty) 'source_type': sourceType,
       'payment_type': paymentType,
       'remarks': remarks?.trim().isEmpty == true ? null : remarks?.trim(),
       'updated_by': _currentUserId,
@@ -605,6 +625,38 @@ class PmSuryaGharRepository {
     }
 
     await client.from('pm_surya_ghar_registrations').update(payload).eq('id', registration.id);
+  }
+
+  /// Approves a verified lead from Office, advancing it to Ready for Registration
+  /// (when portal is Open) or Waiting for Portal (when Closed/Paused).
+  Future<void> approveLead({
+    required PmSuryaGharRegistration registration,
+    String? remarks,
+  }) async {
+    final settings = await fetchPortalSettings();
+    final nextStatus = settings.isPortalOpen
+        ? PmRegistrationStatus.readyForRegistration
+        : PmRegistrationStatus.waitingForPortal;
+    await updateWorkflowStatus(
+      registration: registration,
+      newStatus: nextStatus,
+      remarks: remarks?.trim().isNotEmpty == true ? remarks!.trim() : 'Lead approved by Office',
+    );
+  }
+
+  /// Assign or reassign Office Staff to a PM Surya Ghar lead.
+  Future<void> assignStaffToLead({
+    required String registrationId,
+    String? assignedStaffId,
+    String? assignedStaffName,
+  }) async {
+    final actorName = await _resolveActorName();
+    await client.from('pm_surya_ghar_registrations').update({
+      'assigned_staff_id': assignedStaffId?.isEmpty == true ? null : assignedStaffId,
+      'assigned_staff_name': assignedStaffName?.trim().isEmpty == true ? null : assignedStaffName?.trim(),
+      'updated_by': _currentUserId,
+      'updated_by_name': actorName,
+    }).eq('id', registrationId);
   }
 
   // ---------------------------------------------------------------------------

@@ -15,6 +15,8 @@ class PmCustomerDetailDialog extends StatefulWidget {
   final List<PmStaffOption> staffList;
   final bool isAdmin;
   final bool canEdit;
+  final bool canManageOfficialStatus;
+  final bool isSalesPerson;
   final VoidCallback onUpdated;
 
   const PmCustomerDetailDialog({
@@ -26,6 +28,8 @@ class PmCustomerDetailDialog extends StatefulWidget {
     required this.staffList,
     required this.isAdmin,
     required this.canEdit,
+    this.canManageOfficialStatus = true,
+    this.isSalesPerson = false,
     required this.onUpdated,
   });
 
@@ -216,6 +220,27 @@ class _PmCustomerDetailDialogState extends State<PmCustomerDetailDialog>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Registration workflow updated.'), backgroundColor: Colors.green),
+        );
+      }
+    } catch (e) {
+      _showError(e.toString().replaceAll('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  Future<void> _approveLead() async {
+    setState(() => _isSaving = true);
+    try {
+      await PmSuryaGharService.repo.approveLead(
+        registration: _reg,
+        remarks: _statusRemarksCtrl.text.trim().isEmpty ? null : _statusRemarksCtrl.text.trim(),
+      );
+      _statusRemarksCtrl.clear();
+      await _refreshRegistration();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Lead approved for registration!'), backgroundColor: Colors.green),
         );
       }
     } catch (e) {
@@ -418,6 +443,9 @@ class _PmCustomerDetailDialogState extends State<PmCustomerDetailDialog>
                             branches: widget.branches,
                             villages: widget.villages,
                             staffList: widget.staffList,
+                            isSalesPerson: widget.isSalesPerson,
+                            salesPersonId: _reg.salesPersonId,
+                            salesPersonName: _reg.salesPersonName,
                             onSaved: _refreshRegistration,
                           ),
                         );
@@ -447,6 +475,7 @@ class _PmCustomerDetailDialogState extends State<PmCustomerDetailDialog>
                     child: PmBulkDocumentManager(
                       registration: _reg,
                       canEdit: widget.canEdit,
+                      canVerify: widget.canManageOfficialStatus,
                       onDocumentsUpdated: _refreshRegistration,
                     ),
                   ),
@@ -479,7 +508,14 @@ class _PmCustomerDetailDialogState extends State<PmCustomerDetailDialog>
               _infoTile('Village', _reg.villageName),
               _infoTile('System Capacity', _reg.systemCapacity),
               _infoTile('Assigned Staff', _reg.assignedStaffName ?? 'Unassigned'),
-              _infoTile('Lead Source', _reg.isSubVendorLead ? 'Sub Vendor${(_reg.subVendorName ?? '').isNotEmpty ? ' (${_reg.subVendorName})' : ''}' : 'Office'),
+              _infoTile(
+                'Lead Source',
+                _reg.isSubVendorLead
+                    ? 'Sub Vendor${(_reg.subVendorName ?? '').isNotEmpty ? ' (${_reg.subVendorName})' : ''}'
+                    : (_reg.isSalesPersonLead
+                        ? 'Sales Person${(_reg.salesPersonName ?? '').isNotEmpty ? ' (${_reg.salesPersonName})' : ''}'
+                        : 'Office'),
+              ),
               _infoTile('Payment Type', _reg.paymentType),
               _infoTile('Document Status', _reg.documentCompletionStatus),
               _infoTile(
@@ -551,13 +587,65 @@ class _PmCustomerDetailDialogState extends State<PmCustomerDetailDialog>
           ),
           const SizedBox(height: 16),
 
+          if (widget.canManageOfficialStatus) ...[
+            DropdownButtonFormField<String>(
+              initialValue: widget.staffList.any((s) => s.id == _reg.assignedStaffId)
+                  ? _reg.assignedStaffId
+                  : null,
+              decoration: const InputDecoration(
+                labelText: 'Assign / Reassign Office Staff',
+                prefixIcon: Icon(Icons.assignment_ind_outlined),
+              ),
+              items: [
+                const DropdownMenuItem<String>(value: null, child: Text('Unassigned')),
+                ...widget.staffList.map(
+                  (s) => DropdownMenuItem<String>(
+                    value: s.id,
+                    child: Text('${s.fullName} (${s.role})'),
+                  ),
+                ),
+              ],
+              onChanged: _isSaving
+                  ? null
+                  : (staffId) async {
+                      final staff = staffId == null
+                          ? null
+                          : widget.staffList.where((s) => s.id == staffId).firstOrNull;
+                      setState(() => _isSaving = true);
+                      try {
+                        await PmSuryaGharService.repo.assignStaffToLead(
+                          registrationId: _reg.id,
+                          assignedStaffId: staff?.id,
+                          assignedStaffName: staff?.fullName,
+                        );
+                        await _refreshRegistration();
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('Lead assigned to ${staff?.fullName ?? 'Unassigned'}.'),
+                              backgroundColor: Colors.green,
+                            ),
+                          );
+                        }
+                      } catch (e) {
+                        _showError('Staff assignment failed: $e');
+                      } finally {
+                        if (mounted) setState(() => _isSaving = false);
+                      }
+                    },
+            ),
+            const SizedBox(height: 12),
+          ],
+
           DropdownButtonFormField<String>(
-            initialValue: _selectedWorkflowStatus,
+            initialValue: PmRegistrationStatus.allStatuses.contains(_selectedWorkflowStatus)
+                ? _selectedWorkflowStatus
+                : PmRegistrationStatus.documentsPending,
             decoration: const InputDecoration(labelText: 'Registration Workflow Status'),
             items: PmRegistrationStatus.allStatuses
                 .map((s) => DropdownMenuItem(value: s, child: Text(s)))
                 .toList(),
-            onChanged: widget.canEdit
+            onChanged: widget.canManageOfficialStatus
                 ? (v) {
                     if (v != null) setState(() => _selectedWorkflowStatus = v);
                   }
@@ -566,8 +654,9 @@ class _PmCustomerDetailDialogState extends State<PmCustomerDetailDialog>
           const SizedBox(height: 12),
           TextField(
             controller: _statusRemarksCtrl,
+            readOnly: !widget.canManageOfficialStatus,
             decoration: const InputDecoration(
-              labelText: 'Status Change Remarks',
+              labelText: 'Status Change / Office Remarks',
               hintText: 'Reason or notes for this status transition',
             ),
           ),
@@ -583,14 +672,14 @@ class _PmCustomerDetailDialogState extends State<PmCustomerDetailDialog>
               Expanded(
                 child: TextField(
                   controller: _portalRegIdCtrl,
-                  readOnly: !widget.canEdit,
+                  readOnly: !widget.canManageOfficialStatus,
                   decoration: const InputDecoration(labelText: 'Portal Registration ID'),
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: InkWell(
-                  onTap: widget.canEdit
+                  onTap: widget.canManageOfficialStatus
                       ? () async {
                           final picked = await showDatePicker(
                             context: context,
@@ -621,7 +710,7 @@ class _PmCustomerDetailDialogState extends State<PmCustomerDetailDialog>
                   style: const TextStyle(fontSize: 13),
                 ),
               ),
-              if (widget.canEdit)
+              if (widget.canManageOfficialStatus)
                 OutlinedButton.icon(
                   onPressed: _isSaving ? null : _uploadRegistrationProof,
                   icon: const Icon(Icons.upload_file, size: 16),
@@ -640,16 +729,40 @@ class _PmCustomerDetailDialogState extends State<PmCustomerDetailDialog>
           const SizedBox(height: 10),
           TextField(
             controller: _finalRemarksCtrl,
-            readOnly: !widget.canEdit,
+            readOnly: !widget.canManageOfficialStatus,
             maxLines: 2,
-            decoration: const InputDecoration(labelText: 'Final Remarks'),
+            decoration: const InputDecoration(labelText: 'Final / Office Remarks'),
           ),
           const SizedBox(height: 14),
-          if (widget.canEdit)
-            FilledButton.icon(
-              onPressed: _isSaving ? null : _saveWorkflowAndCompletion,
-              icon: const Icon(Icons.save_outlined),
-              label: const Text('Save Workflow & Completion Details'),
+          if (widget.canManageOfficialStatus)
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                FilledButton.icon(
+                  onPressed: _isSaving ? null : _saveWorkflowAndCompletion,
+                  icon: const Icon(Icons.save_outlined),
+                  label: const Text('Save Workflow & Completion Details'),
+                ),
+                if (_reg.registrationStatus != PmRegistrationStatus.registeredSuccessfully)
+                  OutlinedButton.icon(
+                    onPressed: _isSaving ? null : _approveLead,
+                    icon: const Icon(Icons.verified_outlined),
+                    label: const Text('Approve Lead'),
+                  ),
+              ],
+            )
+          else
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.blueGrey.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Text(
+                'Official registration status, verification, and portal confirmation can only be updated by Office Staff or Admin.',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+              ),
             ),
 
           const SizedBox(height: 20),

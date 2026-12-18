@@ -210,7 +210,7 @@ class _SiyaMobileAppState extends State<SiyaMobileApp>
     return MaterialApp(
       navigatorKey: navigatorKey,
       navigatorObservers: [KeyboardDismissNavigatorObserver()],
-      title: 'Siya Solar',
+      title: 'SIYA ONE',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,

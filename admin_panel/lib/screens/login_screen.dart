@@ -455,9 +455,9 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                       ),
                       const SizedBox(height: 18),
 
-                      // Header: Title & Subtitle
+                      // Header: SIYA ONE Branding
                       Text(
-                        'Siya Infotech Solar',
+                        'SIYA ONE',
                         textAlign: TextAlign.center,
                         style: theme.textTheme.headlineSmall?.copyWith(
                           fontWeight: FontWeight.bold,
@@ -467,7 +467,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        'Admin Data Management Portal',
+                        'Unified Login — Admin, Office Staff, Sales Person & Sub Vendor',
                         textAlign: TextAlign.center,
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
@@ -523,8 +523,8 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                               autofillHints: const [AutofillHints.email, AutofillHints.username],
                               enabled: !_isLoading,
                               decoration: InputDecoration(
-                                labelText: 'Email / Mobile Number / Vendor Code',
-                                hintText: 'admin@siyasolar.com, 9822334455, or SIYA-VND-101',
+                                labelText: 'Email / Login ID / Mobile / Vendor Code',
+                                hintText: 'admin@siyasolar.com, SIYA-104, 9822334455, or SIYA-VND-101',
                                 prefixIcon: const Icon(Icons.person_outline),
                                 border: OutlineInputBorder(
                                   borderRadius: BorderRadius.circular(10),
@@ -533,7 +533,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                               validator: (value) {
                                 final v = value?.trim() ?? '';
                                 if (v.isEmpty) {
-                                  return 'Please enter your email, mobile number, or vendor code';
+                                  return 'Please enter your Login ID, email, mobile, or vendor code';
                                 }
                                 if (v.contains('@') && !v.contains('.')) {
                                   return 'Please enter a valid email address';

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:admin_panel/screens/dashboard_screen.dart';
+import 'package:admin_panel/screens/login_screen.dart';
+import 'package:admin_panel/widgets/pm_customer_detail_dialog.dart';
 import 'package:admin_panel/widgets/pm_customer_form_dialog.dart';
 import 'package:admin_panel/models/app_module_permission.dart';
 import 'package:admin_panel/models/user_profile.dart';
@@ -122,6 +124,78 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Add Village (Betawad)'), findsOneWidget);
       expect(find.text('Add & Select'), findsOneWidget);
+    });
+
+    testWidgets('5. SIYA ONE unified branding, Sales Person role summary, On Hold & read-only workflow check',
+        (tester) async {
+      expect(UserRole.displayName('sales'), 'Sales Person');
+      expect(UserRole.displayName('sales_person'), 'Sales Person');
+
+      final onHoldLead = PmSuryaGharRegistration(
+        id: 'reg-sp-admin-1',
+        customerId: 'c-sp-admin-1',
+        customerName: 'Suresh Jadhav',
+        mobile: '9822334455',
+        consumerNo: '1122334455',
+        branchId: 'b-1',
+        branchName: 'Betawad',
+        villageId: 'v-1',
+        villageName: 'Betawad',
+        registrationStatus: PmRegistrationStatus.onHold,
+        salesPersonId: 'sp-1',
+        salesPersonName: 'Vikram Sales',
+        sourceType: PmLeadSource.salesPerson,
+      );
+
+      final preserved = PmSuryaGharEngine.resolveWorkflowStatus(
+        currentRegistrationStatus: PmRegistrationStatus.onHold,
+        documentCompletionStatus: 'Complete',
+        portalStatus: PmPortalAvailability.portalOpen,
+        totalCurrentDocuments: 4,
+      );
+      expect(preserved, PmRegistrationStatus.onHold);
+
+      final spRows = PmSuryaGharEngine.computeSalesPersonSummary([onHoldLead]);
+      expect(spRows.length, 1);
+      expect(spRows.first.salesPersonName, 'Vikram Sales');
+      expect(spRows.first.totalLeads, 1);
+      expect(spRows.first.onHold, 1);
+
+      await tester.binding.setSurfaceSize(const Size(1280, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: AdminLoginScreen(),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('SIYA ONE'), findsOneWidget);
+      expect(find.textContaining('Login ID'), findsWidgets);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PmCustomerDetailDialog(
+              registration: onHoldLead,
+              portalSettings: const PmPortalSettings(portalStatus: PmPortalAvailability.portalOpen),
+              branches: const [PmBranch(id: 'b-1', name: 'Betawad', discomName: 'MSEDCL')],
+              villages: const [],
+              staffList: const [],
+              isAdmin: false,
+              canEdit: true,
+              canManageOfficialStatus: false,
+              isSalesPerson: true,
+              onUpdated: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Workflow & Completion'));
+      await tester.pumpAndSettle();
+      expect(find.text('Save Workflow & Completion Details'), findsNothing);
+      expect(find.text('Approve Lead'), findsNothing);
     });
   });
 }

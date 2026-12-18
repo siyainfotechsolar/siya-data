@@ -63,6 +63,7 @@ class PmSuryaGharEngine {
     if (currentRegistrationStatus == PmRegistrationStatus.registeredSuccessfully ||
         currentRegistrationStatus == PmRegistrationStatus.registrationInProgress ||
         currentRegistrationStatus == PmRegistrationStatus.registrationFailed ||
+        currentRegistrationStatus == PmRegistrationStatus.onHold ||
         currentRegistrationStatus == PmRegistrationStatus.registrationRejected) {
       return currentRegistrationStatus;
     }
@@ -163,6 +164,9 @@ class PmSuryaGharEngine {
       if (filters.assignedStaffId != null && filters.assignedStaffId!.isNotEmpty) {
         if (r.assignedStaffId != filters.assignedStaffId) return false;
       }
+      if (filters.salesPersonId != null && filters.salesPersonId!.isNotEmpty) {
+        if (r.salesPersonId != filters.salesPersonId) return false;
+      }
       if (filters.subVendorId != null && filters.subVendorId!.isNotEmpty) {
         if (r.subVendorId != filters.subVendorId) return false;
       }
@@ -232,6 +236,7 @@ class PmSuryaGharEngine {
     int registered = 0;
     int failed = 0;
     int correction = 0;
+    int onHoldCount = 0;
 
     int cashCount = 0;
     int loanCount = 0;
@@ -269,6 +274,9 @@ class PmSuryaGharEngine {
         case PmRegistrationStatus.correctionRequired:
           correction++;
           break;
+        case PmRegistrationStatus.onHold:
+          onHoldCount++;
+          break;
       }
 
       if (r.documentCompletionStatus == 'Complete' &&
@@ -299,6 +307,7 @@ class PmSuryaGharEngine {
       registeredSuccessfully: registered,
       registrationFailed: failed,
       correctionRequired: correction,
+      onHold: onHoldCount,
       totalCashCustomers: cashCount,
       totalLoanCustomers: loanCount,
       paymentNotDecided: notDecided,
@@ -369,6 +378,45 @@ class PmSuryaGharEngine {
     });
 
     rows.sort((a, b) => b.totalCustomers.compareTo(a.totalCustomers));
+    return rows;
+  }
+
+  /// Compute Sales Person-wise lead summary counts from active registrations.
+  static List<PmSalesPersonSummaryRow> computeSalesPersonSummary(
+    List<PmSuryaGharRegistration> records,
+  ) {
+    final unique = deduplicate(records).where((r) => r.isSalesPersonLead);
+    final groups = <String, List<PmSuryaGharRegistration>>{};
+    for (final r in unique) {
+      final spId = r.salesPersonId?.trim() ?? '';
+      final spName = (r.salesPersonName ?? '').trim();
+      final key = spId.isNotEmpty
+          ? spId
+          : (spName.isNotEmpty ? 'name:${spName.toLowerCase()}' : 'unassigned');
+      groups.putIfAbsent(key, () => []).add(r);
+    }
+
+    final rows = <PmSalesPersonSummaryRow>[];
+    groups.forEach((key, list) {
+      final first = list.first;
+      final s = computeDashboardSummary(list);
+      final name = (first.salesPersonName ?? '').trim().isNotEmpty
+          ? first.salesPersonName!.trim()
+          : 'Sales Person Lead';
+      rows.add(
+        PmSalesPersonSummaryRow(
+          salesPersonKey: key,
+          salesPersonId: first.salesPersonId,
+          salesPersonName: name,
+          totalLeads: s.totalCustomers,
+          documentsPending: s.documentsPending,
+          correctionRequired: s.correctionRequired,
+          registeredSuccessfully: s.registeredSuccessfully,
+          onHold: s.onHold,
+        ),
+      );
+    });
+    rows.sort((a, b) => b.totalLeads.compareTo(a.totalLeads));
     return rows;
   }
 

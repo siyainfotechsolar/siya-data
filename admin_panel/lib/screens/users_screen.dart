@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:siya_shared/siya_shared.dart';
 import '../models/user_profile.dart';
 import '../models/app_module_permission.dart';
+import '../services/pm_surya_ghar_service.dart';
 import '../services/user_management_service.dart';
 import '../services/supabase_service.dart';
 import '../widgets/add_edit_user_dialog.dart';
@@ -230,6 +232,169 @@ class _UsersScreenState extends State<UsersScreen> with SingleTickerProviderStat
             content: Text('Failed to update status: $e'),
             backgroundColor: Colors.red,
           ),
+        );
+      }
+    }
+  }
+
+  Future<void> _openResetPasswordDialog(UserProfile user) async {
+    final passCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+    String? dialogErr;
+    bool saving = false;
+
+    final updated = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: Text('Reset Password: ${user.fullName ?? user.email}'),
+          content: SizedBox(
+            width: 380,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (dialogErr != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(dialogErr!, style: const TextStyle(color: Colors.red, fontSize: 12)),
+                  ),
+                TextField(
+                  controller: passCtrl,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'New Password (min 6 chars) *',
+                    prefixIcon: Icon(Icons.lock_outline),
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: confirmCtrl,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Confirm Password *',
+                    prefixIcon: Icon(Icons.lock_reset),
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: saving ? null : () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final p1 = passCtrl.text.trim();
+                      final p2 = confirmCtrl.text.trim();
+                      if (p1.length < 6) {
+                        setS(() => dialogErr = 'Password must be at least 6 characters.');
+                        return;
+                      }
+                      if (p1 != p2) {
+                        setS(() => dialogErr = 'Passwords do not match.');
+                        return;
+                      }
+                      setS(() {
+                        saving = true;
+                        dialogErr = null;
+                      });
+                      try {
+                        await UserManagementService.setUserPassword(
+                          user.id,
+                          p1,
+                          targetUserName: user.fullName ?? user.email,
+                        );
+                        if (ctx.mounted) Navigator.pop(ctx, true);
+                      } catch (e) {
+                        setS(() {
+                          saving = false;
+                          dialogErr = e.toString().replaceAll('Exception: ', '');
+                        });
+                      }
+                    },
+              child: const Text('Update Password'),
+            ),
+          ],
+        ),
+      ),
+    );
+    passCtrl.dispose();
+    confirmCtrl.dispose();
+
+    if (updated == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Password reset successfully for ${user.fullName ?? user.email}.'),
+          backgroundColor: Colors.green,
+        ),
+      );
+    }
+  }
+
+  Future<void> _openAssignBranchDialog(UserProfile user) async {
+    try {
+      final results = await Future.wait([
+        PmSuryaGharService.repo.fetchBranches(activeOnly: true),
+        PmSuryaGharService.repo.fetchStaffBranchAccess(user.id),
+      ]);
+      final branches = results[0] as List<PmBranch>;
+      final existing = results[1] as List<PmStaffBranchAccess>;
+      final selected = existing.map((e) => e.branchId).toSet();
+      if (!mounted) return;
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setS) => AlertDialog(
+            title: Text('Assign Branches: ${user.fullName ?? user.email}'),
+            content: SizedBox(
+              width: 380,
+              child: branches.isEmpty
+                  ? const Text('No active branches found.')
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: branches
+                          .map((b) => CheckboxListTile(
+                                value: selected.contains(b.id),
+                                title: Text(b.name),
+                                subtitle: Text(b.discomName),
+                                onChanged: (val) => setS(() {
+                                  if (val == true) {
+                                    selected.add(b.id);
+                                  } else {
+                                    selected.remove(b.id);
+                                  }
+                                }),
+                              ))
+                          .toList(),
+                    ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save Branches')),
+            ],
+          ),
+        ),
+      );
+      if (ok == true) {
+        await PmSuryaGharService.repo.setStaffBranches(
+          userId: user.id,
+          branchIds: selected.toList(),
+        );
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Updated branch assignment for ${user.fullName ?? user.email}.'),
+              backgroundColor: Colors.green,
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to load branches: $e'), backgroundColor: Colors.red),
         );
       }
     }
@@ -743,10 +908,21 @@ class _UsersScreenState extends State<UsersScreen> with SingleTickerProviderStat
                                             tooltip: 'Edit Profile & Details',
                                             onPressed: () => _openEditUserDialog(u),
                                           ),
+                                          IconButton(
+                                            icon: const Icon(Icons.password_rounded, size: 18, color: Colors.deepOrange),
+                                            tooltip: 'Set / Reset Password',
+                                            onPressed: () => _openResetPasswordDialog(u),
+                                          ),
+                                          if (!u.isAdmin)
+                                            IconButton(
+                                              icon: const Icon(Icons.account_tree_outlined, size: 18, color: Colors.teal),
+                                              tooltip: 'Assign Branch',
+                                              onPressed: () => _openAssignBranchDialog(u),
+                                            ),
                                           if (!isSelf && u.isActive)
                                             IconButton(
                                               icon: const Icon(Icons.block_outlined, size: 18, color: Colors.red),
-                                              tooltip: 'Deactivate Staff',
+                                              tooltip: 'Deactivate Account',
                                               onPressed: () => _handleSafeDeactivate(u),
                                             ),
                                         ],
@@ -898,6 +1074,17 @@ class _UsersScreenState extends State<UsersScreen> with SingleTickerProviderStat
                       ),
                       onPressed: () => _openEditUserDialog(u),
                     ),
+                    IconButton(
+                      icon: const Icon(Icons.password_rounded, size: 16, color: Colors.deepOrange),
+                      tooltip: 'Reset Password',
+                      onPressed: () => _openResetPasswordDialog(u),
+                    ),
+                    if (!u.isAdmin)
+                      IconButton(
+                        icon: const Icon(Icons.account_tree_outlined, size: 16, color: Colors.teal),
+                        tooltip: 'Assign Branch',
+                        onPressed: () => _openAssignBranchDialog(u),
+                      ),
                     if (!isCurrentUser && u.isActive) ...[
                       const SizedBox(width: 6),
                       IconButton(

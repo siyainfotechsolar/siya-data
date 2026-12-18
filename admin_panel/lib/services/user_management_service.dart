@@ -24,8 +24,9 @@ class UserManagementService {
     }
   }
 
-  /// Create a new User via Supabase Auth & Profile record
-  static Future<void> createUser({
+  /// Create a new User via Supabase Auth & Profile record.
+  /// Returns the created auth user UUID when available.
+  static Future<String?> createUser({
     required String fullName,
     required String mobile,
     required String email,
@@ -39,6 +40,15 @@ class UserManagementService {
   }) async {
     try {
       final currentAdmin = SupabaseService.currentUser;
+      final cleanEmpId = employeeId?.trim() ?? '';
+      var effectiveEmail = email.trim();
+      if (effectiveEmail.isEmpty && cleanEmpId.isNotEmpty) {
+        final slug = cleanEmpId.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '').toLowerCase();
+        effectiveEmail = '$slug@staff.siyasolar.com';
+      } else if (effectiveEmail.isNotEmpty && !effectiveEmail.contains('@')) {
+        final slug = effectiveEmail.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '').toLowerCase();
+        effectiveEmail = '$slug@staff.siyasolar.com';
+      }
       final effectivePassword = (temporaryPassword != null && temporaryPassword.trim().length >= 6)
           ? temporaryPassword.trim()
           : 'Siya@${mobile.length >= 4 ? mobile.substring(mobile.length - 4) : "2026"}';
@@ -48,13 +58,13 @@ class UserManagementService {
       // Primary approach: Admin RPC to create user directly in auth.users & profiles
       // Pre-confirms email and bypasses public GoTrue MX DNS lookup checks on internal domains
       try {
-        await _client.rpc('admin_create_staff_user', params: {
-          'p_email': email.trim(),
+        final rpcRes = await _client.rpc('admin_create_staff_user', params: {
+          'p_email': effectiveEmail,
           'p_password': effectivePassword,
           'p_full_name': fullName.trim(),
           'p_mobile': mobile.trim(),
           'p_role': role,
-          'p_employee_id': employeeId?.trim().isEmpty == true ? null : employeeId?.trim(),
+          'p_employee_id': cleanEmpId.isEmpty ? null : cleanEmpId,
           'p_department': department?.trim().isEmpty == true ? null : department?.trim(),
           'p_status': status,
           'p_permissions': perms,
@@ -67,14 +77,17 @@ class UserManagementService {
           targetUser: fullName.trim(),
           fieldName: 'account',
           oldVal: null,
-          newVal: 'Role: $role, Mobile: $mobile, Status: $status',
+          newVal: 'Role: $role, LoginID: ${cleanEmpId.isEmpty ? effectiveEmail : cleanEmpId}, Mobile: $mobile, Status: $status',
           changedBy: currentAdmin?.id,
         );
-        return;
+        return rpcRes?.toString();
       } catch (rpcError) {
         final errStr = rpcError.toString();
         // If it's a specific validation/conflict exception from the RPC, throw user-friendly error
-        if (errStr.contains('already exists') || errStr.contains('Unauthorized') || errStr.contains('Password must be')) {
+        if (errStr.contains('already exists') ||
+            errStr.contains('already assigned') ||
+            errStr.contains('Unauthorized') ||
+            errStr.contains('Password must be')) {
           rethrow;
         }
         // ignore: avoid_print
@@ -85,7 +98,7 @@ class UserManagementService {
       final legacyRole = (role == 'admin' || role == 'super_admin' || role == 'owner') ? 'admin' : 'staff';
 
       final authResponse = await _client.auth.signUp(
-        email: email.trim(),
+        email: effectiveEmail,
         password: effectivePassword,
         data: {
           'full_name': fullName.trim(),
@@ -99,11 +112,11 @@ class UserManagementService {
         // Upsert profile with full metadata and the exact granular role
         await _client.from('profiles').upsert({
           'id': newUserId,
-          'email': email.trim(),
+          'email': effectiveEmail,
           'full_name': fullName.trim(),
           'role': role,
           'mobile': mobile.trim(),
-          'employee_id': employeeId?.trim().isEmpty == true ? null : employeeId?.trim(),
+          'employee_id': cleanEmpId.isEmpty ? null : cleanEmpId,
           'department': department?.trim().isEmpty == true ? null : department?.trim(),
           'status': status,
           'is_active': status == 'Active',
@@ -124,6 +137,7 @@ class UserManagementService {
           changedBy: currentAdmin?.id,
         );
       }
+      return newUserId;
     } catch (e, stack) {
       // ignore: avoid_print
       print('Error in UserManagementService.createUser: $e\n$stack');
@@ -132,7 +146,7 @@ class UserManagementService {
   }
 
   /// Directly set / reset user password (Admin operation)
-  static Future<void> setUserPassword(String userId, String newPassword) async {
+  static Future<void> setUserPassword(String userId, String newPassword, {String? targetUserName}) async {
     if (newPassword.trim().length < 6) {
       throw Exception('Password must be at least 6 characters long.');
     }
@@ -140,6 +154,14 @@ class UserManagementService {
       'p_target_user_id': userId,
       'p_new_password': newPassword.trim(),
     });
+    await _logAudit(
+      action: 'PASSWORD_RESET_BY_ADMIN',
+      targetUser: targetUserName ?? userId,
+      fieldName: 'password',
+      oldVal: '********',
+      newVal: 'Reset by Admin',
+      changedBy: SupabaseService.currentUser?.id,
+    );
   }
 
   /// Update existing user profile, permissions, status, etc.

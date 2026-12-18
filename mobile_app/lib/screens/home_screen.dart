@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:siya_shared/siya_shared.dart';
+import '../services/pm_surya_ghar_service.dart';
 import '../services/supabase_service.dart';
 import '../services/sub_vendor_service.dart';
 import '../utils/back_navigation_helper.dart';
@@ -36,12 +38,19 @@ import 'admin_vendor_payout_entry_screen.dart';
 import 'sub_vendor_dashboard_screen.dart';
 import 'tasks_list_screen.dart';
 import 'payment_reports_screen.dart';
+import 'pm_customer_detail_mobile_screen.dart';
+import 'pm_customer_form_mobile_screen.dart';
 import 'pm_surya_ghar_mobile_screen.dart';
 
 class MobileHomeScreen extends StatefulWidget {
   final Map<String, dynamic>? initialProfileForTesting;
+  final List<PmSuryaGharRegistration>? initialSalesLeadsForTesting;
 
-  const MobileHomeScreen({super.key, this.initialProfileForTesting});
+  const MobileHomeScreen({
+    super.key,
+    this.initialProfileForTesting,
+    this.initialSalesLeadsForTesting,
+  });
 
   @override
   State<MobileHomeScreen> createState() => _MobileHomeScreenState();
@@ -56,10 +65,27 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
   String? _summaryError;
   StreamSubscription<MobileRecordChangeEvent>? _metricsSub;
   Map<String, dynamic>? _userProfile;
+  List<PmSuryaGharRegistration> _salesLeads = [];
+  List<PmBranch> _pmBranches = [];
+  List<PmVillage> _pmVillages = [];
+  List<PmStaffOption> _pmStaffList = [];
+  PmPortalSettings _pmPortalSettings = const PmPortalSettings();
+  bool _loadingSalesLeads = false;
+
+  bool get _isSalesPerson {
+    final role = (_userProfile?['role'] as String? ?? '').toLowerCase();
+    return role == 'sales' || role == 'sales_person';
+  }
+
+  String? get _currentProfileId =>
+      _userProfile?['id']?.toString() ?? SupabaseService.currentUser?.id;
 
   @override
   void initState() {
     super.initState();
+    if (widget.initialSalesLeadsForTesting != null) {
+      _salesLeads = List<PmSuryaGharRegistration>.of(widget.initialSalesLeadsForTesting!);
+    }
     _loadUserProfile();
     if (widget.initialProfileForTesting == null) {
       _loadSummary();
@@ -152,6 +178,255 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
       return;
     }
     if (mounted) setState(() => _userProfile = profile);
+    if (_isSalesPerson) {
+      _loadSalesPersonLeads();
+    }
+  }
+
+  Future<void> _loadSalesPersonLeads() async {
+    if (widget.initialSalesLeadsForTesting != null) return;
+    if (mounted) setState(() => _loadingSalesLeads = true);
+    try {
+      final repo = MobilePmSuryaGharService.repo;
+      final res = await Future.wait([
+        repo.fetchPortalSettings(),
+        repo.fetchBranches(activeOnly: true),
+        repo.fetchVillages(activeOnly: true),
+        repo.fetchStaffOptions(),
+        repo.fetchRegistrations(),
+      ]);
+      final uid = _currentProfileId;
+      final all = res[4] as List<PmSuryaGharRegistration>;
+      final own = (uid != null && uid.isNotEmpty)
+          ? all.where((r) =>
+              r.salesPersonId == uid ||
+              r.createdBy == uid ||
+              r.assignedStaffId == uid).toList()
+          : all;
+      if (mounted) {
+        setState(() {
+          _pmPortalSettings = res[0] as PmPortalSettings;
+          _pmBranches = res[1] as List<PmBranch>;
+          _pmVillages = res[2] as List<PmVillage>;
+          _pmStaffList = res[3] as List<PmStaffOption>;
+          _salesLeads = own;
+          _loadingSalesLeads = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loadingSalesLeads = false);
+    }
+  }
+
+  Future<void> _openSalesPersonAddLead() async {
+    if (_pmBranches.isNotEmpty) {
+      final created = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => PmCustomerFormMobileScreen(
+            branches: _pmBranches,
+            villages: _pmVillages,
+            staffList: _pmStaffList,
+            isSalesPerson: true,
+            salesPersonId: _currentProfileId,
+            salesPersonName: _userProfile?['full_name']?.toString(),
+          ),
+        ),
+      );
+      if (created == true) _loadSalesPersonLeads();
+      return;
+    }
+    await SafeNav.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PmSuryaGharMobileScreen(
+          userRole: (_userProfile?['role'] as String?) ?? 'sales',
+          userProfile: _userProfile,
+          isSalesPerson: true,
+          salesPersonId: _currentProfileId,
+          salesPersonName: _userProfile?['full_name']?.toString(),
+          openAddLead: true,
+        ),
+      ),
+      cooldownKey: 'sp_add_lead',
+    );
+    _loadSalesPersonLeads();
+  }
+
+  Widget _buildSalesPersonLeadSection(ThemeData theme, ColorScheme cs) {
+    final uid = _currentProfileId;
+    final myLeads = (uid != null && uid.isNotEmpty)
+        ? _salesLeads.where((r) =>
+            r.salesPersonId == uid ||
+            r.createdBy == uid ||
+            r.assignedStaffId == uid).toList()
+        : _salesLeads;
+    final summary = PmSuryaGharEngine.computeDashboardSummary(myLeads);
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+      child: Card(
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: const BorderSide(color: Color(0xFFF59E0B), width: 1.2),
+        ),
+        color: const Color(0xFFFFFBEB),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFD97706),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(Icons.wb_sunny_rounded, color: Colors.white, size: 20),
+                  ),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'SIYA ONE • PM Surya Ghar Leads',
+                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: Color(0xFF92400E)),
+                        ),
+                        Text(
+                          'Submit Lead • Upload Docs • Live Office Status',
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFFB45309)),
+                        ),
+                      ],
+                    ),
+                  ),
+                  FilledButton.icon(
+                    onPressed: _openSalesPersonAddLead,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFFB45309),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
+                    ),
+                    icon: const Icon(Icons.person_add_alt_1_rounded, size: 15),
+                    label: const Text('Add New Lead'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  _salesMiniChip('Total: ${summary.totalCustomers}', const Color(0xFF0F2D69)),
+                  _salesMiniChip('Docs Pend: ${summary.documentsPending}', const Color(0xFFD97706)),
+                  _salesMiniChip('Registered: ${summary.registeredSuccessfully}', const Color(0xFF059669)),
+                  if (summary.correctionRequired > 0)
+                    _salesMiniChip('Correction: ${summary.correctionRequired}', const Color(0xFFE11D48)),
+                ],
+              ),
+              if (_loadingSalesLeads)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 10),
+                  child: LinearProgressIndicator(minHeight: 2),
+                )
+              else if (myLeads.isNotEmpty) ...[
+                const Divider(height: 18),
+                ...myLeads.take(5).map((r) {
+                  final stColor = PmRegistrationStatus.color(r.registrationStatus);
+                  return ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    onTap: () async {
+                      await SafeNav.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => PmCustomerDetailMobileScreen(
+                            registration: r,
+                            portalSettings: _pmPortalSettings,
+                            branches: _pmBranches,
+                            villages: _pmVillages,
+                            staffList: _pmStaffList,
+                            canEdit: true,
+                            canManageOfficialStatus: false,
+                            isSalesPerson: true,
+                          ),
+                        ),
+                        cooldownKey: 'sp_lead_${r.id}',
+                      );
+                      _loadSalesPersonLeads();
+                    },
+                    title: Text(
+                      '${r.customerName} (${r.consumerNo})',
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                    ),
+                    subtitle: Text(
+                      '${r.villageName} • ${r.systemCapacity} • ${r.paymentType} • Docs: ${r.documentCompletionStatus}'
+                      '${(r.remarks != null && r.remarks!.isNotEmpty) ? '\nOffice/Lead Remarks: ${r.remarks}' : ''}',
+                      style: const TextStyle(fontSize: 11.5),
+                    ),
+                    trailing: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: stColor.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        r.registrationStatus,
+                        style: TextStyle(color: stColor, fontSize: 10, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  );
+                }),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    onPressed: () async {
+                      await SafeNav.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => PmSuryaGharMobileScreen(
+                            userRole: (_userProfile?['role'] as String?) ?? 'sales',
+                            userProfile: _userProfile,
+                            isSalesPerson: true,
+                            salesPersonId: _currentProfileId,
+                            salesPersonName: _userProfile?['full_name']?.toString(),
+                          ),
+                        ),
+                        cooldownKey: 'sp_all_leads',
+                      );
+                      _loadSalesPersonLeads();
+                    },
+                    icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+                    label: Text('Open PM Surya Ghar Portal (${myLeads.length})'),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _salesMiniChip(String label, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: color),
+      ),
+    );
   }
 
   Future<void> _handleSignOut() async {
@@ -170,7 +445,7 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
     final shouldExit = await BackNavigationHelper.showExitAppDialog(
       context,
       title: 'Exit App?',
-      message: 'Do you want to exit Siya Solar?',
+      message: 'Do you want to exit SIYA ONE?',
       cancelLabel: 'Cancel',
       exitLabel: 'Exit',
     );
@@ -223,7 +498,7 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
   }
 
   String _getAppBarTitle() {
-    const titles = ['Siya Solar', 'Action Center', 'Customers', 'Search', 'Profile'];
+    const titles = ['SIYA ONE', 'Action Center', 'Customers', 'Search', 'Profile'];
     return titles[_currentIndex.clamp(0, titles.length - 1)];
   }
 
@@ -616,6 +891,8 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
             ),
           ),
 
+          if (_isSalesPerson) _buildSalesPersonLeadSection(theme, cs),
+
           const SizedBox(height: 20),
 
           // ── Tasks Compact Card ───────────────────────────────────────
@@ -883,6 +1160,9 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
                           builder: (_) => PmSuryaGharMobileScreen(
                             userRole: (_userProfile?['role'] as String?) ?? 'staff',
                             userProfile: _userProfile,
+                            isSalesPerson: _isSalesPerson,
+                            salesPersonId: _currentProfileId,
+                            salesPersonName: _userProfile?['full_name']?.toString(),
                           ),
                         ),
                         cooldownKey: 'mod_pm_surya_ghar',

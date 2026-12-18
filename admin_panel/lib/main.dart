@@ -18,7 +18,7 @@ class SiyaAdminApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Siya Data Admin Panel',
+      title: 'SIYA ONE',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,

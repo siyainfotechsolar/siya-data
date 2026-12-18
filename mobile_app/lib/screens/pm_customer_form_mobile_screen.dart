@@ -29,6 +29,9 @@ class PmCustomerFormMobileScreen extends StatefulWidget {
   final bool isSubVendor;
   final String? subVendorId;
   final String? subVendorName;
+  final bool isSalesPerson;
+  final String? salesPersonId;
+  final String? salesPersonName;
 
   const PmCustomerFormMobileScreen({
     super.key,
@@ -39,6 +42,9 @@ class PmCustomerFormMobileScreen extends StatefulWidget {
     this.isSubVendor = false,
     this.subVendorId,
     this.subVendorName,
+    this.isSalesPerson = false,
+    this.salesPersonId,
+    this.salesPersonName,
   });
 
   @override
@@ -65,6 +71,7 @@ class _PmCustomerFormMobileScreenState extends State<PmCustomerFormMobileScreen>
   String? _selectedBranchId;
   String? _selectedVillageId;
   String? _selectedStaffId;
+  String _sourceType = PmLeadSource.office;
   late List<PmVillage> _allVillages;
   String _selectedCapacityOption = '3kW';
   String _paymentType = PmPaymentType.notDecided;
@@ -108,6 +115,9 @@ class _PmCustomerFormMobileScreenState extends State<PmCustomerFormMobileScreen>
             : '');
     _villageNameCtrl = TextEditingController(text: initialVillageName);
     _selectedStaffId = r?.assignedStaffId;
+    _sourceType = widget.isSubVendor
+        ? PmLeadSource.subVendor
+        : (widget.isSalesPerson ? PmLeadSource.salesPerson : (r?.sourceType ?? PmLeadSource.office));
     _docReceivedDate = r?.documentReceivedDate;
     _paymentType = r?.paymentType ?? PmPaymentType.notDecided;
 
@@ -438,9 +448,14 @@ class _PmCustomerFormMobileScreenState extends State<PmCustomerFormMobileScreen>
           documentReceivedDate: effectiveDocDate,
           assignedStaffId: staff?.id,
           assignedStaffName: staff?.fullName,
+          salesPersonId: widget.isSalesPerson ? widget.salesPersonId : null,
+          salesPersonName: widget.isSalesPerson ? widget.salesPersonName : null,
           subVendorId: widget.isSubVendor ? widget.subVendorId : null,
           subVendorName: widget.isSubVendor ? widget.subVendorName : null,
-          sourceType: widget.isSubVendor ? 'Sub Vendor' : 'Office',
+          sourceType: widget.isSubVendor
+              ? PmLeadSource.subVendor
+              : (widget.isSalesPerson ? PmLeadSource.salesPerson : _sourceType),
+          leadDate: DateTime.now(),
           paymentType: _paymentType,
           remarks: _remarksCtrl.text.trim(),
           linkExistingCustomerId: (_linkExisting || dup.hasConsumerRecord) ? dup.existingCustomerId : null,
@@ -466,9 +481,13 @@ class _PmCustomerFormMobileScreenState extends State<PmCustomerFormMobileScreen>
           documentReceivedDate: effectiveDocDate,
           assignedStaffId: staff?.id,
           assignedStaffName: staff?.fullName,
+          salesPersonId: widget.isSalesPerson ? widget.salesPersonId : null,
+          salesPersonName: widget.isSalesPerson ? widget.salesPersonName : null,
           subVendorId: widget.isSubVendor ? widget.subVendorId : null,
           subVendorName: widget.isSubVendor ? widget.subVendorName : null,
-          sourceType: widget.isSubVendor ? 'Sub Vendor' : 'Office',
+          sourceType: widget.isSubVendor
+              ? PmLeadSource.subVendor
+              : (widget.isSalesPerson ? PmLeadSource.salesPerson : _sourceType),
           paymentType: _paymentType,
           remarks: _remarksCtrl.text.trim(),
         );
@@ -721,6 +740,17 @@ class _PmCustomerFormMobileScreenState extends State<PmCustomerFormMobileScreen>
                 decoration: const InputDecoration(labelText: 'Document Received Date'),
                 child: Text(_docReceivedDate != null ? _df.format(_docReceivedDate!) : 'Not received yet'),
               ),
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              initialValue: PmLeadSource.allSources.contains(_sourceType) ? _sourceType : PmLeadSource.office,
+              decoration: const InputDecoration(labelText: 'Lead Source *'),
+              items: PmLeadSource.allSources.map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
+              onChanged: (widget.isSubVendor || widget.isSalesPerson)
+                  ? null
+                  : (v) {
+                      if (v != null) setState(() => _sourceType = v);
+                    },
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(

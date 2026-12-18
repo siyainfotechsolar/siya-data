@@ -33,7 +33,8 @@ class UserRole {
       case 'office_staff':
         return 'Office Staff';
       case 'sales':
-        return 'Sales';
+      case 'sales_person':
+        return 'Sales Person';
       case 'loan_staff':
         return 'Loan Staff';
       case 'installation_staff':
@@ -99,6 +100,7 @@ class UserRole {
         };
 
       case 'sales':
+      case 'sales_person':
         return {
           'customer': ['view', 'create', 'edit'],
           'pm_surya_ghar': ['view', 'create', 'edit'],
