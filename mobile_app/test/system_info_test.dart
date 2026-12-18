@@ -5,7 +5,7 @@ void main() {
   group('SystemInfoService & App Information Telemetry Tests', () {
     test('SystemDiagnosticsData correctly models safe system parameters', () {
       final data = SystemDiagnosticsData(
-        appName: 'Siya Solar Connect',
+        appName: 'SIYA ONE',
         version: '1.0.14',
         buildNumber: '15',
         environment: 'Development',
@@ -44,7 +44,7 @@ void main() {
         recentSystemErrors: [],
       );
 
-      expect(data.appName, equals('Siya Solar Connect'));
+      expect(data.appName, equals('SIYA ONE'));
       expect(data.version, equals('1.0.14'));
       expect(data.buildNumber, equals('15'));
       expect(data.serverReachability, equals('Online'));
@@ -61,7 +61,7 @@ void main() {
 
     test('Diagnostics data does NOT expose sensitive credentials, tokens, or IMEI', () {
       final data = SystemDiagnosticsData(
-        appName: 'Siya Solar Connect',
+        appName: 'SIYA ONE',
         version: '1.0.12',
         buildNumber: '13',
         environment: 'Development',
@@ -105,7 +105,9 @@ void main() {
       SystemInfoService.logDiagnosticError('Mock network glitch test');
       // fetchDiagnostics in test environment will gracefully fallback
       final data = await SystemInfoService.fetchDiagnostics();
-      expect(data.appName, equals('Siya Solar Connect'));
+      expect(data.appName, equals('SIYA ONE'));
+      expect(data.version, equals('1.0.58'));
+      expect(data.buildNumber, equals('59'));
       expect(data.healthItems.any((h) => h.name == 'Server'), isTrue);
       expect(data.healthItems.any((h) => h.name == 'Database'), isTrue);
       expect(data.healthItems.any((h) => h.name == 'Realtime'), isTrue);

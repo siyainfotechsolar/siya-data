@@ -1,16 +1,16 @@
 {
   "platform": "android",
   "package_name": "com.siyainfotech.mobile_app",
-  "latest_version_name": "1.0.57",
-  "latest_version_code": 58,
-  "minimum_supported_version_code": 58,
+  "latest_version_name": "1.0.58",
+  "latest_version_code": 59,
+  "minimum_supported_version_code": 59,
   "update_enabled": true,
   "update_type": "mandatory",
-  "update_title": "Mandatory SIYA ONE Update (v1.0.57)",
-  "update_message": "Update to SIYA ONE v1.0.57 for top-of-dashboard PM Surya Ghar quick card (+ Add Lead) and editable Village Name entry on Sub-Vendor & Office registration forms.",
-  "release_notes": "• Top Dashboard PM Surya Ghar Card: Direct PM Surya Ghar card & '+ Add Lead' shortcut placed at the top of Sub-Vendor Home Dashboard\n• Editable Village Name: Type or pick Village Name directly in PM Surya Ghar registration forms (auto-creates/links village for Sub-Vendors & Staff)",
-  "apk_download_url": "https://siyainfotechsolar.github.io/siya-data/siya-solar-v1.0.57.apk",
-  "apk_sha256_checksum": "6879cf03ffe7a0c52fdc7410f3e434bb9db8b5785b1ec58f8d49c8ea62e48d96",
-  "apk_file_size": 88469710,
-  "updated_at": "2026-12-17T16:35:00+05:30"
+  "update_title": "Mandatory SIYA ONE Update (v1.0.58)",
+  "update_message": "Update to SIYA ONE v1.0.58 for unified SIYA ONE branding, Sales Person Login & Lead Upload with bulk documents, and PM Surya Ghar workflow enhancements.",
+  "release_notes": "• Official SIYA ONE Branding: Unified SIYA ONE name across Android launcher, screens, receipts & reports\n• Sales Person Login & Lead Upload: Dedicated Sales Person dashboard with + Add New Lead, bulk docs (PDF/JPG/PNG), consumer duplicate check & On Hold status\n• Admin Login & Permission Controls: Manage Login IDs, Password resets, Branch assignments & active status across roles",
+  "apk_download_url": "https://siyainfotechsolar.github.io/siya-data/siya-solar-v1.0.58.apk",
+  "apk_sha256_checksum": "185df0b55fe7ed77773b73a66a5534b5826ac4f8f3c1c6b513fa2bb76009f87c",
+  "apk_file_size": 88617158,
+  "updated_at": "2026-12-18T09:56:00+05:30"
 }
