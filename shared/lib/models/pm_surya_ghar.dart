@@ -1043,6 +1043,88 @@ class PmSalesPersonSummaryRow {
   int get pendingCount => (totalLeads - registeredSuccessfully).clamp(0, totalLeads);
 }
 
+/// Simplified, unified registration status view for Sales Person Dashboard.
+class PmSalesLeadStatus {
+  static const String notRegistered = 'Not Registered';
+  static const String registrationPending = 'Registration Pending';
+  static const String registrationInProgress = 'Registration In Progress';
+  static const String registeredSuccessfully = 'Registered Successfully';
+  static const String correctionRequired = 'Correction Required';
+  static const String registrationFailed = 'Registration Failed';
+
+  static const List<String> allStatuses = [
+    notRegistered,
+    registrationPending,
+    registrationInProgress,
+    registeredSuccessfully,
+    correctionRequired,
+    registrationFailed,
+  ];
+
+  /// Maps internal Office workflow statuses to the 6 clear Sales Person statuses.
+  static String labelFor(String dbStatus) {
+    switch (dbStatus) {
+      case PmRegistrationStatus.registeredSuccessfully:
+      case 'Registered':
+        return registeredSuccessfully;
+      case PmRegistrationStatus.registrationInProgress:
+        return registrationInProgress;
+      case PmRegistrationStatus.correctionRequired:
+        return correctionRequired;
+      case PmRegistrationStatus.registrationFailed:
+      case PmRegistrationStatus.registrationRejected:
+        return registrationFailed;
+      case PmRegistrationStatus.waitingForPortal:
+      case PmRegistrationStatus.readyForRegistration:
+      case PmRegistrationStatus.onHold:
+        return registrationPending;
+      case PmRegistrationStatus.documentsPending:
+      case PmRegistrationStatus.documentsReceived:
+      case PmRegistrationStatus.documentsComplete:
+      default:
+        return notRegistered;
+    }
+  }
+
+  static Color colorFor(String salesStatus) {
+    switch (salesStatus) {
+      case registeredSuccessfully:
+        return const Color(0xFF059669);
+      case registrationInProgress:
+        return const Color(0xFFEA580C);
+      case registrationPending:
+        return const Color(0xFF2563EB);
+      case correctionRequired:
+        return const Color(0xFFE11D48);
+      case registrationFailed:
+        return const Color(0xFFB91C1C);
+      case notRegistered:
+      default:
+        return const Color(0xFFD97706);
+    }
+  }
+}
+
+class PmSalesPersonSummary {
+  final int totalLeads;
+  final int notRegistered;
+  final int registrationPending;
+  final int registrationInProgress;
+  final int registeredSuccessfully;
+  final int correctionRequired;
+  final int registrationFailed;
+
+  const PmSalesPersonSummary({
+    this.totalLeads = 0,
+    this.notRegistered = 0,
+    this.registrationPending = 0,
+    this.registrationInProgress = 0,
+    this.registeredSuccessfully = 0,
+    this.correctionRequired = 0,
+    this.registrationFailed = 0,
+  });
+}
+
 enum PmReportType {
   allCustomers('All Customer List'),
   villageWise('Village-wise Customer Report'),

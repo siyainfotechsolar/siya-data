@@ -466,16 +466,22 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
           return;
         }
 
+        final resolvedAddress = _addressCtrl.text.trim().isNotEmpty
+            ? _addressCtrl.text.trim()
+            : village.name;
+        final resolvedDiscom = _discomCtrl.text.trim().isNotEmpty
+            ? _discomCtrl.text.trim()
+            : (branch.discomName.isNotEmpty ? branch.discomName : 'MSEDCL');
         final created = await PmSuryaGharService.repo.createRegistration(
           customerName: _nameCtrl.text.trim(),
           mobile: _mobileCtrl.text.trim(),
           consumerNo: _consumerNoCtrl.text.trim(),
-          discomName: _discomCtrl.text.trim(),
+          discomName: resolvedDiscom,
           branchId: branch.id,
           branchName: branch.name,
           villageId: village.id,
           villageName: village.name,
-          fullAddress: _addressCtrl.text.trim(),
+          fullAddress: resolvedAddress,
           systemCapacity: _effectiveCapacity,
           documentReceivedDate: effectiveDocDate,
           assignedStaffId: staff?.id,
@@ -497,16 +503,22 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
         targetCustomerId = created.customerId;
         targetConsumerNo = created.consumerNo;
       } else {
+        final resolvedAddress = _addressCtrl.text.trim().isNotEmpty
+            ? _addressCtrl.text.trim()
+            : village.name;
+        final resolvedDiscom = _discomCtrl.text.trim().isNotEmpty
+            ? _discomCtrl.text.trim()
+            : (branch.discomName.isNotEmpty ? branch.discomName : 'MSEDCL');
         await PmSuryaGharService.repo.updateRegistrationDetails(
           current: widget.initial!,
           customerName: _nameCtrl.text.trim(),
           mobile: _mobileCtrl.text.trim(),
-          discomName: _discomCtrl.text.trim(),
+          discomName: resolvedDiscom,
           branchId: branch.id,
           branchName: branch.name,
           villageId: village.id,
           villageName: village.name,
-          fullAddress: _addressCtrl.text.trim(),
+          fullAddress: resolvedAddress,
           systemCapacity: _effectiveCapacity,
           documentReceivedDate: effectiveDocDate,
           assignedStaffId: staff?.id,
@@ -588,7 +600,9 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      isEdit ? 'Edit PM Surya Ghar Customer' : 'New PM Surya Ghar Customer Registration',
+                      widget.isSalesPerson
+                          ? (isEdit ? 'Edit Lead Details' : 'Add New Lead')
+                          : (isEdit ? 'Edit PM Surya Ghar Customer' : 'New PM Surya Ghar Customer Registration'),
                       style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                     ),
                   ),
@@ -679,14 +693,16 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
                               validator: (v) => (v == null || v.trim().isEmpty) ? 'Consumer Number is required' : null,
                             ),
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: TextFormField(
-                              controller: _discomCtrl,
-                              decoration: const InputDecoration(labelText: 'Electricity Distribution Company *'),
-                              validator: (v) => (v == null || v.trim().isEmpty) ? 'DISCOM is required' : null,
+                          if (!widget.isSalesPerson) ...[
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: TextFormField(
+                                controller: _discomCtrl,
+                                decoration: const InputDecoration(labelText: 'Electricity Distribution Company *'),
+                                validator: (v) => (v == null || v.trim().isEmpty) ? 'DISCOM is required' : null,
+                              ),
                             ),
-                          ),
+                          ],
                         ],
                       ),
                       const SizedBox(height: 12),
@@ -846,14 +862,15 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
                             ],
                           ),
                         ),
-                      const SizedBox(height: 12),
-
-                      TextFormField(
-                        controller: _addressCtrl,
-                        maxLines: 2,
-                        decoration: const InputDecoration(labelText: 'Full Address *'),
-                        validator: (v) => (v == null || v.trim().isEmpty) ? 'Full Address is required' : null,
-                      ),
+                      if (!widget.isSalesPerson) ...[
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: _addressCtrl,
+                          maxLines: 2,
+                          decoration: const InputDecoration(labelText: 'Full Address *'),
+                          validator: (v) => (v == null || v.trim().isEmpty) ? 'Full Address is required' : null,
+                        ),
+                      ],
                       const SizedBox(height: 12),
 
                       Row(
@@ -879,75 +896,33 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
                               ),
                             ),
                           ],
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: InkWell(
-                              onTap: () async {
-                                final picked = await showDatePicker(
-                                  context: context,
-                                  initialDate: _docReceivedDate ?? DateTime.now(),
-                                  firstDate: DateTime(2020),
-                                  lastDate: DateTime(2035),
-                                );
-                                if (picked != null) setState(() => _docReceivedDate = picked);
-                              },
-                              child: InputDecorator(
-                                decoration: InputDecoration(
-                                  labelText: 'Document Received Date',
-                                  suffixIcon: _docReceivedDate != null
-                                      ? IconButton(
-                                          icon: const Icon(Icons.clear, size: 18),
-                                          onPressed: () => setState(() => _docReceivedDate = null),
-                                        )
-                                      : const Icon(Icons.calendar_today_outlined, size: 18),
-                                ),
-                                child: Text(
-                                  _docReceivedDate != null ? _df.format(_docReceivedDate!) : 'Not received yet',
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-
-                      Row(
-                        children: [
-                          Expanded(
-                            child: DropdownButtonFormField<String>(
-                              initialValue: PmLeadSource.allSources.contains(_sourceType) ? _sourceType : PmLeadSource.office,
-                              decoration: const InputDecoration(labelText: 'Lead Source *'),
-                              items: PmLeadSource.allSources
-                                  .map((s) => DropdownMenuItem(value: s, child: Text(s)))
-                                  .toList(),
-                              onChanged: widget.isSalesPerson
-                                  ? null
-                                  : (v) {
-                                      if (v != null) {
-                                        setState(() {
-                                          _sourceType = v;
-                                          if (v != PmLeadSource.salesPerson) _selectedSalesPersonId = null;
-                                        });
-                                      }
-                                    },
-                            ),
-                          ),
-                          if (_sourceType == PmLeadSource.salesPerson && !widget.isSalesPerson) ...[
+                          if (!widget.isSalesPerson) ...[
                             const SizedBox(width: 12),
                             Expanded(
-                              child: DropdownButtonFormField<String>(
-                                initialValue: _selectedSalesPersonId,
-                                decoration: const InputDecoration(labelText: 'Sales Person'),
-                                items: [
-                                  const DropdownMenuItem<String>(value: null, child: Text('Select Sales Person')),
-                                  ...widget.staffList.map(
-                                    (s) => DropdownMenuItem<String>(
-                                      value: s.id,
-                                      child: Text(s.fullName),
-                                    ),
+                              child: InkWell(
+                                onTap: () async {
+                                  final picked = await showDatePicker(
+                                    context: context,
+                                    initialDate: _docReceivedDate ?? DateTime.now(),
+                                    firstDate: DateTime(2020),
+                                    lastDate: DateTime(2035),
+                                  );
+                                  if (picked != null) setState(() => _docReceivedDate = picked);
+                                },
+                                child: InputDecorator(
+                                  decoration: InputDecoration(
+                                    labelText: 'Document Received Date',
+                                    suffixIcon: _docReceivedDate != null
+                                        ? IconButton(
+                                            icon: const Icon(Icons.clear, size: 18),
+                                            onPressed: () => setState(() => _docReceivedDate = null),
+                                          )
+                                        : const Icon(Icons.calendar_today_outlined, size: 18),
                                   ),
-                                ],
-                                onChanged: (v) => setState(() => _selectedSalesPersonId = v),
+                                  child: Text(
+                                    _docReceivedDate != null ? _df.format(_docReceivedDate!) : 'Not received yet',
+                                  ),
+                                ),
                               ),
                             ),
                           ],
@@ -955,29 +930,77 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
                       ),
                       const SizedBox(height: 12),
 
+                      if (!widget.isSalesPerson) ...[
+                        Row(
+                          children: [
+                            Expanded(
+                              child: DropdownButtonFormField<String>(
+                                initialValue: PmLeadSource.allSources.contains(_sourceType) ? _sourceType : PmLeadSource.office,
+                                decoration: const InputDecoration(labelText: 'Lead Source *'),
+                                items: PmLeadSource.allSources
+                                    .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                                    .toList(),
+                                onChanged: (v) {
+                                  if (v != null) {
+                                    setState(() {
+                                      _sourceType = v;
+                                      if (v != PmLeadSource.salesPerson) _selectedSalesPersonId = null;
+                                    });
+                                  }
+                                },
+                              ),
+                            ),
+                            if (_sourceType == PmLeadSource.salesPerson) ...[
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: DropdownButtonFormField<String>(
+                                  initialValue: _selectedSalesPersonId,
+                                  decoration: const InputDecoration(labelText: 'Sales Person'),
+                                  items: [
+                                    const DropdownMenuItem<String>(value: null, child: Text('Select Sales Person')),
+                                    ...widget.staffList.map(
+                                      (s) => DropdownMenuItem<String>(
+                                        value: s.id,
+                                        child: Text(s.fullName),
+                                      ),
+                                    ),
+                                  ],
+                                  onChanged: (v) => setState(() => _selectedSalesPersonId = v),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+
                       Row(
                         children: [
-                          Expanded(
-                            child: DropdownButtonFormField<String>(
-                              initialValue: _selectedStaffId,
-                              decoration: const InputDecoration(labelText: 'Assigned Staff'),
-                              items: [
-                                const DropdownMenuItem<String>(value: null, child: Text('Unassigned')),
-                                ...widget.staffList.map(
-                                  (s) => DropdownMenuItem<String>(
-                                    value: s.id,
-                                    child: Text('${s.fullName} (${s.role})'),
+                          if (!widget.isSalesPerson) ...[
+                            Expanded(
+                              child: DropdownButtonFormField<String>(
+                                initialValue: _selectedStaffId,
+                                decoration: const InputDecoration(labelText: 'Assigned Staff'),
+                                items: [
+                                  const DropdownMenuItem<String>(value: null, child: Text('Unassigned')),
+                                  ...widget.staffList.map(
+                                    (s) => DropdownMenuItem<String>(
+                                      value: s.id,
+                                      child: Text('${s.fullName} (${s.role})'),
+                                    ),
                                   ),
-                                ),
-                              ],
-                              onChanged: (v) => setState(() => _selectedStaffId = v),
+                                ],
+                                onChanged: (v) => setState(() => _selectedStaffId = v),
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 12),
+                            const SizedBox(width: 12),
+                          ],
                           Expanded(
                             child: DropdownButtonFormField<String>(
                               initialValue: _paymentType,
-                              decoration: const InputDecoration(labelText: 'Payment Type *'),
+                              decoration: InputDecoration(
+                                labelText: widget.isSalesPerson ? 'Cash / Loan *' : 'Payment Type *',
+                              ),
                               items: PmPaymentType.allTypes
                                   .map((p) => DropdownMenuItem(value: p, child: Text(p)))
                                   .toList(),
@@ -989,7 +1012,7 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
                         ],
                       ),
 
-                      if (!isEdit && _paymentType == PmPaymentType.cash) ...[
+                      if (!widget.isSalesPerson && !isEdit && _paymentType == PmPaymentType.cash) ...[
                         const SizedBox(height: 14),
                         const Text('Optional Cash Details (Leave blank if not decided yet)',
                             style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
@@ -1013,7 +1036,7 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
                             ),
                           ],
                         ),
-                      ] else if (!isEdit && _paymentType == PmPaymentType.loan) ...[
+                      ] else if (!widget.isSalesPerson && !isEdit && _paymentType == PmPaymentType.loan) ...[
                         const SizedBox(height: 14),
                         const Text('Optional Loan Details (Leave blank if not applied yet)',
                             style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
@@ -1170,7 +1193,11 @@ class _PmCustomerFormDialogState extends State<PmCustomerFormDialog> {
                     icon: _isSaving
                         ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                         : const Icon(Icons.save_outlined),
-                    label: Text(isEdit ? 'Save Changes' : 'Register Customer'),
+                    label: Text(
+                      widget.isSalesPerson
+                          ? (isEdit ? 'Save Changes' : 'Submit Lead')
+                          : (isEdit ? 'Save Changes' : 'Register Customer'),
+                    ),
                   ),
                 ],
               ),

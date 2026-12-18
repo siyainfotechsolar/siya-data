@@ -469,5 +469,33 @@ void main() {
       expect(v.registrationFailed, 1);
       expect(v.registrationPending, 3); // 5 - 1 completed - 1 failed = 3 pending
     });
+
+    test('9. Sales Person status mapping & 4-card summary counts', () {
+      expect(PmSalesLeadStatus.labelFor(PmRegistrationStatus.documentsPending), PmSalesLeadStatus.notRegistered);
+      expect(PmSalesLeadStatus.labelFor(PmRegistrationStatus.documentsComplete), PmSalesLeadStatus.notRegistered);
+      expect(PmSalesLeadStatus.labelFor(PmRegistrationStatus.waitingForPortal), PmSalesLeadStatus.registrationPending);
+      expect(PmSalesLeadStatus.labelFor(PmRegistrationStatus.readyForRegistration), PmSalesLeadStatus.registrationPending);
+      expect(PmSalesLeadStatus.labelFor(PmRegistrationStatus.onHold), PmSalesLeadStatus.registrationPending);
+      expect(PmSalesLeadStatus.labelFor(PmRegistrationStatus.registrationInProgress), PmSalesLeadStatus.registrationInProgress);
+      expect(PmSalesLeadStatus.labelFor(PmRegistrationStatus.registeredSuccessfully), PmSalesLeadStatus.registeredSuccessfully);
+      expect(PmSalesLeadStatus.labelFor(PmRegistrationStatus.correctionRequired), PmSalesLeadStatus.correctionRequired);
+      expect(PmSalesLeadStatus.labelFor(PmRegistrationStatus.registrationFailed), PmSalesLeadStatus.registrationFailed);
+
+      final leads = [
+        makeReg(id: 'l1', customerId: 'c1', name: 'A', consumerNo: '101', regStatus: PmRegistrationStatus.documentsPending),
+        makeReg(id: 'l2', customerId: 'c2', name: 'B', consumerNo: '102', regStatus: PmRegistrationStatus.waitingForPortal),
+        makeReg(id: 'l3', customerId: 'c3', name: 'C', consumerNo: '103', regStatus: PmRegistrationStatus.onHold),
+        makeReg(id: 'l4', customerId: 'c4', name: 'D', consumerNo: '104', regStatus: PmRegistrationStatus.registeredSuccessfully),
+        makeReg(id: 'l5', customerId: 'c5', name: 'E', consumerNo: '105', regStatus: PmRegistrationStatus.correctionRequired),
+      ];
+      final sp = PmSuryaGharEngine.computeSalesPersonDashboardSummary(leads);
+      expect(sp.totalLeads, 5);
+      expect(sp.notRegistered, 1);
+      expect(sp.registrationPending, 2);
+      expect(sp.registeredSuccessfully, 1);
+      expect(sp.correctionRequired, 1);
+      expect(sp.registrationInProgress, 0);
+      expect(sp.registrationFailed, 0);
+    });
   });
 }

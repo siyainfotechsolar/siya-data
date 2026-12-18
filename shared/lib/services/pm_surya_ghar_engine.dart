@@ -318,6 +318,51 @@ class PmSuryaGharEngine {
     );
   }
 
+  /// Compute the 4-metric Simple Sales Person Dashboard summary strictly from scoped leads.
+  static PmSalesPersonSummary computeSalesPersonDashboardSummary(List<PmSuryaGharRegistration> records) {
+    final unique = deduplicate(records);
+    int notReg = 0;
+    int pending = 0;
+    int inProg = 0;
+    int registered = 0;
+    int correction = 0;
+    int failed = 0;
+
+    for (final r in unique) {
+      switch (PmSalesLeadStatus.labelFor(r.registrationStatus)) {
+        case PmSalesLeadStatus.registeredSuccessfully:
+          registered++;
+          break;
+        case PmSalesLeadStatus.registrationInProgress:
+          inProg++;
+          break;
+        case PmSalesLeadStatus.registrationPending:
+          pending++;
+          break;
+        case PmSalesLeadStatus.correctionRequired:
+          correction++;
+          break;
+        case PmSalesLeadStatus.registrationFailed:
+          failed++;
+          break;
+        case PmSalesLeadStatus.notRegistered:
+        default:
+          notReg++;
+          break;
+      }
+    }
+
+    return PmSalesPersonSummary(
+      totalLeads: unique.length,
+      notRegistered: notReg,
+      registrationPending: pending,
+      registrationInProgress: inProg,
+      registeredSuccessfully: registered,
+      correctionRequired: correction,
+      registrationFailed: failed,
+    );
+  }
+
   /// Compute dynamic Village-wise Summary rows (zero hardcoded villages, zero duplicate counts).
   static List<PmVillageSummaryRow> computeVillageSummary(
     List<PmSuryaGharRegistration> records, {

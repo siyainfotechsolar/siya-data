@@ -456,7 +456,12 @@ class _PmCustomerDetailMobileScreenState extends State<PmCustomerDetailMobileScr
 
   @override
   Widget build(BuildContext context) {
-    final stColor = PmRegistrationStatus.color(_reg.registrationStatus);
+    final displayStatus = widget.isSalesPerson
+        ? PmSalesLeadStatus.labelFor(_reg.registrationStatus)
+        : _reg.registrationStatus;
+    final stColor = widget.isSalesPerson
+        ? PmSalesLeadStatus.colorFor(displayStatus)
+        : PmRegistrationStatus.color(_reg.registrationStatus);
     return Scaffold(
       appBar: AppBar(
         title: Column(
@@ -522,7 +527,7 @@ class _PmCustomerDetailMobileScreenState extends State<PmCustomerDetailMobileScr
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        'Status: ${_reg.registrationStatus} • Docs: ${_reg.documentCompletionStatus}',
+                        'Status: $displayStatus • Docs: ${_reg.documentCompletionStatus}',
                         style: TextStyle(fontWeight: FontWeight.bold, color: stColor),
                       ),
                     ),

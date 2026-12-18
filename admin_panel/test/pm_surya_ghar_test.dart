@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:admin_panel/config/app_config.dart';
 import 'package:admin_panel/screens/dashboard_screen.dart';
 import 'package:admin_panel/screens/login_screen.dart';
+import 'package:admin_panel/screens/pm_surya_ghar_screen.dart';
 import 'package:admin_panel/widgets/pm_customer_detail_dialog.dart';
 import 'package:admin_panel/widgets/pm_customer_form_dialog.dart';
 import 'package:admin_panel/models/app_module_permission.dart';
@@ -212,6 +213,101 @@ void main() {
       final docPdf = File('lib/services/document_a4_pdf_service.dart').readAsStringSync();
       expect(docPdf.contains("author: 'SIYA ONE'"), isTrue);
       expect(docPdf.contains("creator: 'SIYA ONE'"), isTrue);
+    });
+
+    testWidgets('7. Sales Person Web Dashboard shows ONLY simple PM Surya Ghar Lead Management',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final ownLead = PmSuryaGharRegistration(
+        id: 'reg-web-sp-1',
+        customerId: 'c-web-sp-1',
+        customerName: 'Rohan Patil',
+        mobile: '9822112233',
+        consumerNo: '7711002233',
+        branchId: 'b-1',
+        branchName: 'Betawad',
+        villageId: 'v-1',
+        villageName: 'Betawad',
+        paymentType: PmPaymentType.cash,
+        registrationStatus: PmRegistrationStatus.documentsPending,
+        salesPersonId: 'sp-1',
+        salesPersonName: 'Vikram Sales',
+        sourceType: PmLeadSource.salesPerson,
+      );
+      final otherLead = PmSuryaGharRegistration(
+        id: 'reg-web-sp-2',
+        customerId: 'c-web-sp-2',
+        customerName: 'Hidden Lead',
+        mobile: '9000000000',
+        consumerNo: '5511002233',
+        branchId: 'b-1',
+        branchName: 'Betawad',
+        villageId: 'v-1',
+        villageName: 'Betawad',
+        salesPersonId: 'sp-other',
+        sourceType: PmLeadSource.salesPerson,
+      );
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: AdminDashboardScreen(
+            initialProfileForTesting: {
+              'id': 'sp-1',
+              'full_name': 'Vikram Sales',
+              'email': 'vikram@siyasolar.com',
+              'role': 'sales',
+              'is_active': true,
+              'permissions': {
+                'pm_surya_ghar': ['view', 'create', 'edit'],
+              },
+            },
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+
+      // NavigationRail and other modules are hidden completely for Sales Person
+      expect(find.byType(NavigationRail), findsNothing);
+      expect(find.byType(BottomNavigationBar), findsNothing);
+      expect(find.text('Payments'), findsNothing);
+      expect(find.text('Sub-Vendors'), findsNothing);
+      expect(find.text('Invoices'), findsNothing);
+      expect(find.text('Office Tasks'), findsNothing);
+
+      // PmSuryaGharScreen shows simple Sales Person view with 4 summary cards, Add New Lead, and My Leads
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PmSuryaGharScreen(
+              userRole: 'sales',
+              userProfile: const {
+                'id': 'sp-1',
+                'full_name': 'Vikram Sales',
+                'role': 'sales',
+                'permissions': {
+                  'pm_surya_ghar': ['view', 'create', 'edit'],
+                },
+              },
+              initialRegistrationsForTesting: [ownLead, otherLead],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('SIYA ONE • PM Surya Ghar Leads'), findsOneWidget);
+      expect(find.text('Add New Lead'), findsOneWidget);
+      expect(find.text('My Leads (1)'), findsOneWidget);
+      expect(find.text('Total Leads'), findsOneWidget);
+      expect(find.text('Not Registered'), findsWidgets);
+      expect(find.text('Registration Pending'), findsWidgets);
+      expect(find.text('Registered Successfully'), findsWidgets);
+      expect(find.textContaining('Rohan Patil'), findsOneWidget);
+      expect(find.textContaining('Hidden Lead'), findsNothing);
+      expect(find.text('Village-wise'), findsNothing);
+      expect(find.text('Masters & Portal'), findsNothing);
     });
   });
 }

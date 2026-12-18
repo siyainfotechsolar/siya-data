@@ -42,6 +42,7 @@ import 'payment_reports_screen.dart';
 import 'pm_customer_detail_mobile_screen.dart';
 import 'pm_customer_form_mobile_screen.dart';
 import 'pm_surya_ghar_mobile_screen.dart';
+import 'sales_person_dashboard_screen.dart';
 
 class MobileHomeScreen extends StatefulWidget {
   final Map<String, dynamic>? initialProfileForTesting;
@@ -512,6 +513,13 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_isSalesPerson) {
+      return SalesPersonDashboardScreen(
+        initialProfileForTesting: _userProfile,
+        initialLeadsForTesting: widget.initialSalesLeadsForTesting,
+      );
+    }
+
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 

@@ -293,7 +293,7 @@ void main() {
         sourceType: PmLeadSource.salesPerson,
       );
 
-      // 1) Home Dashboard renders SIYA ONE branding, Add New Lead button & own lead only
+      // 1) Home Dashboard renders simple Sales Person PM Surya Ghar Dashboard ONLY
       await tester.pumpWidget(
         MaterialApp(
           home: MobileHomeScreen(
@@ -314,10 +314,23 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       expect(find.text('SIYA ONE'), findsOneWidget);
-      expect(find.text('SIYA ONE • PM Surya Ghar Leads'), findsOneWidget);
+      expect(find.text('PM Surya Ghar Lead Registration'), findsOneWidget);
       expect(find.text('Add New Lead'), findsOneWidget);
+      expect(find.text('My Leads'), findsOneWidget);
+      expect(find.text('1 of 1'), findsOneWidget);
+      expect(find.text('Total Leads'), findsOneWidget);
+      expect(find.text('Not Registered'), findsWidgets);
+      expect(find.text('Registration Pending'), findsWidgets);
+      expect(find.text('Registered Successfully'), findsWidgets);
       expect(find.textContaining('Rohan Patil'), findsOneWidget);
       expect(find.textContaining('Hidden Lead'), findsNothing);
+
+      // Non-PM modules and bottom nav bar are completely hidden from Sales Person login
+      expect(find.byType(NavigationBar), findsNothing);
+      expect(find.text('Payments'), findsNothing);
+      expect(find.text('Action Center'), findsNothing);
+      expect(find.text('Sub-Vendors'), findsNothing);
+      expect(find.text('Tasks'), findsNothing);
 
       // 2) PM Surya Ghar Manager scopes Sales Person to own leads + On Hold
       await tester.pumpWidget(

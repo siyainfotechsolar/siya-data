@@ -1,16 +1,16 @@
 {
   "platform": "android",
   "package_name": "com.siyainfotech.mobile_app",
-  "latest_version_name": "1.0.59",
-  "latest_version_code": 60,
-  "minimum_supported_version_code": 60,
+  "latest_version_name": "1.0.60",
+  "latest_version_code": 61,
+  "minimum_supported_version_code": 61,
   "update_enabled": true,
   "update_type": "mandatory",
-  "update_title": "Mandatory SIYA ONE Update (v1.0.59)",
-  "update_message": "Update to SIYA ONE v1.0.59 for mobile Admin Sales & Staff Logins management, unified SIYA ONE branding, and Sales Person PM Surya Ghar lead uploads.",
-  "release_notes": "• Mobile Admin Sales & Staff Logins: Create Sales Login IDs & Passwords, reset passwords, assign branches & copy credentials directly on Android\n• Official SIYA ONE Branding: Unified SIYA ONE name across Android launcher, screens, receipts & reports\n• Sales Person Login & Lead Upload: Dedicated Sales Person dashboard with + Add New Lead & bulk docs (PDF/JPG/PNG)",
-  "apk_download_url": "https://siyainfotechsolar.github.io/siya-data/siya-solar-v1.0.59.apk",
-  "apk_sha256_checksum": "d5aec5eb8d6607b9c2b36da16dd65de82f5da86cb15cf103cf2a394c4acb9b70",
-  "apk_file_size": 88683306,
-  "updated_at": "2026-12-18T10:57:00+05:30"
+  "update_title": "Mandatory SIYA ONE Update (v1.0.60)",
+  "update_message": "Update to SIYA ONE v1.0.60 for the simplified Sales Person PM Surya Ghar Dashboard (Add New Lead & My Leads only) and live Office status tracking.",
+  "release_notes": "• Simple Sales Person Dashboard: Shows ONLY PM Surya Ghar Lead Registration Management (Add New Lead + My Leads with 4 summary cards and 6 clear registration statuses)\n• Simplified Lead Entry Form: Streamlined fields for Sales Persons (Customer Name, Mobile, Consumer No, Village, System Capacity, Cash/Loan & Multi-Document Upload)\n• Live Registration Status Sync: Automatic status updates from Office Admin/Staff while preserving Admin, Staff & Sub-Vendor dashboards",
+  "apk_download_url": "https://siyainfotechsolar.github.io/siya-data/siya-solar-v1.0.60.apk",
+  "apk_sha256_checksum": "f686dcc106837e424212fb2d9f304845ea53570eb6fc9ce310de687059f915f3",
+  "apk_file_size": 88830762,
+  "updated_at": "2026-12-18T11:22:00+05:30"
 }

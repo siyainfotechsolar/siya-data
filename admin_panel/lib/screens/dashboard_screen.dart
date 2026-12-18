@@ -100,7 +100,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     _NavItem(id: 'settings', label: 'Settings', icon: Icons.settings_outlined, selectedIcon: Icons.settings, isMainBottomNav: false, moduleKey: 'settings', adminOnly: true),
   ];
 
+  bool get _isSalesPerson {
+    final r = _userRole.toLowerCase();
+    return r == 'sales' || r == 'sales_person';
+  }
+
   bool _canAccessItem(_NavItem item) {
+    if (_isSalesPerson) {
+      return item.id == 'pm_surya_ghar';
+    }
     final isAdmin = _userRole == 'admin' || _userRole == 'super_admin' || _userRole == 'owner';
     if (isAdmin) return true;
     if (item.adminOnly) return false;
@@ -519,9 +527,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   child: CircularProgressIndicator(strokeWidth: 2, color: theme.colorScheme.primary),
                 ),
               ),
-            _buildNotificationBellAction(),
+            if (!_isSalesPerson) _buildNotificationBellAction(),
             IconButton(icon: const Icon(Icons.refresh_rounded), tooltip: 'Refresh', onPressed: () {
-              _loadMetrics();
+              if (!_isSalesPerson) _loadMetrics();
               _loadUserProfile();
               _refreshUnreadNotifications();
             }),
@@ -555,40 +563,42 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             const SizedBox(width: 4),
           ],
         ),
-        body: Row(
-          children: [
-            SizedBox(
-              width: isExtended ? 200 : 72,
-              child: SingleChildScrollView(
-                child: IntrinsicHeight(
-                  child: NavigationRail(
-                    extended: isExtended,
-                    selectedIndex: _selectedIndex.clamp(0, _visibleNavItems.isEmpty ? 0 : _visibleNavItems.length - 1),
-                    useIndicator: true,
-                    onDestinationSelected: (i) {
-                      setState(() => _selectedIndex = i);
-                      final visible = _visibleNavItems;
-                      if (i < visible.length &&
-                          visible[i].id == 'dashboard' &&
-                          widget.initialProfileForTesting == null) {
-                        _loadMetrics();
-                      }
-                    },
-                    destinations: _visibleNavItems
-                        .map((d) => NavigationRailDestination(
-                              icon: Icon(d.icon),
-                              selectedIcon: Icon(d.selectedIcon),
-                              label: Text(d.label),
-                            ))
-                        .toList(),
+        body: _visibleNavItems.length <= 1
+            ? _buildBodyContent()
+            : Row(
+                children: [
+                  SizedBox(
+                    width: isExtended ? 200 : 72,
+                    child: SingleChildScrollView(
+                      child: IntrinsicHeight(
+                        child: NavigationRail(
+                          extended: isExtended,
+                          selectedIndex: _selectedIndex.clamp(0, _visibleNavItems.isEmpty ? 0 : _visibleNavItems.length - 1),
+                          useIndicator: true,
+                          onDestinationSelected: (i) {
+                            setState(() => _selectedIndex = i);
+                            final visible = _visibleNavItems;
+                            if (i < visible.length &&
+                                visible[i].id == 'dashboard' &&
+                                widget.initialProfileForTesting == null) {
+                              _loadMetrics();
+                            }
+                          },
+                          destinations: _visibleNavItems
+                              .map((d) => NavigationRailDestination(
+                                    icon: Icon(d.icon),
+                                    selectedIcon: Icon(d.selectedIcon),
+                                    label: Text(d.label),
+                                  ))
+                              .toList(),
+                        ),
+                      ),
+                    ),
                   ),
-                ),
+                  const VerticalDivider(thickness: 1, width: 1),
+                  Expanded(child: _buildBodyContent()),
+                ],
               ),
-            ),
-            const VerticalDivider(thickness: 1, width: 1),
-            Expanded(child: _buildBodyContent()),
-          ],
-        ),
       );
     }
 
@@ -611,11 +621,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       appBar: AppBar(
         elevation: 0,
         scrolledUnderElevation: 1,
-        leading: IconButton(
-          icon: const Icon(Icons.menu_rounded),
-          tooltip: 'Menu',
-          onPressed: _showMoreMenu,
-        ),
+        automaticallyImplyLeading: false,
+        leading: _visibleNavItems.length <= 1
+            ? null
+            : IconButton(
+                icon: const Icon(Icons.menu_rounded),
+                tooltip: 'Menu',
+                onPressed: _showMoreMenu,
+              ),
         title: Row(
           children: [
             Container(
@@ -688,22 +701,30 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 child: CircularProgressIndicator(strokeWidth: 2, color: theme.colorScheme.primary),
               ),
             ),
-          _buildNotificationBellAction(iconSize: 20),
+          if (!_isSalesPerson) _buildNotificationBellAction(iconSize: 20),
           IconButton(
             icon: const Icon(Icons.refresh_rounded, size: 20),
             tooltip: 'Refresh',
             onPressed: () {
-              _loadMetrics();
+              if (!_isSalesPerson) _loadMetrics();
               _loadUserProfile();
               _refreshUnreadNotifications();
             },
           ),
+          if (_visibleNavItems.length <= 1)
+            IconButton(
+              icon: const Icon(Icons.logout_rounded, size: 20),
+              tooltip: 'Sign Out',
+              onPressed: _handleSignOut,
+            ),
         ],
       ),
       body: SafeArea(
         child: _buildBodyContent(),
       ),
-      bottomNavigationBar: BottomNavigationBar(
+      bottomNavigationBar: _visibleNavItems.length <= 1
+          ? null
+          : BottomNavigationBar(
         currentIndex: currentBottomNavIndex,
         type: BottomNavigationBarType.fixed,
         selectedItemColor: theme.colorScheme.primary,

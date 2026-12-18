@@ -443,7 +443,7 @@ class _PmCustomerFormMobileScreenState extends State<PmCustomerFormMobileScreen>
           branchName: branch.name,
           villageId: village.id,
           villageName: village.name,
-          fullAddress: _addressCtrl.text.trim(),
+          fullAddress: _addressCtrl.text.trim().isNotEmpty ? _addressCtrl.text.trim() : village.name,
           systemCapacity: _effectiveCapacity,
           documentReceivedDate: effectiveDocDate,
           assignedStaffId: staff?.id,
@@ -476,7 +476,7 @@ class _PmCustomerFormMobileScreenState extends State<PmCustomerFormMobileScreen>
           branchName: branch.name,
           villageId: village.id,
           villageName: village.name,
-          fullAddress: _addressCtrl.text.trim(),
+          fullAddress: _addressCtrl.text.trim().isNotEmpty ? _addressCtrl.text.trim() : village.name,
           systemCapacity: _effectiveCapacity,
           documentReceivedDate: effectiveDocDate,
           assignedStaffId: staff?.id,
@@ -549,7 +549,11 @@ class _PmCustomerFormMobileScreenState extends State<PmCustomerFormMobileScreen>
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(isEdit ? 'Edit PM Customer' : 'Add PM Surya Ghar Customer'),
+        title: Text(
+          isEdit
+              ? 'Edit Lead'
+              : (widget.isSalesPerson ? 'Add New Lead' : 'Add PM Surya Ghar Customer'),
+        ),
       ),
       body: Form(
         key: _formKey,
@@ -612,12 +616,14 @@ class _PmCustomerFormMobileScreenState extends State<PmCustomerFormMobileScreen>
                 return digits.length < 10 ? 'Enter 10-digit mobile number' : null;
               },
             ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _discomCtrl,
-              decoration: const InputDecoration(labelText: 'Electricity Distribution Company *'),
-              validator: (v) => (v == null || v.trim().isEmpty) ? 'DISCOM is required' : null,
-            ),
+            if (!widget.isSalesPerson) ...[
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _discomCtrl,
+                decoration: const InputDecoration(labelText: 'Electricity Distribution Company *'),
+                validator: (v) => (v == null || v.trim().isEmpty) ? 'DISCOM is required' : null,
+              ),
+            ],
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
               initialValue: _selectedBranchId,
@@ -702,13 +708,15 @@ class _PmCustomerFormMobileScreenState extends State<PmCustomerFormMobileScreen>
                   }).toList(),
                 ),
               ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _addressCtrl,
-              maxLines: 2,
-              decoration: const InputDecoration(labelText: 'Full Address *'),
-              validator: (v) => (v == null || v.trim().isEmpty) ? 'Full Address is required' : null,
-            ),
+            if (!widget.isSalesPerson) ...[
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _addressCtrl,
+                maxLines: 2,
+                decoration: const InputDecoration(labelText: 'Full Address *'),
+                validator: (v) => (v == null || v.trim().isEmpty) ? 'Full Address is required' : null,
+              ),
+            ],
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
               initialValue: _selectedCapacityOption,
@@ -725,53 +733,57 @@ class _PmCustomerFormMobileScreenState extends State<PmCustomerFormMobileScreen>
                 decoration: const InputDecoration(labelText: 'Custom Capacity (e.g. 5kW)'),
               ),
             ],
-            const SizedBox(height: 12),
-            InkWell(
-              onTap: () async {
-                final picked = await showDatePicker(
-                  context: context,
-                  initialDate: _docReceivedDate ?? DateTime.now(),
-                  firstDate: DateTime(2020),
-                  lastDate: DateTime(2035),
-                );
-                if (picked != null) setState(() => _docReceivedDate = picked);
-              },
-              child: InputDecorator(
-                decoration: const InputDecoration(labelText: 'Document Received Date'),
-                child: Text(_docReceivedDate != null ? _df.format(_docReceivedDate!) : 'Not received yet'),
+            if (!widget.isSalesPerson) ...[
+              const SizedBox(height: 12),
+              InkWell(
+                onTap: () async {
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: _docReceivedDate ?? DateTime.now(),
+                    firstDate: DateTime(2020),
+                    lastDate: DateTime(2035),
+                  );
+                  if (picked != null) setState(() => _docReceivedDate = picked);
+                },
+                child: InputDecorator(
+                  decoration: const InputDecoration(labelText: 'Document Received Date'),
+                  child: Text(_docReceivedDate != null ? _df.format(_docReceivedDate!) : 'Not received yet'),
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              initialValue: PmLeadSource.allSources.contains(_sourceType) ? _sourceType : PmLeadSource.office,
-              decoration: const InputDecoration(labelText: 'Lead Source *'),
-              items: PmLeadSource.allSources.map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
-              onChanged: (widget.isSubVendor || widget.isSalesPerson)
-                  ? null
-                  : (v) {
-                      if (v != null) setState(() => _sourceType = v);
-                    },
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              initialValue: _selectedStaffId,
-              decoration: const InputDecoration(labelText: 'Assigned Staff'),
-              items: [
-                const DropdownMenuItem<String>(value: null, child: Text('Unassigned')),
-                ...widget.staffList.map((s) => DropdownMenuItem(value: s.id, child: Text(s.fullName))),
-              ],
-              onChanged: (v) => setState(() => _selectedStaffId = v),
-            ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: PmLeadSource.allSources.contains(_sourceType) ? _sourceType : PmLeadSource.office,
+                decoration: const InputDecoration(labelText: 'Lead Source *'),
+                items: PmLeadSource.allSources.map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
+                onChanged: (widget.isSubVendor || widget.isSalesPerson)
+                    ? null
+                    : (v) {
+                        if (v != null) setState(() => _sourceType = v);
+                      },
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: _selectedStaffId,
+                decoration: const InputDecoration(labelText: 'Assigned Staff'),
+                items: [
+                  const DropdownMenuItem<String>(value: null, child: Text('Unassigned')),
+                  ...widget.staffList.map((s) => DropdownMenuItem(value: s.id, child: Text(s.fullName))),
+                ],
+                onChanged: (v) => setState(() => _selectedStaffId = v),
+              ),
+            ],
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
               initialValue: _paymentType,
-              decoration: const InputDecoration(labelText: 'Payment Type *'),
+              decoration: InputDecoration(
+                labelText: widget.isSalesPerson ? 'Cash / Loan *' : 'Payment Type *',
+              ),
               items: PmPaymentType.allTypes.map((p) => DropdownMenuItem(value: p, child: Text(p))).toList(),
               onChanged: (v) {
                 if (v != null) setState(() => _paymentType = v);
               },
             ),
-            if (!isEdit && _paymentType == PmPaymentType.cash) ...[
+            if (!widget.isSalesPerson && !isEdit && _paymentType == PmPaymentType.cash) ...[
               const SizedBox(height: 12),
               TextFormField(
                 controller: _quotationCtrl,
@@ -784,7 +796,7 @@ class _PmCustomerFormMobileScreenState extends State<PmCustomerFormMobileScreen>
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(labelText: 'Customer Advance (Optional)'),
               ),
-            ] else if (!isEdit && _paymentType == PmPaymentType.loan) ...[
+            ] else if (!widget.isSalesPerson && !isEdit && _paymentType == PmPaymentType.loan) ...[
               const SizedBox(height: 12),
               TextFormField(
                 controller: _bankNameCtrl,
@@ -894,7 +906,7 @@ class _PmCustomerFormMobileScreenState extends State<PmCustomerFormMobileScreen>
               icon: _isSaving
                   ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                   : const Icon(Icons.save_outlined),
-              label: Text(isEdit ? 'Save Changes' : 'Save Customer'),
+              label: Text(isEdit ? 'Save Changes' : (widget.isSalesPerson ? 'Submit Lead' : 'Save Customer')),
             ),
           ],
         ),

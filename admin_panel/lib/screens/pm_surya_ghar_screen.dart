@@ -12,11 +12,13 @@ import '../widgets/pm_customer_form_dialog.dart';
 class PmSuryaGharScreen extends StatefulWidget {
   final String userRole;
   final Map<String, dynamic>? userProfile;
+  final List<PmSuryaGharRegistration>? initialRegistrationsForTesting;
 
   const PmSuryaGharScreen({
     super.key,
     required this.userRole,
     this.userProfile,
+    this.initialRegistrationsForTesting,
   });
 
   @override
@@ -52,6 +54,10 @@ class _PmSuryaGharScreenState extends State<PmSuryaGharScreen>
 
   // Report State
   PmReportType _selectedReport = PmReportType.allCustomers;
+
+  // Sales Person Simple View Filters
+  String? _salesStatusFilter;
+  String _salesQuery = '';
 
   RealtimeChannel? _rtChannel;
 
@@ -100,6 +106,11 @@ class _PmSuryaGharScreenState extends State<PmSuryaGharScreen>
   void initState() {
     super.initState();
     _tabController = TabController(length: _isAdmin ? 5 : 4, vsync: this);
+    if (widget.initialRegistrationsForTesting != null) {
+      _registrations = List<PmSuryaGharRegistration>.of(widget.initialRegistrationsForTesting!);
+      _isLoading = false;
+      return;
+    }
     _loadAll();
     _initRealtime();
   }
@@ -252,6 +263,9 @@ class _PmSuryaGharScreenState extends State<PmSuryaGharScreen>
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    if (_isSalesPerson) {
+      return _buildSimpleSalesPersonView(cs);
+    }
     final pendingDupCount = _duplicateCases.where((d) => d.status == 'Pending Review').length;
 
     return Column(
@@ -1598,5 +1612,336 @@ class _PmSuryaGharScreenState extends State<PmSuryaGharScreen>
         );
       }
     }
+  }
+
+  void _openAddNewLeadDialog() {
+    showDialog(
+      context: context,
+      builder: (_) => PmCustomerFormDialog(
+        branches: _branches,
+        villages: _villages,
+        staffList: _staffList,
+        isSalesPerson: _isSalesPerson,
+        salesPersonId: _isSalesPerson ? _currentUserId : null,
+        salesPersonName: _isSalesPerson ? (widget.userProfile?['full_name'] as String?) : null,
+        onSaved: _loadAll,
+        onVillageAdded: (v) {
+          if (mounted && !_villages.any((e) => e.id == v.id)) {
+            setState(() {
+              _villages = [..._villages, v]
+                ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+            });
+          }
+        },
+      ),
+    );
+  }
+
+  Widget _buildSimpleSalesPersonView(ColorScheme cs) {
+    final myLeads = _scopedRegistrations;
+    final summary = PmSuryaGharEngine.computeSalesPersonDashboardSummary(myLeads);
+    final filtered = myLeads.where((r) {
+      final salesStatus = PmSalesLeadStatus.labelFor(r.registrationStatus);
+      if (_salesStatusFilter != null && salesStatus != _salesStatusFilter) {
+        return false;
+      }
+      final q = _salesQuery.trim().toLowerCase();
+      if (q.isNotEmpty) {
+        final matchName = r.customerName.toLowerCase().contains(q);
+        final matchConsumer = r.consumerNo.toLowerCase().contains(q);
+        final matchVillage = r.villageName.toLowerCase().contains(q);
+        if (!matchName && !matchConsumer && !matchVillage) return false;
+      }
+      return true;
+    }).toList();
+
+    return Column(
+      children: [
+        Container(
+          color: cs.surface,
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF57C00).withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(Icons.wb_sunny_rounded, color: Color(0xFFF57C00)),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'SIYA ONE • PM Surya Ghar Leads',
+                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                    ),
+                    Text(
+                      'Add New Lead & My Leads',
+                      style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
+              FilledButton.icon(
+                onPressed: _openAddNewLeadDialog,
+                icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+                label: const Text('Add New Lead'),
+              ),
+              const SizedBox(width: 8),
+              IconButton(
+                tooltip: 'Refresh',
+                onPressed: _loadAll,
+                icon: const Icon(Icons.refresh_rounded),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: _isLoading
+              ? const Center(child: CircularProgressIndicator())
+              : _error != null
+                  ? Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(_error!, style: const TextStyle(color: Colors.red)),
+                          const SizedBox(height: 10),
+                          FilledButton(onPressed: _loadAll, child: const Text('Retry')),
+                        ],
+                      ),
+                    )
+                  : RefreshIndicator(
+                      onRefresh: _loadAll,
+                      child: ListView(
+                        padding: const EdgeInsets.all(20),
+                        children: [
+                          Wrap(
+                            spacing: 12,
+                            runSpacing: 12,
+                            children: [
+                              _salesSummaryCard(
+                                'Total Leads',
+                                summary.totalLeads,
+                                const Color(0xFF1D4ED8),
+                                Icons.people_alt_outlined,
+                                onTap: () => setState(() => _salesStatusFilter = null),
+                              ),
+                              _salesSummaryCard(
+                                'Not Registered',
+                                summary.notRegistered,
+                                const Color(0xFF6B7280),
+                                Icons.hourglass_empty_rounded,
+                                onTap: () => setState(() => _salesStatusFilter = PmSalesLeadStatus.notRegistered),
+                              ),
+                              _salesSummaryCard(
+                                'Registration Pending',
+                                summary.registrationPending,
+                                const Color(0xFFD97706),
+                                Icons.pending_actions_rounded,
+                                onTap: () => setState(() => _salesStatusFilter = PmSalesLeadStatus.registrationPending),
+                              ),
+                              _salesSummaryCard(
+                                'Registered Successfully',
+                                summary.registeredSuccessfully,
+                                const Color(0xFF16A34A),
+                                Icons.verified_rounded,
+                                onTap: () => setState(() => _salesStatusFilter = PmSalesLeadStatus.registeredSuccessfully),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 20),
+                          Row(
+                            children: [
+                              Text(
+                                'My Leads (${myLeads.length})',
+                                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                              ),
+                              const Spacer(),
+                              SizedBox(
+                                width: 280,
+                                child: TextField(
+                                  decoration: const InputDecoration(
+                                    hintText: 'Search Name, Consumer No, Village...',
+                                    prefixIcon: Icon(Icons.search, size: 18),
+                                    isDense: true,
+                                    border: OutlineInputBorder(),
+                                  ),
+                                  onChanged: (v) => setState(() => _salesQuery = v),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: [
+                                FilterChip(
+                                  label: const Text('All'),
+                                  selected: _salesStatusFilter == null,
+                                  onSelected: (_) => setState(() => _salesStatusFilter = null),
+                                ),
+                                const SizedBox(width: 8),
+                                ...PmSalesLeadStatus.allStatuses.map(
+                                  (status) => Padding(
+                                    padding: const EdgeInsets.only(right: 8),
+                                    child: FilterChip(
+                                      label: Text(status),
+                                      selected: _salesStatusFilter == status,
+                                      onSelected: (sel) => setState(
+                                        () => _salesStatusFilter = sel ? status : null,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          if (filtered.isEmpty)
+                            Card(
+                              child: Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: Center(
+                                  child: Text(
+                                    myLeads.isEmpty
+                                        ? 'No leads submitted yet. Click "Add New Lead" to get started.'
+                                        : 'No leads match the selected filter.',
+                                  ),
+                                ),
+                              ),
+                            )
+                          else
+                            ...filtered.map((r) {
+                              final salesStatus = PmSalesLeadStatus.labelFor(r.registrationStatus);
+                              final stColor = PmSalesLeadStatus.colorFor(salesStatus);
+                              final subDate = r.createdAt ?? r.documentReceivedDate;
+                              return Card(
+                                elevation: 0,
+                                margin: const EdgeInsets.only(bottom: 10),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.7)),
+                                ),
+                                child: ListTile(
+                                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                                  onTap: () {
+                                    showDialog(
+                                      context: context,
+                                      builder: (_) => PmCustomerDetailDialog(
+                                        registration: r,
+                                        portalSettings: _portalSettings,
+                                        branches: _branches,
+                                        villages: _villages,
+                                        staffList: _staffList,
+                                        isAdmin: false,
+                                        canEdit: _canEdit,
+                                        canManageOfficialStatus: false,
+                                        isSalesPerson: true,
+                                        onUpdated: () => _loadAll(silent: true),
+                                      ),
+                                    );
+                                  },
+                                  leading: CircleAvatar(
+                                    backgroundColor: stColor.withValues(alpha: 0.14),
+                                    child: Text(
+                                      r.customerName.isNotEmpty ? r.customerName[0].toUpperCase() : '?',
+                                      style: TextStyle(color: stColor, fontWeight: FontWeight.bold),
+                                    ),
+                                  ),
+                                  title: Text(
+                                    '${r.customerName}  •  ${r.consumerNo}',
+                                    style: const TextStyle(fontWeight: FontWeight.bold),
+                                  ),
+                                  subtitle: Padding(
+                                    padding: const EdgeInsets.only(top: 4),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Village: ${r.villageName} • Capacity: ${r.systemCapacity} • ${r.paymentType}',
+                                          style: const TextStyle(fontSize: 12.5),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          'Submitted: ${subDate != null ? _df.format(subDate.toLocal()) : '—'} • Docs: ${r.documentCompletionStatus}',
+                                          style: const TextStyle(fontSize: 12),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  trailing: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                    decoration: BoxDecoration(
+                                      color: stColor.withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(18),
+                                      border: Border.all(color: stColor.withValues(alpha: 0.4)),
+                                    ),
+                                    child: Text(
+                                      salesStatus,
+                                      style: TextStyle(
+                                        color: stColor,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }),
+                        ],
+                      ),
+                    ),
+        ),
+      ],
+    );
+  }
+
+  Widget _salesSummaryCard(
+    String label,
+    int count,
+    Color color,
+    IconData icon, {
+    VoidCallback? onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        width: 210,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: color.withValues(alpha: 0.3)),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, color: color, size: 24),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '$count',
+                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: color),
+                  ),
+                  Text(
+                    label,
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

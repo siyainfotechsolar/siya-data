@@ -6,6 +6,7 @@ import '../services/record_service.dart';
 import '../services/sub_vendor_service.dart';
 import '../services/supabase_service.dart';
 import 'home_screen.dart';
+import 'sales_person_dashboard_screen.dart';
 import 'sub_vendor_dashboard_screen.dart';
 
 class MobileLoginScreen extends StatefulWidget {
@@ -146,6 +147,14 @@ class _MobileLoginScreenState extends State<MobileLoginScreen> {
           if (mounted) {
             Navigator.of(context).pushReplacement(
               MaterialPageRoute(builder: (_) => const SubVendorMobileDashboardScreen()),
+            );
+          }
+          return;
+        }
+        if (role == 'sales' || role == 'sales_person') {
+          if (mounted) {
+            Navigator.of(context).pushReplacement(
+              MaterialPageRoute(builder: (_) => const SalesPersonDashboardScreen()),
             );
           }
           return;
