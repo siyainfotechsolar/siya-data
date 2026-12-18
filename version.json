@@ -1,16 +1,16 @@
 {
   "platform": "android",
   "package_name": "com.siyainfotech.mobile_app",
-  "latest_version_name": "1.0.58",
-  "latest_version_code": 59,
-  "minimum_supported_version_code": 59,
+  "latest_version_name": "1.0.59",
+  "latest_version_code": 60,
+  "minimum_supported_version_code": 60,
   "update_enabled": true,
   "update_type": "mandatory",
-  "update_title": "Mandatory SIYA ONE Update (v1.0.58)",
-  "update_message": "Update to SIYA ONE v1.0.58 for unified SIYA ONE branding, Sales Person Login & Lead Upload with bulk documents, and PM Surya Ghar workflow enhancements.",
-  "release_notes": "• Official SIYA ONE Branding: Unified SIYA ONE name across Android launcher, screens, receipts & reports\n• Sales Person Login & Lead Upload: Dedicated Sales Person dashboard with + Add New Lead, bulk docs (PDF/JPG/PNG), consumer duplicate check & On Hold status\n• Admin Login & Permission Controls: Manage Login IDs, Password resets, Branch assignments & active status across roles",
-  "apk_download_url": "https://siyainfotechsolar.github.io/siya-data/siya-solar-v1.0.58.apk",
-  "apk_sha256_checksum": "185df0b55fe7ed77773b73a66a5534b5826ac4f8f3c1c6b513fa2bb76009f87c",
-  "apk_file_size": 88617158,
-  "updated_at": "2026-12-18T09:56:00+05:30"
+  "update_title": "Mandatory SIYA ONE Update (v1.0.59)",
+  "update_message": "Update to SIYA ONE v1.0.59 for mobile Admin Sales & Staff Logins management, unified SIYA ONE branding, and Sales Person PM Surya Ghar lead uploads.",
+  "release_notes": "• Mobile Admin Sales & Staff Logins: Create Sales Login IDs & Passwords, reset passwords, assign branches & copy credentials directly on Android\n• Official SIYA ONE Branding: Unified SIYA ONE name across Android launcher, screens, receipts & reports\n• Sales Person Login & Lead Upload: Dedicated Sales Person dashboard with + Add New Lead & bulk docs (PDF/JPG/PNG)",
+  "apk_download_url": "https://siyainfotechsolar.github.io/siya-data/siya-solar-v1.0.59.apk",
+  "apk_sha256_checksum": "d5aec5eb8d6607b9c2b36da16dd65de82f5da86cb15cf103cf2a394c4acb9b70",
+  "apk_file_size": 88683306,
+  "updated_at": "2026-12-18T10:57:00+05:30"
 }
