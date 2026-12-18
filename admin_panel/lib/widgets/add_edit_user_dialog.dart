@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:siya_shared/siya_shared.dart';
 import '../models/user_profile.dart';
 import '../models/app_module_permission.dart';
@@ -7,11 +8,15 @@ import '../services/user_management_service.dart';
 
 class AddEditUserDialog extends StatefulWidget {
   final UserProfile? user;
+  final String? initialRole;
+  final String? initialDepartment;
   final VoidCallback onSaved;
 
   const AddEditUserDialog({
     super.key,
     this.user,
+    this.initialRole,
+    this.initialDepartment,
     required this.onSaved,
   });
 
@@ -38,6 +43,7 @@ class _AddEditUserDialogState extends State<AddEditUserDialog> with SingleTicker
   Set<String> _selectedBranchIds = {};
   bool _loadingBranches = false;
   bool _isSaving = false;
+  bool _obscurePassword = true;
   String? _errorMessage;
 
   final List<String> _departments = [
@@ -65,8 +71,15 @@ class _AddEditUserDialogState extends State<AddEditUserDialog> with SingleTicker
     _remarksCtrl = TextEditingController(text: u?.remarks ?? '');
     _tempPasswordCtrl = TextEditingController();
 
-    _selectedRole = u?.role ?? UserRole.officeStaff;
+    _selectedRole = u?.role ?? widget.initialRole ?? UserRole.officeStaff;
     _selectedStatus = u?.status ?? 'Active';
+    if (u == null && _departmentCtrl.text.isEmpty) {
+      if (widget.initialDepartment != null && widget.initialDepartment!.isNotEmpty) {
+        _departmentCtrl.text = widget.initialDepartment!;
+      } else if (_selectedRole.toLowerCase() == UserRole.sales) {
+        _departmentCtrl.text = 'Sales & Marketing';
+      }
+    }
     _permissions = u != null
         ? Map<String, List<String>>.from(u.permissions.map((k, v) => MapEntry(k, List<String>.from(v))))
         : UserRole.defaultPermissions(_selectedRole);
@@ -112,6 +125,9 @@ class _AddEditUserDialogState extends State<AddEditUserDialog> with SingleTicker
     setState(() {
       _selectedRole = newRole;
       _permissions = UserRole.defaultPermissions(newRole);
+      if (widget.user == null && newRole.toLowerCase() == UserRole.sales && _departmentCtrl.text.trim().isEmpty) {
+        _departmentCtrl.text = 'Sales & Marketing';
+      }
     });
   }
 
@@ -146,30 +162,38 @@ class _AddEditUserDialogState extends State<AddEditUserDialog> with SingleTicker
     });
 
     try {
+      final enteredEmpId = _employeeIdCtrl.text.trim();
+      final enteredEmail = _emailCtrl.text.trim();
+      final enteredMobile = _mobileCtrl.text.trim();
+      final enteredPass = _tempPasswordCtrl.text.trim();
+      final usedPassword = enteredPass.length >= 6
+          ? enteredPass
+          : 'Siya@${enteredMobile.length >= 4 ? enteredMobile.substring(enteredMobile.length - 4) : "2026"}';
+
       String? targetUserId = widget.user?.id;
       if (widget.user == null) {
         // Create new user
         targetUserId = await UserManagementService.createUser(
           fullName: _nameCtrl.text.trim(),
-          mobile: _mobileCtrl.text.trim(),
-          email: _emailCtrl.text.trim(),
+          mobile: enteredMobile,
+          email: enteredEmail,
           role: _selectedRole,
-          employeeId: _employeeIdCtrl.text.trim(),
+          employeeId: enteredEmpId,
           department: _departmentCtrl.text.trim(),
           status: _selectedStatus,
           permissions: _permissions,
           remarks: _remarksCtrl.text.trim(),
-          temporaryPassword: _tempPasswordCtrl.text.trim().isNotEmpty ? _tempPasswordCtrl.text.trim() : null,
+          temporaryPassword: enteredPass.isNotEmpty ? enteredPass : null,
         );
       } else {
         // Update user
         await UserManagementService.updateUser(
           userId: widget.user!.id,
           fullName: _nameCtrl.text.trim(),
-          mobile: _mobileCtrl.text.trim(),
-          email: _emailCtrl.text.trim(),
+          mobile: enteredMobile,
+          email: enteredEmail,
           role: _selectedRole,
-          employeeId: _employeeIdCtrl.text.trim(),
+          employeeId: enteredEmpId,
           department: _departmentCtrl.text.trim(),
           status: _selectedStatus,
           permissions: _permissions,
@@ -188,13 +212,30 @@ class _AddEditUserDialogState extends State<AddEditUserDialog> with SingleTicker
 
       if (mounted) {
         widget.onSaved();
-        Navigator.of(context).pop();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(widget.user == null ? 'User added successfully' : 'User updated successfully'),
-            backgroundColor: Colors.green,
-          ),
-        );
+        if (widget.user == null) {
+          var effectiveEmail = enteredEmail;
+          if (effectiveEmail.isEmpty && enteredEmpId.isNotEmpty) {
+            final slug = enteredEmpId.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '').toLowerCase();
+            effectiveEmail = '$slug@staff.siyasolar.com';
+          }
+          await _showCreatedCredentialsDialog(
+            fullName: _nameCtrl.text.trim(),
+            roleLabel: UserRole.displayName(_selectedRole),
+            loginId: enteredEmpId.isNotEmpty ? enteredEmpId : enteredMobile,
+            mobile: enteredMobile,
+            email: effectiveEmail,
+            password: usedPassword,
+          );
+        }
+        if (mounted) {
+          Navigator.of(context).pop();
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(widget.user == null ? 'User added successfully' : 'User updated successfully'),
+              backgroundColor: Colors.green,
+            ),
+          );
+        }
       }
     } catch (e) {
       if (mounted) {
@@ -214,6 +255,90 @@ class _AddEditUserDialogState extends State<AddEditUserDialog> with SingleTicker
     }
   }
 
+  void _fillSuggestedPassword() {
+    final digits = _mobileCtrl.text.replaceAll(RegExp(r'\D'), '');
+    final suffix = digits.length >= 4 ? digits.substring(digits.length - 4) : '2026';
+    setState(() {
+      _tempPasswordCtrl.text = 'Siya@$suffix';
+      _obscurePassword = false;
+    });
+  }
+
+  Future<void> _showCreatedCredentialsDialog({
+    required String fullName,
+    required String roleLabel,
+    required String loginId,
+    required String mobile,
+    required String email,
+    required String password,
+  }) async {
+    final shareText = '''SIYA ONE — Login Credentials
+Name: $fullName
+Role: $roleLabel
+Login ID: $loginId
+Mobile: $mobile${email.isNotEmpty ? '\nAuth Email: $email' : ''}
+Password: $password''';
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(Icons.verified_user_rounded, color: Colors.green.shade700),
+            const SizedBox(width: 8),
+            const Expanded(child: Text('Login Credentials Created')),
+          ],
+        ),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Share these credentials with the user so they can sign in to SIYA ONE:',
+                style: TextStyle(fontSize: 12.5, color: Colors.black54),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Colors.grey.shade300),
+                ),
+                child: SelectableText(
+                  shareText,
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 13, height: 1.5),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          OutlinedButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: shareText));
+              if (ctx.mounted) {
+                ScaffoldMessenger.of(ctx).showSnackBar(
+                  const SnackBar(content: Text('Login credentials copied!'), backgroundColor: Colors.green),
+                );
+              }
+            },
+            icon: const Icon(Icons.copy_rounded, size: 16),
+            label: const Text('Copy Credentials'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Done'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _handleAdminSetPasswordDialog() async {
     final user = widget.user;
     if (user == null) return;
@@ -221,6 +346,7 @@ class _AddEditUserDialogState extends State<AddEditUserDialog> with SingleTicker
     final confirmCtrl = TextEditingController();
     String? dialogErr;
     bool saving = false;
+    bool obscure = true;
 
     final updated = await showDialog<bool>(
       context: context,
@@ -244,17 +370,21 @@ class _AddEditUserDialogState extends State<AddEditUserDialog> with SingleTicker
                   ),
                 TextField(
                   controller: passCtrl,
-                  obscureText: true,
-                  decoration: const InputDecoration(
+                  obscureText: obscure,
+                  decoration: InputDecoration(
                     labelText: 'New Password *',
-                    prefixIcon: Icon(Icons.lock_outline),
-                    border: OutlineInputBorder(),
+                    prefixIcon: const Icon(Icons.lock_outline),
+                    border: const OutlineInputBorder(),
+                    suffixIcon: IconButton(
+                      icon: Icon(obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                      onPressed: () => setS(() => obscure = !obscure),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: confirmCtrl,
-                  obscureText: true,
+                  obscureText: obscure,
                   decoration: const InputDecoration(
                     labelText: 'Confirm Password *',
                     prefixIcon: Icon(Icons.lock_reset),
@@ -382,12 +512,18 @@ class _AddEditUserDialogState extends State<AddEditUserDialog> with SingleTicker
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        isNew ? 'Add Staff Member' : 'Edit Staff & Permissions',
+                        isNew
+                            ? (_selectedRole.toLowerCase() == UserRole.sales
+                                ? 'Add Sales Person Login'
+                                : 'Add Staff Member')
+                            : 'Edit Staff & Permissions',
                         style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
                       ),
                       Text(
                         isNew
-                            ? 'Create staff credentials and configure operational permissions.'
+                            ? (_selectedRole.toLowerCase() == UserRole.sales
+                                ? 'Create Sales Person Login ID & Password for SIYA ONE lead uploads.'
+                                : 'Create staff credentials and configure operational permissions.')
                             : 'Update profile details, access rights, and staff status.',
                         style: TextStyle(fontSize: 12, color: theme.colorScheme.onSurfaceVariant),
                       ),
@@ -576,6 +712,7 @@ class _AddEditUserDialogState extends State<AddEditUserDialog> with SingleTicker
               Expanded(
                 child: DropdownButtonFormField<String>(
                   value: _selectedRole,
+                  isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'System Role *',
                     prefixIcon: Icon(Icons.shield_outlined),
@@ -601,12 +738,24 @@ class _AddEditUserDialogState extends State<AddEditUserDialog> with SingleTicker
               Expanded(
                 child: TextFormField(
                   controller: _employeeIdCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Login ID / Employee Code *',
-                    hintText: 'e.g. SIYA-104 or SALES-01',
-                    prefixIcon: Icon(Icons.badge_outlined),
-                    border: OutlineInputBorder(),
+                  decoration: InputDecoration(
+                    labelText: _selectedRole.toLowerCase() == UserRole.sales
+                        ? 'Sales Login ID *'
+                        : 'Login ID / Employee Code *',
+                    hintText: _selectedRole.toLowerCase() == UserRole.sales
+                        ? 'e.g. SALES-01'
+                        : 'e.g. SIYA-104 or SALES-01',
+                    prefixIcon: const Icon(Icons.badge_outlined),
+                    border: const OutlineInputBorder(),
                   ),
+                  validator: (v) {
+                    if (isNew &&
+                        _selectedRole.toLowerCase() == UserRole.sales &&
+                        (v == null || v.trim().length < 3)) {
+                      return 'Sales Login ID is required (min 3 chars, e.g. SALES-01)';
+                    }
+                    return null;
+                  },
                 ),
               ),
               const SizedBox(width: 16),
@@ -614,6 +763,7 @@ class _AddEditUserDialogState extends State<AddEditUserDialog> with SingleTicker
               Expanded(
                 child: DropdownButtonFormField<String>(
                   value: _departments.contains(_departmentCtrl.text) ? _departmentCtrl.text : null,
+                  isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'Department',
                     prefixIcon: Icon(Icons.business_outlined),
@@ -640,6 +790,7 @@ class _AddEditUserDialogState extends State<AddEditUserDialog> with SingleTicker
               Expanded(
                 child: DropdownButtonFormField<String>(
                   value: _selectedStatus,
+                  isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'User Status',
                     prefixIcon: Icon(Icons.toggle_on_outlined),
@@ -661,13 +812,40 @@ class _AddEditUserDialogState extends State<AddEditUserDialog> with SingleTicker
                 Expanded(
                   child: TextFormField(
                     controller: _tempPasswordCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Initial Password (Optional)',
-                      hintText: 'Default: Siya@Last4Digits',
-                      prefixIcon: Icon(Icons.lock_outline),
-                      border: OutlineInputBorder(),
+                    decoration: InputDecoration(
+                      labelText: _selectedRole.toLowerCase() == UserRole.sales
+                          ? 'Sales Login Password *'
+                          : 'Initial Password (Optional)',
+                      hintText: 'Min 6 chars (blank = Siya@Last4Digits)',
+                      prefixIcon: const Icon(Icons.lock_outline),
+                      border: const OutlineInputBorder(),
+                      suffixIcon: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            icon: const Icon(Icons.auto_fix_high_rounded, size: 18),
+                            tooltip: 'Auto-generate password',
+                            onPressed: _fillSuggestedPassword,
+                          ),
+                          IconButton(
+                            icon: Icon(
+                              _obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                              size: 18,
+                            ),
+                            tooltip: _obscurePassword ? 'Show password' : 'Hide password',
+                            onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                          ),
+                        ],
+                      ),
                     ),
-                    obscureText: true,
+                    obscureText: _obscurePassword,
+                    validator: (v) {
+                      final trimmed = v?.trim() ?? '';
+                      if (trimmed.isNotEmpty && trimmed.length < 6) {
+                        return 'Password must be at least 6 characters';
+                      }
+                      return null;
+                    },
                   ),
                 )
               else

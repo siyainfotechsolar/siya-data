@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mobile_app/config/app_config.dart';
+import 'package:mobile_app/screens/admin_sales_login_screen.dart';
 import 'package:mobile_app/screens/home_screen.dart';
 import 'package:mobile_app/screens/login_screen.dart';
 import 'package:mobile_app/screens/pm_customer_detail_mobile_screen.dart';
@@ -382,6 +383,47 @@ void main() {
       expect(infoScreen.contains('SIYA ONE Official Enterprise Portal'), isTrue);
       final receiptService = File('lib/services/payment_receipt_service.dart').readAsStringSync();
       expect(receiptService.contains('SIYA ONE — PAYMENT RECEIPT'), isTrue);
+    });
+
+    testWidgets('9. AdminSalesLoginScreen lets Admin add Sales Login & Password and blocks non-admin',
+        (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: AdminSalesLoginScreen(
+            roleOverrideForTest: 'sales',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Unauthorized'), findsOneWidget);
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: AdminSalesLoginScreen(
+            roleOverrideForTest: 'admin',
+            initialUsersForTesting: [
+              {
+                'id': 'sp-1',
+                'full_name': 'Rahul Sales',
+                'employee_id': 'SALES-01',
+                'mobile': '9876543210',
+                'role': 'sales',
+                'is_active': true,
+              },
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Rahul Sales'), findsOneWidget);
+      expect(find.textContaining('SALES-01'), findsOneWidget);
+      expect(find.text('Add Sales Login'), findsOneWidget);
+
+      await tester.tap(find.text('Add Sales Login'));
+      await tester.pumpAndSettle();
+      expect(find.text('Add Sales Login & Password'), findsOneWidget);
+      expect(find.text('Sales Login ID *'), findsOneWidget);
+      expect(find.text('Password *'), findsOneWidget);
     });
   });
 }

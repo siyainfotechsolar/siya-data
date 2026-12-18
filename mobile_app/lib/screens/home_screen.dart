@@ -32,6 +32,7 @@ import 'admin_advance_deposit_entry_screen.dart';
 import 'admin_customer_payment_entry_screen.dart';
 import 'admin_material_outward_screen.dart';
 import 'admin_material_receipt_return_screen.dart';
+import 'admin_sales_login_screen.dart';
 import 'admin_site_assignment_entry_screen.dart';
 import 'admin_sub_vendor_hub_screen.dart';
 import 'admin_vendor_payout_entry_screen.dart';
@@ -1221,6 +1222,17 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
                   if ((_userProfile?['role'] as String? ?? '').toLowerCase() == 'admin' ||
                       (_userProfile?['role'] as String? ?? '').toLowerCase() == 'super_admin' ||
                       (_userProfile?['role'] as String? ?? '').toLowerCase() == 'owner') ...[
+                    Divider(height: 1, indent: 58, endIndent: 16, color: cs.outlineVariant.withValues(alpha: 0.5)),
+                    _buildModuleTile(
+                      icon: Icons.badge_outlined,
+                      iconColor: const Color(0xFF0D9488),
+                      title: 'Sales & Staff Logins (ID & Password)',
+                      onTap: () => SafeNav.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const AdminSalesLoginScreen()),
+                        cooldownKey: 'mod_admin_sales_login',
+                      ),
+                    ),
                     Divider(height: 1, indent: 58, endIndent: 16, color: cs.outlineVariant.withValues(alpha: 0.5)),
                     _buildModuleTile(
                       icon: Icons.admin_panel_settings_outlined,

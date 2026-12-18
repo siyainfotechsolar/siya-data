@@ -1,0 +1,815 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:siya_shared/siya_shared.dart';
+import '../services/admin_sub_vendor_service.dart';
+import '../services/pm_surya_ghar_service.dart';
+import '../services/supabase_service.dart';
+
+/// Admin-only screen on Android to create & manage Sales Person and Staff
+/// Login IDs, Passwords, Branches, and Active Status.
+class AdminSalesLoginScreen extends StatefulWidget {
+  final String? roleOverrideForTest;
+  final List<Map<String, dynamic>>? initialUsersForTesting;
+
+  const AdminSalesLoginScreen({
+    super.key,
+    this.roleOverrideForTest,
+    this.initialUsersForTesting,
+  });
+
+  @override
+  State<AdminSalesLoginScreen> createState() => _AdminSalesLoginScreenState();
+}
+
+class _AdminSalesLoginScreenState extends State<AdminSalesLoginScreen> {
+  static const Color _deepBlue = Color(0xFF0D2B6F);
+  static const Color _emerald = Color(0xFF059669);
+
+  bool _checkingAuth = true;
+  bool _isLoading = false;
+  String? _authError;
+  String? _loadError;
+
+  List<Map<String, dynamic>> _users = [];
+  List<PmBranch> _branches = [];
+  String _roleFilter = 'sales'; // 'sales', 'all'
+  final TextEditingController _searchCtrl = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _initScreen();
+  }
+
+  @override
+  void didUpdateWidget(covariant AdminSalesLoginScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.roleOverrideForTest != widget.roleOverrideForTest ||
+        oldWidget.initialUsersForTesting != widget.initialUsersForTesting) {
+      setState(() {
+        _checkingAuth = true;
+        _authError = null;
+        _loadError = null;
+      });
+      _initScreen();
+    }
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _initScreen() async {
+    try {
+      await AdminSubVendorService.requireAdminRole(
+        explicitRole: widget.roleOverrideForTest,
+      );
+      if (!mounted) return;
+      setState(() => _checkingAuth = false);
+      if (widget.initialUsersForTesting != null) {
+        setState(() {
+          _users = List<Map<String, dynamic>>.from(widget.initialUsersForTesting!);
+          _isLoading = false;
+        });
+        return;
+      }
+      await _loadData();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _checkingAuth = false;
+        _authError = e.toString().replaceAll('Exception: ', '');
+      });
+    }
+  }
+
+  Future<void> _loadData() async {
+    setState(() {
+      _isLoading = true;
+      _loadError = null;
+    });
+    try {
+      final profilesFuture = SupabaseService.client
+          .from('profiles')
+          .select('*')
+          .order('created_at', ascending: false);
+      final branchesFuture = MobilePmSuryaGharService.repo
+          .fetchBranches(activeOnly: true)
+          .catchError((_) => <PmBranch>[]);
+
+      final res = await Future.wait<dynamic>([profilesFuture, branchesFuture]);
+      if (!mounted) return;
+      final rawProfiles = (res[0] as List)
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+      final branches = res[1] as List<PmBranch>;
+      setState(() {
+        _users = rawProfiles;
+        _branches = branches;
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _loadError = e.toString().replaceAll('Exception: ', '');
+      });
+    }
+  }
+
+  List<Map<String, dynamic>> get _filteredUsers {
+    final q = _searchCtrl.text.trim().toLowerCase();
+    return _users.where((u) {
+      final role = (u['role'] ?? '').toString().toLowerCase();
+      if (_roleFilter == 'sales' && role != 'sales' && role != 'sales_person') {
+        return false;
+      }
+      if (q.isNotEmpty) {
+        final name = (u['full_name'] ?? '').toString().toLowerCase();
+        final empId = (u['employee_id'] ?? '').toString().toLowerCase();
+        final mobile = (u['mobile'] ?? '').toString().toLowerCase();
+        final email = (u['email'] ?? '').toString().toLowerCase();
+        if (!name.contains(q) &&
+            !empId.contains(q) &&
+            !mobile.contains(q) &&
+            !email.contains(q)) {
+          return false;
+        }
+      }
+      return true;
+    }).toList();
+  }
+
+  static Map<String, List<String>> _defaultPermissionsForRole(String role) {
+    switch (role.toLowerCase()) {
+      case 'sales':
+      case 'sales_person':
+        return {
+          'customer': ['view', 'create'],
+          'pm_surya_ghar': ['view', 'create', 'edit'],
+          'leads': ['view', 'create', 'edit'],
+        };
+      case 'office_staff':
+        return {
+          'customer': ['view', 'create', 'edit'],
+          'pm_surya_ghar': ['view', 'create', 'edit'],
+          'loan': ['view', 'edit'],
+          'payment': ['view', 'create'],
+          'followup': ['view', 'create', 'complete'],
+        };
+      default:
+        return {
+          'customer': ['view'],
+          'pm_surya_ghar': ['view'],
+        };
+    }
+  }
+
+  Future<void> _openAddUserDialog() async {
+    final formKey = GlobalKey<FormState>();
+    final nameCtrl = TextEditingController();
+    final mobileCtrl = TextEditingController();
+    final loginIdCtrl = TextEditingController();
+    final emailCtrl = TextEditingController();
+    final passwordCtrl = TextEditingController();
+    String selectedRole = 'sales';
+    bool obscurePassword = true;
+    bool saving = false;
+    String? dialogError;
+    final selectedBranchIds = <String>{};
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => Container(
+          padding: EdgeInsets.only(
+            left: 18,
+            right: 18,
+            top: 16,
+            bottom: MediaQuery.of(ctx).viewInsets.bottom + 18,
+          ),
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+          ),
+          child: SingleChildScrollView(
+            child: Form(
+              key: formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const CircleAvatar(
+                        backgroundColor: Color(0xFFE0F2FE),
+                        child: Icon(Icons.badge_outlined, color: _deepBlue),
+                      ),
+                      const SizedBox(width: 12),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Add Sales Login & Password',
+                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                            ),
+                            Text(
+                              'Create Login ID & Password for SIYA ONE mobile & web.',
+                              style: TextStyle(fontSize: 11.5, color: Colors.black54),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: saving ? null : () => Navigator.pop(ctx),
+                        icon: const Icon(Icons.close),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  if (dialogError != null)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.red.shade50,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: Colors.red.shade200),
+                      ),
+                      child: Text(
+                        dialogError!,
+                        style: const TextStyle(color: Colors.red, fontSize: 12.5),
+                      ),
+                    ),
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedRole,
+                    decoration: const InputDecoration(
+                      labelText: 'Login Role *',
+                      prefixIcon: Icon(Icons.shield_outlined),
+                      border: OutlineInputBorder(),
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'sales', child: Text('Sales Person')),
+                      DropdownMenuItem(value: 'office_staff', child: Text('Office Staff')),
+                      DropdownMenuItem(value: 'loan_staff', child: Text('Loan Staff')),
+                      DropdownMenuItem(value: 'installation_staff', child: Text('Installation Staff')),
+                    ],
+                    onChanged: saving
+                        ? null
+                        : (v) {
+                            if (v != null) setS(() => selectedRole = v);
+                          },
+                  ),
+                  const SizedBox(height: 10),
+                  TextFormField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Full Name *',
+                      hintText: 'e.g. Rahul Patil',
+                      prefixIcon: Icon(Icons.person_outline),
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: (v) =>
+                        (v == null || v.trim().isEmpty) ? 'Full Name is required' : null,
+                  ),
+                  const SizedBox(height: 10),
+                  TextFormField(
+                    controller: mobileCtrl,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                      labelText: 'Mobile Number *',
+                      hintText: '10 digit mobile number',
+                      prefixIcon: Icon(Icons.phone_outlined),
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: (v) {
+                      final digits = (v ?? '').replaceAll(RegExp(r'\D'), '');
+                      if (digits.length < 10) return 'Enter 10-digit mobile number';
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  TextFormField(
+                    controller: loginIdCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Sales Login ID *',
+                      hintText: 'e.g. SALES-01',
+                      prefixIcon: Icon(Icons.badge_outlined),
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: (v) => (v == null || v.trim().length < 3)
+                        ? 'Login ID is required (min 3 chars)'
+                        : null,
+                  ),
+                  const SizedBox(height: 10),
+                  TextFormField(
+                    controller: emailCtrl,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(
+                      labelText: 'Email (Optional)',
+                      hintText: 'Auto-created from Login ID if left blank',
+                      prefixIcon: Icon(Icons.email_outlined),
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextFormField(
+                    controller: passwordCtrl,
+                    obscureText: obscurePassword,
+                    decoration: InputDecoration(
+                      labelText: 'Password *',
+                      hintText: 'Min 6 chars (e.g. Siya@1234)',
+                      prefixIcon: const Icon(Icons.lock_outline),
+                      border: const OutlineInputBorder(),
+                      suffixIcon: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: 'Auto-fill password',
+                            icon: const Icon(Icons.auto_fix_high_rounded, size: 18),
+                            onPressed: () {
+                              final digits = mobileCtrl.text.replaceAll(RegExp(r'\D'), '');
+                              final suffix = digits.length >= 4
+                                  ? digits.substring(digits.length - 4)
+                                  : '2026';
+                              setS(() {
+                                passwordCtrl.text = 'Siya@$suffix';
+                                obscurePassword = false;
+                              });
+                            },
+                          ),
+                          IconButton(
+                            tooltip: obscurePassword ? 'Show' : 'Hide',
+                            icon: Icon(
+                              obscurePassword
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                              size: 18,
+                            ),
+                            onPressed: () => setS(() => obscurePassword = !obscurePassword),
+                          ),
+                        ],
+                      ),
+                    ),
+                    validator: (v) => (v == null || v.trim().length < 6)
+                        ? 'Password must be at least 6 characters'
+                        : null,
+                  ),
+                  if (_branches.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Assign Branches (PM Surya Ghar)',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: _branches.map((b) {
+                        final selected = selectedBranchIds.contains(b.id);
+                        return FilterChip(
+                          selected: selected,
+                          label: Text(b.name, style: const TextStyle(fontSize: 12)),
+                          onSelected: saving
+                              ? null
+                              : (val) => setS(() {
+                                    if (val) {
+                                      selectedBranchIds.add(b.id);
+                                    } else {
+                                      selectedBranchIds.remove(b.id);
+                                    }
+                                  }),
+                        );
+                      }).toList(),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    onPressed: saving
+                        ? null
+                        : () async {
+                            if (!formKey.currentState!.validate()) return;
+                            setS(() {
+                              saving = true;
+                              dialogError = null;
+                            });
+                            final loginId = loginIdCtrl.text.trim();
+                            final rawEmail = emailCtrl.text.trim();
+                            final effectiveEmail = rawEmail.isNotEmpty
+                                ? rawEmail
+                                : '${loginId.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '').toLowerCase()}@staff.siyasolar.com';
+                            final pwd = passwordCtrl.text.trim();
+                            try {
+                              final createdUid = await SupabaseService.client.rpc(
+                                'admin_create_staff_user',
+                                params: {
+                                  'p_email': effectiveEmail,
+                                  'p_password': pwd,
+                                  'p_full_name': nameCtrl.text.trim(),
+                                  'p_mobile': mobileCtrl.text.trim(),
+                                  'p_role': selectedRole,
+                                  'p_employee_id': loginId,
+                                  'p_department': selectedRole == 'sales'
+                                      ? 'Sales & Marketing'
+                                      : 'General Operations',
+                                  'p_status': 'Active',
+                                  'p_permissions': _defaultPermissionsForRole(selectedRole),
+                                  'p_remarks': 'Created via SIYA ONE Android App',
+                                },
+                              );
+                              final uidStr = createdUid?.toString() ?? '';
+                              if (uidStr.isNotEmpty && selectedBranchIds.isNotEmpty) {
+                                try {
+                                  await MobilePmSuryaGharService.repo.setStaffBranches(
+                                    userId: uidStr,
+                                    branchIds: selectedBranchIds.toList(),
+                                  );
+                                } catch (_) {}
+                              }
+                              if (ctx.mounted) Navigator.pop(ctx);
+                              await _loadData();
+                              if (mounted) {
+                                await _showCredentialsDialog(
+                                  name: nameCtrl.text.trim(),
+                                  loginId: loginId,
+                                  mobile: mobileCtrl.text.trim(),
+                                  email: effectiveEmail,
+                                  password: pwd,
+                                );
+                              }
+                            } catch (e) {
+                              setS(() {
+                                saving = false;
+                                dialogError = e.toString().replaceAll('Exception: ', '');
+                              });
+                            }
+                          },
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _emerald,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    icon: saving
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                          )
+                        : const Icon(Icons.check_rounded),
+                    label: Text(saving ? 'Creating Login...' : 'Create Login & Password'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showCredentialsDialog({
+    required String name,
+    required String loginId,
+    required String mobile,
+    required String email,
+    required String password,
+  }) async {
+    final msg = '''SIYA ONE — Sales Login Credentials
+Name: $name
+Login ID: $loginId
+Mobile: $mobile
+Email: $email
+Password: $password''';
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.verified_user_rounded, color: _emerald),
+            SizedBox(width: 8),
+            Expanded(child: Text('Login Credentials Created')),
+          ],
+        ),
+        content: SelectableText(
+          msg,
+          style: const TextStyle(fontFamily: 'monospace', fontSize: 12.5, height: 1.5),
+        ),
+        actions: [
+          OutlinedButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: msg));
+              if (ctx.mounted) {
+                ScaffoldMessenger.of(ctx).showSnackBar(
+                  const SnackBar(content: Text('Credentials copied!'), backgroundColor: _emerald),
+                );
+              }
+            },
+            icon: const Icon(Icons.copy_rounded, size: 16),
+            label: const Text('Copy'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Done'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openResetPasswordDialog(Map<String, dynamic> user) async {
+    final passCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+    bool obscure = true;
+    bool saving = false;
+    String? err;
+    final userName = (user['full_name'] ?? user['employee_id'] ?? user['email'] ?? 'User').toString();
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: Text('Reset Password: $userName'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (err != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(err!, style: const TextStyle(color: Colors.red, fontSize: 12)),
+                ),
+              TextField(
+                controller: passCtrl,
+                obscureText: obscure,
+                decoration: InputDecoration(
+                  labelText: 'New Password (min 6 chars) *',
+                  prefixIcon: const Icon(Icons.lock_outline),
+                  border: const OutlineInputBorder(),
+                  suffixIcon: IconButton(
+                    icon: Icon(obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                    onPressed: () => setS(() => obscure = !obscure),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: confirmCtrl,
+                obscureText: obscure,
+                decoration: const InputDecoration(
+                  labelText: 'Confirm Password *',
+                  prefixIcon: Icon(Icons.lock_reset),
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: saving ? null : () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final p1 = passCtrl.text.trim();
+                      final p2 = confirmCtrl.text.trim();
+                      if (p1.length < 6) {
+                        setS(() => err = 'Password must be at least 6 characters.');
+                        return;
+                      }
+                      if (p1 != p2) {
+                        setS(() => err = 'Passwords do not match.');
+                        return;
+                      }
+                      setS(() {
+                        saving = true;
+                        err = null;
+                      });
+                      try {
+                        await SupabaseService.client.rpc(
+                          'admin_set_user_password',
+                          params: {
+                            'p_target_user_id': user['id'].toString(),
+                            'p_new_password': p1,
+                          },
+                        );
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('Password updated for $userName.'),
+                              backgroundColor: _emerald,
+                            ),
+                          );
+                        }
+                      } catch (e) {
+                        setS(() {
+                          saving = false;
+                          err = e.toString().replaceAll('Exception: ', '');
+                        });
+                      }
+                    },
+              child: const Text('Update Password'),
+            ),
+          ],
+        ),
+      ),
+    );
+    passCtrl.dispose();
+    confirmCtrl.dispose();
+  }
+
+  Future<void> _toggleActive(Map<String, dynamic> user, bool nextActive) async {
+    try {
+      await SupabaseService.client
+          .from('profiles')
+          .update({
+            'is_active': nextActive,
+            'status': nextActive ? 'Active' : 'Inactive',
+            'updated_at': DateTime.now().toIso8601String(),
+          })
+          .eq('id', user['id'].toString());
+      await _loadData();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to update status: $e'), backgroundColor: Colors.red),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_checkingAuth) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (_authError != null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Sales & Staff Logins')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(_authError!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.red)),
+          ),
+        ),
+      );
+    }
+
+    final filtered = _filteredUsers;
+
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: _deepBlue,
+        foregroundColor: Colors.white,
+        title: const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Sales & Staff Logins', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+            Text('SIYA ONE — Login IDs & Passwords', style: TextStyle(fontSize: 11, color: Colors.white70)),
+          ],
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'Refresh',
+            onPressed: _isLoading ? null : _loadData,
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: _emerald,
+        foregroundColor: Colors.white,
+        onPressed: _openAddUserDialog,
+        icon: const Icon(Icons.person_add_alt_1_rounded),
+        label: const Text('Add Sales Login'),
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+            child: Column(
+              children: [
+                TextField(
+                  controller: _searchCtrl,
+                  decoration: InputDecoration(
+                    hintText: 'Search by Name, Login ID, or Mobile...',
+                    prefixIcon: const Icon(Icons.search),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    isDense: true,
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    ChoiceChip(
+                      label: const Text('Sales Persons'),
+                      selected: _roleFilter == 'sales',
+                      onSelected: (_) => setState(() => _roleFilter = 'sales'),
+                    ),
+                    const SizedBox(width: 8),
+                    ChoiceChip(
+                      label: const Text('All Users'),
+                      selected: _roleFilter == 'all',
+                      onSelected: (_) => setState(() => _roleFilter = 'all'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: _isLoading
+                ? const Center(child: CircularProgressIndicator())
+                : _loadError != null
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(_loadError!, style: const TextStyle(color: Colors.red)),
+                            const SizedBox(height: 8),
+                            FilledButton(onPressed: _loadData, child: const Text('Retry')),
+                          ],
+                        ),
+                      )
+                    : filtered.isEmpty
+                        ? const Center(
+                            child: Text(
+                              'No Sales logins found.\nTap "Add Sales Login" to create one.',
+                              textAlign: TextAlign.center,
+                            ),
+                          )
+                        : ListView.separated(
+                            padding: const EdgeInsets.fromLTRB(14, 4, 14, 90),
+                            itemCount: filtered.length,
+                            separatorBuilder: (_, _) => const SizedBox(height: 8),
+                            itemBuilder: (_, idx) {
+                              final u = filtered[idx];
+                              final name = (u['full_name'] ?? 'User').toString();
+                              final loginId = (u['employee_id'] ?? '-').toString();
+                              final mobile = (u['mobile'] ?? '-').toString();
+                              final role = (u['role'] ?? 'staff').toString();
+                              final isActive = u['is_active'] as bool? ?? true;
+                              return Card(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(12),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              name,
+                                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5),
+                                            ),
+                                          ),
+                                          Chip(
+                                            label: Text(role.toUpperCase(), style: const TextStyle(fontSize: 10.5)),
+                                            visualDensity: VisualDensity.compact,
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        'Login ID: $loginId  •  Mob: $mobile',
+                                        style: const TextStyle(fontSize: 12.5, color: Colors.black54),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Row(
+                                        children: [
+                                          Text(
+                                            isActive ? 'Active' : 'Inactive',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                              color: isActive ? _emerald : Colors.red,
+                                            ),
+                                          ),
+                                          Switch.adaptive(
+                                            value: isActive,
+                                            onChanged: (v) => _toggleActive(u, v),
+                                          ),
+                                          const Spacer(),
+                                          OutlinedButton.icon(
+                                            onPressed: () => _openResetPasswordDialog(u),
+                                            icon: const Icon(Icons.password_rounded, size: 16),
+                                            label: const Text('Reset Password'),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+          ),
+        ],
+      ),
+    );
+  }
+}

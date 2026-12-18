@@ -8,6 +8,7 @@ import '../services/sales_commission_service.dart';
 import '../services/sales_commission_excel_service.dart';
 import '../utils/consumer_no_utils.dart';
 import '../utils/responsive.dart';
+import '../widgets/add_edit_user_dialog.dart';
 
 enum SalesCommissionTab { all, pending, salesPerson, direct, summary }
 
@@ -469,6 +470,28 @@ class _SalesCommissionScreenState extends State<SalesCommissionScreen> {
                       icon: const Icon(Icons.checklist_rounded, size: 18),
                       label: Text(
                         isMobile ? 'Bulk Set' : 'Bulk Set Commission',
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                      ),
+                    ),
+                    // Add Sales Login Button
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      ),
+                      onPressed: () {
+                        showDialog(
+                          context: context,
+                          barrierDismissible: false,
+                          builder: (_) => AddEditUserDialog(
+                            initialRole: UserRole.sales,
+                            initialDepartment: 'Sales & Marketing',
+                            onSaved: _loadData,
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.badge_outlined, size: 18),
+                      label: Text(
+                        isMobile ? '+ Sales' : 'Add Sales Login',
                         style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                       ),
                     ),

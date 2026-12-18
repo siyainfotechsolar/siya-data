@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:siya_shared/siya_shared.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../models/user_profile.dart';
 import '../services/pm_surya_ghar_service.dart';
 import '../services/supabase_service.dart';
+import '../widgets/add_edit_user_dialog.dart';
 import '../widgets/pm_customer_detail_dialog.dart';
 import '../widgets/pm_customer_form_dialog.dart';
 
@@ -287,6 +289,24 @@ class _PmSuryaGharScreenState extends State<PmSuryaGharScreen>
                       ],
                     ),
                   ),
+                  if (_isAdmin) ...[
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        showDialog(
+                          context: context,
+                          barrierDismissible: false,
+                          builder: (_) => AddEditUserDialog(
+                            initialRole: UserRole.sales,
+                            initialDepartment: 'Sales & Marketing',
+                            onSaved: _loadAll,
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.badge_outlined, size: 18),
+                      label: const Text('Add Sales Login'),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
                   if (_canEdit)
                     FilledButton.icon(
                       onPressed: () {

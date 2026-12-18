@@ -192,6 +192,18 @@ class _UsersScreenState extends State<UsersScreen> with SingleTickerProviderStat
     );
   }
 
+  void _openAddSalesLoginDialog() {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => AddEditUserDialog(
+        initialRole: UserRole.sales,
+        initialDepartment: 'Sales & Marketing',
+        onSaved: _loadUsers,
+      ),
+    );
+  }
+
   void _openEditUserDialog(UserProfile user) {
     showDialog(
       context: context,
@@ -451,11 +463,14 @@ class _UsersScreenState extends State<UsersScreen> with SingleTickerProviderStat
                         children: [
                           Icon(Icons.admin_panel_settings_rounded, size: 28, color: theme.colorScheme.primary),
                           const SizedBox(width: 10),
-                          Text(
-                            isMobile ? 'Staff & Permissions' : 'User Management & Permissions Matrix',
-                            style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
+                          Flexible(
+                            child: Text(
+                              isMobile ? 'Staff & Permissions' : 'User Management & Permissions Matrix',
+                              style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: 10),
                           Chip(
                             backgroundColor: Colors.green.shade50,
                             side: BorderSide(color: Colors.green.shade200),
@@ -487,6 +502,15 @@ class _UsersScreenState extends State<UsersScreen> with SingleTickerProviderStat
                       onPressed: _openWorkloadDialog,
                       icon: const Icon(Icons.speed_rounded, color: Colors.orange, size: 16),
                       label: Text(isMobile ? 'Workload' : 'Staff Workload', style: const TextStyle(fontSize: 12)),
+                    ),
+                    FilledButton.icon(
+                      onPressed: _openAddSalesLoginDialog,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF0D9488),
+                        foregroundColor: Colors.white,
+                      ),
+                      icon: const Icon(Icons.badge_outlined, size: 16),
+                      label: Text(isMobile ? '+ Sales' : 'Add Sales Login', style: const TextStyle(fontSize: 12)),
                     ),
                     FilledButton.icon(
                       onPressed: _openAddUserDialog,

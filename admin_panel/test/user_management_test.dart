@@ -1,6 +1,9 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:admin_panel/models/user_profile.dart';
 import 'package:admin_panel/models/app_module_permission.dart';
+import 'package:admin_panel/screens/users_screen.dart';
+import 'package:admin_panel/widgets/add_edit_user_dialog.dart';
 
 void main() {
   group('Phase 9: User & Permission Management Tests', () {
@@ -247,6 +250,56 @@ void main() {
 
       // unassigned module
       expect(customStaff.canView('customer_hishob'), isFalse);
+    });
+
+    testWidgets('AddEditUserDialog preconfigures Sales Login & Password and validates fields',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AddEditUserDialog(
+              initialRole: UserRole.sales,
+              initialDepartment: 'Sales & Marketing',
+              onSaved: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.text('Add Sales Person Login'), findsOneWidget);
+      expect(find.text('Sales Login ID *'), findsOneWidget);
+      expect(find.text('Sales Login Password *'), findsOneWidget);
+      expect(find.text('Sales Person'), findsOneWidget);
+
+      await tester.tap(find.text('Create User'));
+      await tester.pump();
+      expect(find.textContaining('Sales Login ID is required'), findsOneWidget);
+    });
+
+    testWidgets('UsersScreen renders dedicated Add Sales Login button',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: UsersScreen(),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('Add Sales Login'), findsOneWidget);
     });
   });
 }
