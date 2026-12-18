@@ -61,9 +61,9 @@ class DocumentA4PdfService {
     }
 
     final doc = pw.Document(
-      title: title ?? 'Siya Documents',
-      author: 'Siya Solar Connect',
-      creator: 'Siya Data Management Software',
+      title: title ?? 'SIYA ONE Documents',
+      author: 'SIYA ONE',
+      creator: 'SIYA ONE',
     );
 
     final double marginPt = settings.marginPoints;
@@ -310,8 +310,8 @@ class DocumentA4PdfService {
 
     final doc = pw.Document(
       title: title ?? 'Aadhaar Card Front & Back',
-      author: 'Siya Solar Connect',
-      creator: 'Siya Data Management Software',
+      author: 'SIYA ONE',
+      creator: 'SIYA ONE',
     );
 
     final double marginPt = settings.marginPoints;

@@ -951,11 +951,11 @@ class AdminPaymentService {
     ];
 
     return await ExcelExportService.exportAndSave<CustomerPaymentRow>(
-      filePrefix: 'Siya_Payments_Ledger',
+      filePrefix: 'SIYA_ONE_Payments_Ledger',
       sheetName: 'Payments Ledger',
       columns: columns,
       items: rows,
-      reportTitle: 'Siya Solar Connect — Customer Payment Ledger',
+      reportTitle: 'SIYA ONE — Customer Payment Ledger',
     );
   }
 }

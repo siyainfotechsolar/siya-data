@@ -659,7 +659,7 @@ class _SolarSiteCostCalculatorScreenState
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'SIYA SOLAR SITE COST & GST CALCULATOR',
+            'SIYA ONE — SITE COST & GST CALCULATOR',
             style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, letterSpacing: 0.5),
           ),
           Text(

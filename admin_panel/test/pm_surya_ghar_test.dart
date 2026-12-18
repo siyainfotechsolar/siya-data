@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:admin_panel/config/app_config.dart';
 import 'package:admin_panel/screens/dashboard_screen.dart';
 import 'package:admin_panel/screens/login_screen.dart';
 import 'package:admin_panel/widgets/pm_customer_detail_dialog.dart';
@@ -196,6 +199,19 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Save Workflow & Completion Details'), findsNothing);
       expect(find.text('Approve Lead'), findsNothing);
+    });
+
+    test('6. Official SIYA ONE branding is applied across Web Panel metadata, AppConfig and Exports', () {
+      expect(AppConfig.appName, 'SIYA ONE');
+      final webIndex = File('web/index.html').readAsStringSync();
+      expect(webIndex.contains('<title>SIYA ONE</title>'), isTrue);
+      expect(webIndex.contains('content="SIYA ONE Admin Web Panel"'), isTrue);
+      final webManifest = File('web/manifest.json').readAsStringSync();
+      expect(webManifest.contains('"name": "SIYA ONE"'), isTrue);
+      expect(webManifest.contains('"short_name": "SIYA ONE"'), isTrue);
+      final docPdf = File('lib/services/document_a4_pdf_service.dart').readAsStringSync();
+      expect(docPdf.contains("author: 'SIYA ONE'"), isTrue);
+      expect(docPdf.contains("creator: 'SIYA ONE'"), isTrue);
     });
   });
 }

@@ -106,7 +106,7 @@ class BackNavigationHelper {
   static Future<bool> showExitAppDialog(
     BuildContext context, {
     String title = 'Exit App',
-    String message = 'Are you sure you want to exit Siya Solar?',
+    String message = 'Are you sure you want to exit SIYA ONE?',
     String cancelLabel = 'Cancel',
     String exitLabel = 'Exit',
   }) async {

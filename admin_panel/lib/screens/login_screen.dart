@@ -695,7 +695,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                                 ],
                               )
                             : const Text(
-                                'Sign In to Admin Panel',
+                                'Sign In to SIYA ONE',
                                 style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w600,

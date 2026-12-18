@@ -221,9 +221,9 @@ class _ReportsScreenState extends State<ReportsScreen> {
       final filterSummary = 'Stage: ${_filters.workStage ?? 'All'}, Status: ${_filters.status ?? 'All'}, Priority: ${_filters.priority ?? 'All'}${_searchController.text.trim().isNotEmpty ? ', Search: "${_searchController.text.trim()}"' : ''}';
 
       final saved = await ExcelExportService.exportAndSave<ConsumerRecord>(
-        filePrefix: 'Siya_Solar_Report',
+        filePrefix: 'SIYA_ONE_Report',
         sheetName: 'Reports',
-        reportTitle: 'Siya Solar — Pipeline Executive Report',
+        reportTitle: 'SIYA ONE — Pipeline Executive Report',
         filterSummary: filterSummary,
         columns: columns,
         items: _filteredRecords,

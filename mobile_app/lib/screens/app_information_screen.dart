@@ -203,7 +203,7 @@ class _AppInformationScreenState extends State<AppInformationScreen> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'Siya Infotech Solar Enterprise Portal',
+                        'SIYA ONE Official Enterprise Portal',
                         style: TextStyle(
                           fontSize: 12,
                           color: Colors.white.withValues(alpha: 0.9),

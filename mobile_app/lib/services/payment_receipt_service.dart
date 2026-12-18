@@ -277,7 +277,7 @@ class PaymentReceiptService {
     final balanceFormatted = NumberFormat('#,##,###').format(customer.pendingAmount);
 
     final message = '''
-⚡ *SIYA SOLAR CONNECT — PAYMENT RECEIPT* ⚡
+⚡ *SIYA ONE — PAYMENT RECEIPT* ⚡
 
 Dear *${customer.name}*,
 Thank you for your payment!

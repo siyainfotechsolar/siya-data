@@ -90,19 +90,19 @@ class WhatsAppService {
       ),
       WhatsAppTemplate(
         title: 'Stage Status Update',
-        message: 'Hello $name$cNo,\n\nThis is an update regarding your solar application. Your current status is: "$stage". Our team is actively processing your file.\n\nPlease feel free to reach out if you have any questions.\n\nThank you,\nSiya Solar Team',
+        message: 'Hello $name$cNo,\n\nThis is an update regarding your solar application. Your current status is: "$stage". Our team is actively processing your file.\n\nPlease feel free to reach out if you have any questions.\n\nThank you,\nSIYA ONE Team',
       ),
       WhatsAppTemplate(
         title: 'Document Request',
-        message: 'Namaste $name$cNo,\n\nTo proceed with your solar application ($stage), we kindly request you to share the following pending documents:\n1. Latest Electricity Bill\n2. Aadhaar Card Copy\n3. Property / Tax Receipt\n\nThank you,\nSiya Solar Team',
+        message: 'Namaste $name$cNo,\n\nTo proceed with your solar application ($stage), we kindly request you to share the following pending documents:\n1. Latest Electricity Bill\n2. Aadhaar Card Copy\n3. Property / Tax Receipt\n\nThank you,\nSIYA ONE Team',
       ),
       WhatsAppTemplate(
         title: 'Subsidy & RTS Update',
-        message: 'Hello $name$cNo,\n\nGreat news! Your solar rooftop installation is progressing towards Net-Metering (RTS) and Government Subsidy approval.\n\nOur team is working with MSEDCL on your meter and portal approvals.\n\nBest regards,\nSiya Solar Team',
+        message: 'Hello $name$cNo,\n\nGreat news! Your solar rooftop installation is progressing towards Net-Metering (RTS) and Government Subsidy approval.\n\nOur team is working with MSEDCL on your meter and portal approvals.\n\nBest regards,\nSIYA ONE Team',
       ),
       WhatsAppTemplate(
         title: 'Payment Reminder / Receipt',
-        message: 'Namaste $name$cNo,\n\nThis is a friendly reminder from Siya Solar regarding your project balance. Kindly let us know once the payment transaction is completed so we can update your official receipt.\n\nThank you,\nSiya Solar Team',
+        message: 'Namaste $name$cNo,\n\nThis is a friendly reminder from SIYA ONE regarding your project balance. Kindly let us know once the payment transaction is completed so we can update your official receipt.\n\nThank you,\nSIYA ONE Team',
       ),
     ];
   }

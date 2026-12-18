@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:mobile_app/config/app_config.dart';
 import 'package:mobile_app/screens/home_screen.dart';
 import 'package:mobile_app/screens/login_screen.dart';
 import 'package:mobile_app/screens/pm_customer_detail_mobile_screen.dart';
@@ -369,6 +372,16 @@ void main() {
       expect(find.text('SIYA ONE'), findsOneWidget);
       expect(find.textContaining('Unified Login'), findsOneWidget);
       expect(find.text('Login ID / Mobile / Vendor Code / Email'), findsOneWidget);
+    });
+
+    test('8. Official SIYA ONE branding is applied across AndroidManifest, AppConfig and Info screen', () {
+      expect(AppConfig.appName, 'SIYA ONE');
+      final manifest = File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+      expect(manifest.contains('android:label="SIYA ONE"'), isTrue);
+      final infoScreen = File('lib/screens/app_information_screen.dart').readAsStringSync();
+      expect(infoScreen.contains('SIYA ONE Official Enterprise Portal'), isTrue);
+      final receiptService = File('lib/services/payment_receipt_service.dart').readAsStringSync();
+      expect(receiptService.contains('SIYA ONE — PAYMENT RECEIPT'), isTrue);
     });
   });
 }

@@ -17,16 +17,16 @@ void main() {
     await tester.pump();
 
     // 1. Verify Header Elements
-    expect(find.text('Siya Infotech Solar'), findsOneWidget);
-    expect(find.text('Admin Data Management Portal'), findsOneWidget);
+    expect(find.text('SIYA ONE'), findsOneWidget);
+    expect(find.text('Unified Login — Admin, Office Staff, Sales Person & Sub Vendor'), findsOneWidget);
 
     // 2. Verify Form Fields
     expect(find.byType(TextFormField), findsNWidgets(2));
-    expect(find.text('Email Address'), findsOneWidget);
+    expect(find.text('Email / Login ID / Mobile / Vendor Code'), findsOneWidget);
     expect(find.text('Password'), findsOneWidget);
 
     // 3. Verify Sign In Button
-    expect(find.text('Sign In to Admin Panel'), findsOneWidget);
+    expect(find.text('Sign In to SIYA ONE'), findsOneWidget);
 
     // 4. Verify Forgot Password link
     expect(find.text('Forgot Password?'), findsOneWidget);
@@ -37,10 +37,10 @@ void main() {
     expect(find.textContaining('Skip Auth'), findsNothing);
 
     // 6. Test Form Validation on empty submit
-    await tester.tap(find.text('Sign In to Admin Panel'));
+    await tester.tap(find.text('Sign In to SIYA ONE'));
     await tester.pump();
 
-    expect(find.text('Please enter your email'), findsOneWidget);
+    expect(find.text('Please enter your Login ID, email, mobile, or vendor code'), findsOneWidget);
     expect(find.text('Please enter your password'), findsOneWidget);
 
     // 7. Test Forgot Password Dialog opens

@@ -138,7 +138,7 @@ void main() {
       await widgetsAppState.didPopRoute();
       await tester.pumpAndSettle();
 
-      expect(find.text('Siya Solar'), findsOneWidget);
+      expect(find.text('SIYA ONE'), findsOneWidget);
 
       // Rapid double-tap on Document Tasks module -> pushes only once
       await tester.tap(find.text('Document Tasks'));
@@ -151,7 +151,7 @@ void main() {
       // One Back press returns cleanly to HomeScreen
       await widgetsAppState.didPopRoute();
       await tester.pumpAndSettle();
-      expect(find.text('Siya Solar'), findsOneWidget);
+      expect(find.text('SIYA ONE'), findsOneWidget);
     });
 
     testWidgets('4. SubVendorMobileDashboardScreen handles Back-to-Dashboard tab, query validation & logout confirm',

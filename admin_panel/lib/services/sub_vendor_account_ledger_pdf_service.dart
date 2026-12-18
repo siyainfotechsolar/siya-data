@@ -312,7 +312,7 @@ class SubVendorAccountLedgerPdfService {
       child: pw.Row(
         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
         children: [
-          pw.Text('Siya Solar ERP • Certified Double-Entry Account Statement', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey500)),
+          pw.Text('SIYA ONE • Certified Double-Entry Account Statement', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey500)),
           pw.Text('Page ${context.pageNumber} of ${context.pagesCount}', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey500)),
         ],
       ),

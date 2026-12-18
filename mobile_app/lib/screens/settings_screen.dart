@@ -211,7 +211,7 @@ class MobileSettingsScreen extends StatelessWidget {
                         SnackBar(
                           content: Text(s.checkFailedDueToNetwork
                               ? 'Could not reach update server. Check internet and try again.'
-                              : 'Siya Solar is up to date (Build ${s.installedInfo?.versionCode ?? 46}).'),
+                              : 'SIYA ONE is up to date (Build ${s.installedInfo?.versionCode ?? 46}).'),
                         ),
                       );
                     }
