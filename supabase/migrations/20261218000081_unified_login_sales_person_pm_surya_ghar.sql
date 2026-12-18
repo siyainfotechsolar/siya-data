@@ -185,18 +185,40 @@ SET search_path = public, auth, extensions
 AS $$
 DECLARE
   v_new_id uuid;
+  v_uid uuid;
+  v_jwt_email text;
   v_caller_role text;
   v_caller_is_active boolean;
+  v_caller_status text;
+  v_is_authorized boolean := false;
   v_clean_email text;
   v_clean_emp_id text;
   v_legacy_role public.app_role;
 BEGIN
-  SELECT LOWER(COALESCE(role::text, '')), is_active INTO v_caller_role, v_caller_is_active
-  FROM public.profiles
-  WHERE id = auth.uid();
+  v_uid := auth.uid();
+  v_jwt_email := LOWER(TRIM(COALESCE(auth.jwt() ->> 'email', '')));
 
-  IF v_caller_role NOT IN ('admin', 'super_admin', 'owner') OR v_caller_is_active != true THEN
-    RAISE EXCEPTION 'Unauthorized: Only active administrators can create users.';
+  SELECT
+    LOWER(TRIM(COALESCE(p.role::text, ''))),
+    COALESCE(p.is_active, true),
+    LOWER(TRIM(COALESCE(p.status, 'Active')))
+  INTO v_caller_role, v_caller_is_active, v_caller_status
+  FROM public.profiles p
+  WHERE (v_uid IS NOT NULL AND p.id = v_uid)
+     OR (v_jwt_email <> '' AND LOWER(TRIM(COALESCE(p.email, ''))) = v_jwt_email)
+  ORDER BY (p.id = v_uid) DESC, p.is_active DESC
+  LIMIT 1;
+
+  v_is_authorized :=
+    COALESCE(public.is_admin(), false)
+    OR (
+      v_caller_role IN ('admin', 'super_admin', 'owner')
+      AND (v_caller_is_active = true OR v_caller_status = 'active')
+    );
+
+  IF NOT v_is_authorized THEN
+    RAISE EXCEPTION 'Unauthorized: Only active administrators can create users (role=%, active=%, status=%).',
+      COALESCE(v_caller_role, 'null'), COALESCE(v_caller_is_active::text, 'null'), COALESCE(v_caller_status, 'null');
   END IF;
 
   v_clean_emp_id := NULLIF(TRIM(COALESCE(p_employee_id, '')), '');
@@ -236,7 +258,7 @@ BEGIN
 
   INSERT INTO auth.users (
     instance_id, id, aud, role, email, encrypted_password,
-    email_confirmed_at, confirmed_at, raw_app_meta_data, raw_user_meta_data,
+    email_confirmed_at, raw_app_meta_data, raw_user_meta_data,
     created_at, updated_at, confirmation_token, recovery_token,
     email_change_token_new, email_change, phone_change, phone_change_token,
     email_change_token_current, reauthentication_token, is_sso_user, is_anonymous
@@ -244,7 +266,7 @@ BEGIN
     '00000000-0000-0000-0000-000000000000',
     v_new_id, 'authenticated', 'authenticated', v_clean_email,
     extensions.crypt(p_password, extensions.gen_salt('bf')),
-    NOW(), NOW(),
+    NOW(),
     jsonb_build_object('provider', 'email', 'providers', jsonb_build_array('email')),
     jsonb_build_object('full_name', TRIM(p_full_name), 'mobile', TRIM(p_mobile), 'role', LOWER(COALESCE(p_role, 'staff'))),
     NOW(), NOW(), '', '', '', '', '', '', '', '', false, false
@@ -295,15 +317,37 @@ SECURITY DEFINER
 SET search_path = public, auth, extensions
 AS $$
 DECLARE
+  v_uid uuid;
+  v_jwt_email text;
   v_caller_role text;
   v_caller_is_active boolean;
+  v_caller_status text;
+  v_is_authorized boolean := false;
 BEGIN
-  SELECT LOWER(COALESCE(role::text, '')), is_active INTO v_caller_role, v_caller_is_active
-  FROM public.profiles
-  WHERE id = auth.uid();
+  v_uid := auth.uid();
+  v_jwt_email := LOWER(TRIM(COALESCE(auth.jwt() ->> 'email', '')));
 
-  IF v_caller_role NOT IN ('admin', 'super_admin', 'owner') OR v_caller_is_active != true THEN
-    RAISE EXCEPTION 'Unauthorized: Only active administrators can reset passwords.';
+  SELECT
+    LOWER(TRIM(COALESCE(p.role::text, ''))),
+    COALESCE(p.is_active, true),
+    LOWER(TRIM(COALESCE(p.status, 'Active')))
+  INTO v_caller_role, v_caller_is_active, v_caller_status
+  FROM public.profiles p
+  WHERE (v_uid IS NOT NULL AND p.id = v_uid)
+     OR (v_jwt_email <> '' AND LOWER(TRIM(COALESCE(p.email, ''))) = v_jwt_email)
+  ORDER BY (p.id = v_uid) DESC, p.is_active DESC
+  LIMIT 1;
+
+  v_is_authorized :=
+    COALESCE(public.is_admin(), false)
+    OR (
+      v_caller_role IN ('admin', 'super_admin', 'owner')
+      AND (v_caller_is_active = true OR v_caller_status = 'active')
+    );
+
+  IF NOT v_is_authorized THEN
+    RAISE EXCEPTION 'Unauthorized: Only active administrators can reset passwords (role=%, active=%, status=%).',
+      COALESCE(v_caller_role, 'null'), COALESCE(v_caller_is_active::text, 'null'), COALESCE(v_caller_status, 'null');
   END IF;
 
   IF LENGTH(COALESCE(p_new_password, '')) < 6 THEN
@@ -312,8 +356,13 @@ BEGIN
 
   UPDATE auth.users
   SET encrypted_password = extensions.crypt(p_new_password, extensions.gen_salt('bf')),
+      email_confirmed_at = COALESCE(email_confirmed_at, NOW()),
       updated_at = NOW()
   WHERE id = p_target_user_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'User auth record (%) not found.', p_target_user_id;
+  END IF;
 
   RETURN true;
 END;
