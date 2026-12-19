@@ -30,8 +30,19 @@ final _dateFormat = DateFormat('dd-MM-yyyy');
 ///   (PDF + Excel .xlsx), Notification Center, Disputes/Queries, Marathi & English UI, and Supabase Realtime.
 class SubVendorDashboardScreen extends StatefulWidget {
   final SubVendor? preloadedVendor;
+  final List<VendorSiteAssignment>? preloadedAssignments;
+  final List<VendorMaterialTransaction>? preloadedMaterials;
+  final List<SubVendorMaterialOutward>? preloadedOutwards;
+  final List<SubVendorAccountLedgerEntry>? preloadedLedgerEntries;
 
-  const SubVendorDashboardScreen({super.key, this.preloadedVendor});
+  const SubVendorDashboardScreen({
+    super.key,
+    this.preloadedVendor,
+    this.preloadedAssignments,
+    this.preloadedMaterials,
+    this.preloadedOutwards,
+    this.preloadedLedgerEntries,
+  });
 
   @override
   State<SubVendorDashboardScreen> createState() => _SubVendorDashboardScreenState();
@@ -85,7 +96,31 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
     _tabController = TabController(length: 9, vsync: this);
     _vendor = widget.preloadedVendor;
     _loadLanguagePref();
-    _loadDashboardData();
+    if (_vendor != null &&
+        (widget.preloadedMaterials != null ||
+            widget.preloadedOutwards != null ||
+            widget.preloadedAssignments != null)) {
+      _assignments = (widget.preloadedAssignments ?? [])
+          .where((a) => a.vendorId == _vendor!.id && a.status.toLowerCase() != 'cancelled')
+          .toList();
+      _siteMaterials = _enrichSiteMaterials(
+        (widget.preloadedMaterials ?? []).where((m) => m.vendorId == _vendor!.id).toList(),
+        _assignments,
+      );
+      _ledgerEntries = SubVendorFinancialEngine.filterPureVendorPortalEntries(
+        widget.preloadedLedgerEntries ?? [],
+        vendorId: _vendor!.id,
+        includeCancelled: true,
+      );
+      _outwards = _enrichOutwardsWithSites(
+        (widget.preloadedOutwards ?? []).where((o) => o.vendorId == _vendor!.id).toList(),
+        _assignments,
+        ledgerEntries: _ledgerEntries,
+      );
+      _isLoading = false;
+    } else {
+      _loadDashboardData();
+    }
   }
 
   @override
@@ -248,6 +283,13 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
   double get _totalPaymentReceived =>
       SubVendorFinancialEngine.round2(_balances.totalMaterialPaymentsReceived + _balances.totalAdvanceRefundReceived);
   int get _unreadCount => _unifiedNotifications.where((n) => !n.isRead).length;
+
+  SubVendorCumulativeMaterialCounts get _cumulativeMaterialCounts =>
+      SubVendorFinancialEngine.computeCumulativeMaterialQuantities(
+        siteMaterials: _siteMaterials,
+        materialOutwards: _outwards,
+        vendorId: _vendor?.id,
+      );
 
   Future<void> _handleLogout() async {
     await _realtimeSync?.dispose();
@@ -473,6 +515,8 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
               ),
             ],
           ),
+          const SizedBox(height: 16),
+          _buildWebIssuedMaterialCountsCard(s, _cumulativeMaterialCounts),
           const SizedBox(height: 16),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -2837,6 +2881,109 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildWebIssuedMaterialCountsCard(
+    SubVendorStrings s,
+    SubVendorCumulativeMaterialCounts counts,
+  ) {
+    final categories = [
+      (s.catSolarPanels, counts.solarPanels, Icons.solar_power_rounded, const Color(0xFF0284C7)),
+      (s.catInverters, counts.inverters, Icons.electric_bolt_rounded, const Color(0xFF7C3AED)),
+      (s.catAcdbDcdb, counts.acdbDcdb, Icons.electrical_services_rounded, _amber),
+      (s.catCables, counts.cables, Icons.cable_rounded, const Color(0xFF0D9488)),
+      (s.catGiStructure, counts.giStructure, Icons.foundation_rounded, const Color(0xFF475569)),
+      (s.catOtherMaterials, counts.otherMaterials, Icons.category_outlined, _navy),
+    ];
+
+    return Card(
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: Colors.grey.shade200),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.inventory_2_outlined, size: 20, color: _navy),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        s.issuedMaterialCountsTitle,
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: _navy),
+                      ),
+                      Text(
+                        s.issuedMaterialCountsSubtitle,
+                        style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600),
+                      ),
+                    ],
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: () => _tabController.animateTo(2),
+                  icon: const Icon(Icons.open_in_new, size: 15),
+                  label: Text(s.materialOutward),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: categories.map((cat) {
+                final color = cat.$4;
+                return Container(
+                  width: 175,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.06),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: color.withValues(alpha: 0.2)),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(cat.$3, size: 20, color: color),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              cat.$1,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.grey.shade700),
+                            ),
+                            Text(
+                              SubVendorCumulativeMaterialCounts.formatQty(cat.$2),
+                              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: color),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ),
+            if (counts.returnedTotal > 0) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Gross Issued: ${SubVendorCumulativeMaterialCounts.formatQty(counts.grossIssuedTotal)} • Confirmed Returns (-): ${SubVendorCumulativeMaterialCounts.formatQty(counts.returnedTotal)}',
+                style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

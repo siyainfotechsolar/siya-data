@@ -837,50 +837,78 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
                                     extraDirectAdvanceRefunds: extras['directAdvanceRefunds'] ?? 0.0,
                                   );
                                   final isPayable = cardSummary.netSettlementPayable >= 0;
-                                  return Wrap(
-                                    spacing: 16,
-                                    runSpacing: 8,
+                                  final issuedCounts = SubVendorFinancialEngine.computeCumulativeMaterialQuantities(
+                                    siteMaterials: vendorMaterials,
+                                    materialOutwards: vendorOutwards,
+                                    vendorId: v.id,
+                                  );
+                                  return Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      _buildVendorCardKpi('Total Sites', '$totalSites Sites', Icons.layers, const Color(0xFF0D2B6F)),
-                                      _buildVendorCardKpi('Installed Capacity', '${totalKw.toStringAsFixed(1)} kW', Icons.solar_power, const Color(0xFF0284C7)),
-                                      _buildVendorCardKpi('Total Quotation', _currency.format(totalQuotation), Icons.receipt, const Color(0xFF1E3A8A)),
-                                      _buildVendorCardKpi('Total Received', _currency.format(totalReceivable), Icons.payments, const Color(0xFF0D9488)),
-                                      _buildVendorCardKpi('Loan Credited', _currency.format(totalLoanCredited), Icons.account_balance, const Color(0xFF047857)),
-                                      _buildVendorCardKpi(
-                                        'Combined Material',
-                                        _currency.format(cardSummary.combinedMaterialCost),
-                                        Icons.inventory_2,
-                                        const Color(0xFF7C3AED),
+                                      Wrap(
+                                        spacing: 16,
+                                        runSpacing: 8,
+                                        children: [
+                                          _buildVendorCardKpi('Total Sites', '$totalSites Sites', Icons.layers, const Color(0xFF0D2B6F)),
+                                          _buildVendorCardKpi('Installed Capacity', '${totalKw.toStringAsFixed(1)} kW', Icons.solar_power, const Color(0xFF0284C7)),
+                                          _buildVendorCardKpi('Total Quotation', _currency.format(totalQuotation), Icons.receipt, const Color(0xFF1E3A8A)),
+                                          _buildVendorCardKpi('Total Received', _currency.format(totalReceivable), Icons.payments, const Color(0xFF0D9488)),
+                                          _buildVendorCardKpi('Loan Credited', _currency.format(totalLoanCredited), Icons.account_balance, const Color(0xFF047857)),
+                                          _buildVendorCardKpi(
+                                            'Combined Material',
+                                            _currency.format(cardSummary.combinedMaterialCost),
+                                            Icons.inventory_2,
+                                            const Color(0xFF7C3AED),
+                                          ),
+                                          _buildVendorCardKpi(
+                                            'Output GST Total',
+                                            _currency.format(cardSummary.totalOutputGst),
+                                            Icons.trending_up,
+                                            const Color(0xFF7C3AED),
+                                          ),
+                                          _buildVendorCardKpi(
+                                            'Input GST Total',
+                                            _currency.format(cardSummary.totalCombinedInputGst),
+                                            Icons.input,
+                                            const Color(0xFF059669),
+                                          ),
+                                          _buildVendorCardKpi(
+                                            'Net GST Payable',
+                                            _currency.format(cardSummary.totalNetGstLiability),
+                                            Icons.receipt_long,
+                                            const Color(0xFFB45309),
+                                          ),
+                                          _buildVendorCardKpi(
+                                            'Pending Amount',
+                                            _currency.format(totalPending),
+                                            Icons.hourglass_bottom,
+                                            totalPending > 0 ? const Color(0xFFD97706) : Colors.grey,
+                                          ),
+                                          _buildVendorCardKpi(
+                                            isPayable ? 'Net Due (Cr)' : 'Recoverable (Dr)',
+                                            _currency.format(cardSummary.netSettlementPayable.abs()),
+                                            Icons.account_balance_wallet,
+                                            isPayable ? const Color(0xFF047857) : const Color(0xFFDC2626),
+                                          ),
+                                        ],
                                       ),
-                                      _buildVendorCardKpi(
-                                        'Output GST Total',
-                                        _currency.format(cardSummary.totalOutputGst),
-                                        Icons.trending_up,
-                                        const Color(0xFF7C3AED),
-                                      ),
-                                      _buildVendorCardKpi(
-                                        'Input GST Total',
-                                        _currency.format(cardSummary.totalCombinedInputGst),
-                                        Icons.input,
-                                        const Color(0xFF059669),
-                                      ),
-                                      _buildVendorCardKpi(
-                                        'Net GST Payable',
-                                        _currency.format(cardSummary.totalNetGstLiability),
-                                        Icons.receipt_long,
-                                        const Color(0xFFB45309),
-                                      ),
-                                      _buildVendorCardKpi(
-                                        'Pending Amount',
-                                        _currency.format(totalPending),
-                                        Icons.hourglass_bottom,
-                                        totalPending > 0 ? const Color(0xFFD97706) : Colors.grey,
-                                      ),
-                                      _buildVendorCardKpi(
-                                        isPayable ? 'Net Due (Cr)' : 'Recoverable (Dr)',
-                                        _currency.format(cardSummary.netSettlementPayable.abs()),
-                                        Icons.account_balance_wallet,
-                                        isPayable ? const Color(0xFF047857) : const Color(0xFFDC2626),
+                                      const SizedBox(height: 10),
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 6,
+                                        crossAxisAlignment: WrapCrossAlignment.center,
+                                        children: [
+                                          const Text(
+                                            'Issued Material (Till Today):',
+                                            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Color(0xFF0D2B6F)),
+                                          ),
+                                          _buildVendorCardKpi('Solar Panels', SubVendorCumulativeMaterialCounts.formatQty(issuedCounts.solarPanels), Icons.solar_power_rounded, const Color(0xFF0284C7)),
+                                          _buildVendorCardKpi('Inverters', SubVendorCumulativeMaterialCounts.formatQty(issuedCounts.inverters), Icons.electric_bolt_rounded, const Color(0xFF7C3AED)),
+                                          _buildVendorCardKpi('ACDB / DCDB', SubVendorCumulativeMaterialCounts.formatQty(issuedCounts.acdbDcdb), Icons.electrical_services_rounded, const Color(0xFFD97706)),
+                                          _buildVendorCardKpi('Cables', SubVendorCumulativeMaterialCounts.formatQty(issuedCounts.cables), Icons.cable_rounded, const Color(0xFF0D9488)),
+                                          _buildVendorCardKpi('GI Structure', SubVendorCumulativeMaterialCounts.formatQty(issuedCounts.giStructure), Icons.foundation_rounded, const Color(0xFF475569)),
+                                          _buildVendorCardKpi('Other Materials', SubVendorCumulativeMaterialCounts.formatQty(issuedCounts.otherMaterials), Icons.category_outlined, const Color(0xFF0D2B6F)),
+                                        ],
                                       ),
                                     ],
                                   );

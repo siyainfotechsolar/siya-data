@@ -469,6 +469,13 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
         vendorId: _vendor?.id,
       );
 
+  SubVendorCumulativeMaterialCounts get _cumulativeMaterialCounts =>
+      SubVendorFinancialEngine.computeCumulativeMaterialQuantities(
+        siteMaterials: _siteMaterials,
+        materialOutwards: _outwards,
+        vendorId: _vendor?.id,
+      );
+
   List<SubVendorMaterialOutward> get _activeOutwards => _outwards.where((o) => o.isActive).toList();
   double get _totalMaterialQty => SubVendorFinancialEngine.sumPaise(_activeOutwards, (o) => o.totalQuantity);
   double get _totalMaterialValue => SubVendorFinancialEngine.sumPaise(_activeOutwards, (o) => o.totalValue);
@@ -862,6 +869,8 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
           b.advanceBalance > 0.01 ? _amber : _green,
           onTap: () => _tabController.animateTo(5),
         ),
+        const SizedBox(height: 12),
+        _buildIssuedMaterialCountsCard(s, _cumulativeMaterialCounts),
         const SizedBox(height: 12),
         _sectionCard(
           title: 'Assigned Sites (Cash vs Loan)',
@@ -5332,6 +5341,120 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
             ),
           );
         },
+      ),
+    );
+  }
+
+  Widget _buildIssuedMaterialCountsCard(
+    SubVendorStrings s,
+    SubVendorCumulativeMaterialCounts counts,
+  ) {
+    final categories = [
+      (s.catSolarPanels, counts.solarPanels, Icons.solar_power_rounded, const Color(0xFF0284C7)),
+      (s.catInverters, counts.inverters, Icons.electric_bolt_rounded, const Color(0xFF7C3AED)),
+      (s.catAcdbDcdb, counts.acdbDcdb, Icons.electrical_services_rounded, _amber),
+      (s.catCables, counts.cables, Icons.cable_rounded, const Color(0xFF0D9488)),
+      (s.catGiStructure, counts.giStructure, Icons.foundation_rounded, const Color(0xFF475569)),
+      (s.catOtherMaterials, counts.otherMaterials, Icons.category_outlined, _navy),
+    ];
+
+    return Card(
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: Colors.grey.shade200),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => _tabController.animateTo(2),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(7),
+                    decoration: BoxDecoration(
+                      color: _navy.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(Icons.inventory_2_outlined, size: 18, color: _navy),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          s.issuedMaterialCountsTitle,
+                          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold, color: _navy),
+                        ),
+                        Text(
+                          s.issuedMaterialCountsSubtitle,
+                          style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right, size: 18, color: Colors.grey),
+                ],
+              ),
+              const SizedBox(height: 12),
+              GridView.count(
+                crossAxisCount: 2,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 8,
+                crossAxisSpacing: 8,
+                childAspectRatio: 2.35,
+                children: categories.map((cat) {
+                  final color = cat.$4;
+                  return Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: 0.06),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: color.withValues(alpha: 0.18)),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(cat.$3, size: 18, color: color),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                cat.$1,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: Colors.grey.shade700),
+                              ),
+                              Text(
+                                SubVendorCumulativeMaterialCounts.formatQty(cat.$2),
+                                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: color),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }).toList(),
+              ),
+              if (counts.returnedTotal > 0) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Gross Issued: ${SubVendorCumulativeMaterialCounts.formatQty(counts.grossIssuedTotal)} • Confirmed Returns (-): ${SubVendorCumulativeMaterialCounts.formatQty(counts.returnedTotal)}',
+                  style: TextStyle(fontSize: 10.5, color: Colors.grey.shade600, fontWeight: FontWeight.w500),
+                ),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }

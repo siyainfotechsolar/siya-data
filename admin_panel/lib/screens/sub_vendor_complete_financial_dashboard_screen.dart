@@ -985,6 +985,11 @@ class _SubVendorCompleteFinancialDashboardScreenState
       activeMats.where((m) => m.isReturn),
       (m) => m.totalAmount,
     );
+    final cumulativeMaterialCounts = SubVendorFinancialEngine.computeCumulativeMaterialQuantities(
+      siteMaterials: _materials,
+      materialOutwards: _materialOutwards,
+      vendorId: widget.vendor.id,
+    );
 
     // Section E: Settlement Summary
     final vendorCharges = calc.vendorCharges;
@@ -1200,6 +1205,39 @@ class _SubVendorCompleteFinancialDashboardScreenState
               _buildMetricCard('Issued Material Value', _currency.format(materialIssuedValue), Icons.upload_outlined, const Color(0xFF0F172A)),
               _buildMetricCard('Material Return Value', _currency.format(materialReturnedValue), Icons.assignment_return, const Color(0xFF059669)),
             ],
+          ),
+          const SizedBox(height: 12),
+          Card(
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+              side: BorderSide(color: Colors.grey.shade200),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Total Material Quantities Issued (Till Today • Individual + Bulk Net of Returns)',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF0D2B6F)),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      _buildMetricCard('Solar Panels', SubVendorCumulativeMaterialCounts.formatQty(cumulativeMaterialCounts.solarPanels), Icons.solar_power_rounded, const Color(0xFF0284C7)),
+                      _buildMetricCard('Inverters', SubVendorCumulativeMaterialCounts.formatQty(cumulativeMaterialCounts.inverters), Icons.electric_bolt_rounded, const Color(0xFF7C3AED)),
+                      _buildMetricCard('ACDB / DCDB', SubVendorCumulativeMaterialCounts.formatQty(cumulativeMaterialCounts.acdbDcdb), Icons.electrical_services_rounded, const Color(0xFFD97706)),
+                      _buildMetricCard('Cables', SubVendorCumulativeMaterialCounts.formatQty(cumulativeMaterialCounts.cables), Icons.cable_rounded, const Color(0xFF0D9488)),
+                      _buildMetricCard('GI Structure', SubVendorCumulativeMaterialCounts.formatQty(cumulativeMaterialCounts.giStructure), Icons.foundation_rounded, const Color(0xFF475569)),
+                      _buildMetricCard('Other Materials', SubVendorCumulativeMaterialCounts.formatQty(cumulativeMaterialCounts.otherMaterials), Icons.category_outlined, const Color(0xFF0D2B6F)),
+                    ],
+                  ),
+                ],
+              ),
+            ),
           ),
           const SizedBox(height: 20),
 

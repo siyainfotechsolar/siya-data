@@ -1421,6 +1421,212 @@ class SubVendorFinancialEngine {
       return false;
     });
   }
+
+  /// Classifies any Sub-Vendor material line item (from Individual site issues,
+  /// Bulk Material Outwards, or Material Returns) into one of the 6 dashboard categories.
+  static SubVendorMaterialBucket classifyMaterialBucket({
+    String? rawCategory,
+    required String itemName,
+    String? itemCode,
+  }) {
+    final cat = (rawCategory ?? '').trim().toUpperCase();
+    final name = itemName.trim().toLowerCase();
+    final code = (itemCode ?? '').trim().toLowerCase();
+    final text = '$name $code'.trim();
+
+    if (cat == 'INVERTER' || cat == 'INVERTERS') {
+      return SubVendorMaterialBucket.inverters;
+    }
+    if (cat == 'STRUCTURE' || cat == 'GI_STRUCTURE') {
+      return SubVendorMaterialBucket.giStructure;
+    }
+    if (cat == 'ACDB_DCDB' || cat == 'ACDB' || cat == 'DCDB') {
+      return SubVendorMaterialBucket.acdbDcdb;
+    }
+    if (cat == 'CABLE' || cat == 'CABLES') {
+      return SubVendorMaterialBucket.cables;
+    }
+
+    // Specific keyword matching first so "Solar DC Cable" or "Solar Inverter"
+    // never fall into Solar Panels due to the word "Solar".
+    if (text.contains('inverter') ||
+        text.contains('on-grid') ||
+        text.contains('ongrid') ||
+        text.contains('hybrid inv') ||
+        text.contains('mppt')) {
+      return SubVendorMaterialBucket.inverters;
+    }
+    if (text.contains('acdb') ||
+        text.contains('dcdb') ||
+        text.contains('distribution box') ||
+        text.contains('combiner box') ||
+        text.contains('ajb')) {
+      return SubVendorMaterialBucket.acdbDcdb;
+    }
+    if (text.contains('cable') ||
+        text.contains('wire') ||
+        text.contains('sq.mm') ||
+        text.contains('sqmm') ||
+        text.contains('core cu') ||
+        text.contains('core al') ||
+        text.contains('armoured')) {
+      return SubVendorMaterialBucket.cables;
+    }
+    if (text.contains('structure') ||
+        text.contains('mounting') ||
+        text.contains('galvanized') ||
+        text.contains('rafter') ||
+        text.contains('purlin') ||
+        text.contains('gi ') ||
+        text.startsWith('gi-') ||
+        text.contains(' gi')) {
+      return SubVendorMaterialBucket.giStructure;
+    }
+    if (cat == 'SOLAR_PANEL' ||
+        cat == 'PANEL' ||
+        cat == 'PANELS' ||
+        text.contains('panel') ||
+        text.contains('pv module') ||
+        text.contains('solar module') ||
+        text.contains('topcon') ||
+        text.contains('mono perc') ||
+        text.contains('bifacial') ||
+        text.contains('photovoltaic')) {
+      return SubVendorMaterialBucket.solarPanels;
+    }
+
+    return SubVendorMaterialBucket.otherMaterials;
+  }
+
+  /// Computes cumulative issued material quantities for a Sub-Vendor from the
+  /// beginning until today (inclusive of [asOfDate]), combining:
+  /// - Individual Material Outward (`vendor_material_transactions` active issues)
+  /// - Bulk Material Outward (`sub_vendor_material_outwards` + items)
+  /// while:
+  /// - Avoiding duplicate counting (ID deduplication + skipping linked `outwardId` rows)
+  /// - Excluding cancelled entries & non-issue `RECEIPT_ACK` tracking rows
+  /// - Subtracting confirmed physical returns (`RETURN` / `PHYSICAL_RETURN`)
+  /// - Enforcing strict vendor isolation when [vendorId] is provided.
+  static SubVendorCumulativeMaterialCounts computeCumulativeMaterialQuantities({
+    Iterable<VendorMaterialTransaction> siteMaterials = const [],
+    Iterable<SubVendorMaterialOutward> materialOutwards = const [],
+    Map<String, String> materialCategoryById = const {},
+    String? vendorId,
+    DateTime? asOfDate,
+  }) {
+    final now = asOfDate ?? DateTime.now();
+    final cutoffDay = normalizeDate(now);
+    final bool scopeVendor =
+        vendorId != null && vendorId.trim().isNotEmpty && vendorId != 'All';
+
+    final dedupOutwards = deduplicateById(materialOutwards, (o) => o.id);
+    final dedupSiteMaterials = deduplicateById(siteMaterials, (m) => m.id);
+
+    final Set<String> knownOutwardIds = {};
+    final Set<String> cancelledOutwardIds = {};
+    for (final o in dedupOutwards) {
+      if (scopeVendor && o.vendorId != vendorId) continue;
+      if (o.id.isNotEmpty) {
+        knownOutwardIds.add(o.id);
+        if (!o.isActive) {
+          cancelledOutwardIds.add(o.id);
+        }
+      }
+    }
+
+    final Map<SubVendorMaterialBucket, int> issuedP = {
+      for (final b in SubVendorMaterialBucket.values) b: 0,
+    };
+    final Map<SubVendorMaterialBucket, int> returnedP = {
+      for (final b in SubVendorMaterialBucket.values) b: 0,
+    };
+
+    int bulkOutwardCount = 0;
+    int individualIssueCount = 0;
+    int returnCount = 0;
+
+    // 1. Bulk / Warehouse Material Outwards (Active, <= cutoffDay)
+    for (final o in dedupOutwards) {
+      if (scopeVendor && o.vendorId != vendorId) continue;
+      if (!o.isActive) continue;
+      if (normalizeDate(o.outwardDate).isAfter(cutoffDay)) continue;
+
+      bulkOutwardCount++;
+      if (o.items.isNotEmpty) {
+        final dedupItems = deduplicateById(o.items, (i) => i.id);
+        for (final item in dedupItems) {
+          final qtyP = toPaise(item.quantity);
+          if (qtyP <= 0) continue;
+          final rawCat = item.materialId != null
+              ? materialCategoryById[item.materialId!]
+              : null;
+          final bucket = classifyMaterialBucket(
+            rawCategory: rawCat,
+            itemName: item.materialName,
+            itemCode: item.itemCode,
+          );
+          issuedP[bucket] = (issuedP[bucket] ?? 0) + qtyP;
+        }
+      } else if (o.totalQuantity > 0) {
+        issuedP[SubVendorMaterialBucket.otherMaterials] =
+            (issuedP[SubVendorMaterialBucket.otherMaterials] ?? 0) +
+                toPaise(o.totalQuantity);
+      }
+    }
+
+    // 2. Individual Material Issues & Confirmed Returns (`vendor_material_transactions`)
+    for (final m in dedupSiteMaterials) {
+      if (scopeVendor && m.vendorId != vendorId) continue;
+      if (!m.isActive || m.isReceiptAck) continue;
+      if (normalizeDate(m.transactionDate).isAfter(cutoffDay)) continue;
+
+      final linkedOutwardId = m.outwardId?.trim() ?? '';
+      if (linkedOutwardId.isNotEmpty && cancelledOutwardIds.contains(linkedOutwardId)) {
+        // Parent dispatch was cancelled -> do not count linked issue or return.
+        continue;
+      }
+
+      final qtyP = toPaise(m.quantity);
+      if (qtyP <= 0) continue;
+
+      final bucket = classifyMaterialBucket(
+        rawCategory: m.itemCategory,
+        itemName: m.itemName,
+      );
+
+      if (m.isReturn) {
+        returnCount++;
+        returnedP[bucket] = (returnedP[bucket] ?? 0) + qtyP;
+      } else if (m.isIssue) {
+        if (linkedOutwardId.isNotEmpty && knownOutwardIds.contains(linkedOutwardId)) {
+          // Already accounted for via sub_vendor_material_outwards items (avoid double-count).
+          continue;
+        }
+        individualIssueCount++;
+        issuedP[bucket] = (issuedP[bucket] ?? 0) + qtyP;
+      }
+    }
+
+    int netFor(SubVendorMaterialBucket b) =>
+        math.max(0, (issuedP[b] ?? 0) - (returnedP[b] ?? 0));
+
+    final int grossTotalP = issuedP.values.fold(0, (a, b) => a + b);
+    final int returnedTotalP = returnedP.values.fold(0, (a, b) => a + b);
+
+    return SubVendorCumulativeMaterialCounts(
+      solarPanels: fromPaise(netFor(SubVendorMaterialBucket.solarPanels)),
+      inverters: fromPaise(netFor(SubVendorMaterialBucket.inverters)),
+      acdbDcdb: fromPaise(netFor(SubVendorMaterialBucket.acdbDcdb)),
+      cables: fromPaise(netFor(SubVendorMaterialBucket.cables)),
+      giStructure: fromPaise(netFor(SubVendorMaterialBucket.giStructure)),
+      otherMaterials: fromPaise(netFor(SubVendorMaterialBucket.otherMaterials)),
+      individualIssueCount: individualIssueCount,
+      bulkOutwardCount: bulkOutwardCount,
+      returnCount: returnCount,
+      grossIssuedTotal: fromPaise(grossTotalP),
+      returnedTotal: fromPaise(returnedTotalP),
+    );
+  }
 }
 
 class _PeriodAcc {
@@ -1692,5 +1898,56 @@ class SubVendorQuotationSyncHelper {
       customerOutstanding: outstanding,
       customerPaymentStatus: paymentStatus,
     );
+  }
+}
+
+enum SubVendorMaterialBucket {
+  solarPanels,
+  inverters,
+  acdbDcdb,
+  cables,
+  giStructure,
+  otherMaterials,
+}
+
+/// Cumulative net material quantities issued to a Sub-Vendor across both
+/// Individual Material Outward and Bulk Material Outward, net of confirmed returns.
+class SubVendorCumulativeMaterialCounts {
+  final double solarPanels;
+  final double inverters;
+  final double acdbDcdb;
+  final double cables;
+  final double giStructure;
+  final double otherMaterials;
+  final int individualIssueCount;
+  final int bulkOutwardCount;
+  final int returnCount;
+  final double grossIssuedTotal;
+  final double returnedTotal;
+
+  const SubVendorCumulativeMaterialCounts({
+    this.solarPanels = 0.0,
+    this.inverters = 0.0,
+    this.acdbDcdb = 0.0,
+    this.cables = 0.0,
+    this.giStructure = 0.0,
+    this.otherMaterials = 0.0,
+    this.individualIssueCount = 0,
+    this.bulkOutwardCount = 0,
+    this.returnCount = 0,
+    this.grossIssuedTotal = 0.0,
+    this.returnedTotal = 0.0,
+  });
+
+  double get netIssuedTotal => SubVendorFinancialEngine.round2(
+        solarPanels + inverters + acdbDcdb + cables + giStructure + otherMaterials,
+      );
+
+  static String formatQty(double qty) {
+    final rounded = SubVendorFinancialEngine.round2(qty);
+    if ((rounded - rounded.roundToDouble()).abs() < 0.005) {
+      return rounded.round().toString();
+    }
+    return rounded.toStringAsFixed(2);
   }
 }

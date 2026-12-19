@@ -3008,5 +3008,167 @@ void main() {
         await syncMgr.dispose();
       },
     );
+
+    testWidgets(
+      '9. SubVendorMobileDashboardScreen shows cumulative 6-category issued material counts (Individual + Bulk net of returns) isolated per vendor',
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 2200);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final vendorA = SubVendor(
+          id: 'vnd-mat-a',
+          vendorCode: 'SIYA-VND-MA',
+          name: 'Dhanshree Solar',
+          mobile: '9822111111',
+          email: 'ma@siyasolar.com',
+          defaultRatePerKw: 1000.0,
+        );
+
+        final outwards = [
+          SubVendorMaterialOutward(
+            id: 'out-m1',
+            outwardNumber: 'OUT-M1',
+            vendorId: vendorA.id,
+            vendorName: vendorA.name,
+            outwardDate: DateTime(2026, 11, 10),
+            status: 'Active',
+            items: const [
+              SubVendorMaterialOutwardItem(
+                id: 'oi-m1',
+                outwardId: 'out-m1',
+                materialName: 'Solar PV Modules (550Wp TopCon)',
+                unit: 'NOS',
+                quantity: 14,
+              ),
+              SubVendorMaterialOutwardItem(
+                id: 'oi-m2',
+                outwardId: 'out-m1',
+                materialName: 'Solar Inverter 5 kW 3-Phase',
+                unit: 'NOS',
+                quantity: 3,
+              ),
+              SubVendorMaterialOutwardItem(
+                id: 'oi-m3',
+                outwardId: 'out-m1',
+                materialName: 'ACDB & DCDB Distribution Box Set',
+                unit: 'SETS',
+                quantity: 4,
+              ),
+              SubVendorMaterialOutwardItem(
+                id: 'oi-m4',
+                outwardId: 'out-m1',
+                materialName: 'Solar DC Cable 4 sq.mm',
+                unit: 'METER',
+                quantity: 210,
+              ),
+              SubVendorMaterialOutwardItem(
+                id: 'oi-m5',
+                outwardId: 'out-m1',
+                materialName: 'GI Mounting Structure',
+                unit: 'SETS',
+                quantity: 5,
+              ),
+              SubVendorMaterialOutwardItem(
+                id: 'oi-m6',
+                outwardId: 'out-m1',
+                materialName: 'Chemical Earthing Kit',
+                unit: 'SETS',
+                quantity: 7,
+              ),
+            ],
+          ),
+          // Vendor B outward (must not be included for Vendor A)
+          SubVendorMaterialOutward(
+            id: 'out-mb',
+            outwardNumber: 'OUT-MB',
+            vendorId: 'vnd-mat-b',
+            vendorName: 'Other Vendor',
+            outwardDate: DateTime(2026, 11, 12),
+            status: 'Active',
+            items: const [
+              SubVendorMaterialOutwardItem(
+                id: 'oi-mb1',
+                outwardId: 'out-mb',
+                materialName: 'Solar PV Modules (550Wp)',
+                unit: 'NOS',
+                quantity: 99,
+              ),
+            ],
+          ),
+        ];
+
+        final materials = [
+          // Individual issue (+6 panels)
+          VendorMaterialTransaction(
+            id: 'vmt-m1',
+            assignmentId: 'asg-m1',
+            vendorId: vendorA.id,
+            customerId: 'cust-m1',
+            transactionType: 'ISSUE',
+            entryKind: 'ISSUE',
+            transactionDate: DateTime(2026, 12, 1),
+            itemName: '550Wp Solar Panel',
+            itemCategory: 'SOLAR_PANEL',
+            quantity: 6,
+            unit: 'Nos',
+            unitRate: 12000,
+            taxableAmount: 72000,
+            gstAmount: 3600,
+            totalAmount: 75600,
+          ),
+          // Confirmed return (-1 panel -> net 19)
+          VendorMaterialTransaction(
+            id: 'vmt-m-ret',
+            assignmentId: 'asg-m1',
+            vendorId: vendorA.id,
+            customerId: 'cust-m1',
+            transactionType: 'RETURN',
+            entryKind: 'PHYSICAL_RETURN',
+            transactionDate: DateTime(2026, 12, 2),
+            itemName: '550Wp Solar Panel',
+            itemCategory: 'SOLAR_PANEL',
+            quantity: 1,
+            unit: 'Nos',
+            unitRate: 12000,
+            taxableAmount: 12000,
+            gstAmount: 600,
+            totalAmount: 12600,
+          ),
+        ];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: SubVendorMobileDashboardScreen(
+              preloadedVendor: vendorA,
+              preloadedAssignments: const [],
+              preloadedMaterials: materials,
+              preloadedOutwards: outwards,
+              preloadedLedgerEntries: const [],
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+
+        expect(find.text('Total Material Issued (Till Today)'), findsOneWidget);
+        expect(find.text('Solar Panels'), findsOneWidget);
+        expect(find.text('Inverters'), findsOneWidget);
+        expect(find.text('ACDB / DCDB'), findsOneWidget);
+        expect(find.text('Cables'), findsOneWidget);
+        expect(find.text('GI Structure'), findsOneWidget);
+        expect(find.text('Other Materials'), findsOneWidget);
+
+        expect(find.text('19'), findsOneWidget); // 14 + 6 - 1
+        expect(find.text('3'), findsOneWidget);
+        expect(find.text('4'), findsOneWidget);
+        expect(find.text('210'), findsOneWidget);
+        expect(find.text('5'), findsOneWidget);
+        expect(find.text('7'), findsOneWidget);
+        expect(find.text('99'), findsNothing);
+      },
+    );
   });
 }

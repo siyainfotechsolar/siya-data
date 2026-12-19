@@ -105,4 +105,16 @@ class SubVendorStrings {
   String get otherReceivables => t('Other Receivables', 'इतर येणे बाकी');
   String get loanDisbursed => t('Disbursed', 'वितरित (Disbursed)');
   String get adminReviewFlagged => t('Needs Admin Review', 'अ‍ॅडमिन तपासणी बाकी');
+
+  // Cumulative Issued Material Summary (Till Today)
+  String get issuedMaterialCountsTitle =>
+      t('Total Material Issued (Till Today)', 'आजपर्यंत दिलेले एकूण मटेरियल');
+  String get issuedMaterialCountsSubtitle =>
+      t('Individual + Bulk Outward (Net of Returns)', 'वैयक्तिक + बल्क आउटवर्ड (परतावा वजा)');
+  String get catSolarPanels => t('Solar Panels', 'सोलर पॅनेल');
+  String get catInverters => t('Inverters', 'इन्व्हर्टर');
+  String get catAcdbDcdb => t('ACDB / DCDB', 'ACDB / DCDB');
+  String get catCables => t('Cables', 'केबल्स');
+  String get catGiStructure => t('GI Structure', 'GI स्ट्रक्चर');
+  String get catOtherMaterials => t('Other Materials', 'इतर मटेरियल');
 }

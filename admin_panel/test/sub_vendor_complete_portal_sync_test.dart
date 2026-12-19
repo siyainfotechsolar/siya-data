@@ -1,6 +1,8 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:siya_shared/siya_shared.dart';
+import 'package:admin_panel/screens/sub_vendor_dashboard_screen.dart';
 import 'package:admin_panel/services/sub_vendor_account_ledger_service.dart';
 import 'package:admin_panel/services/sub_vendor_material_outward_service.dart';
 import 'package:admin_panel/services/sub_vendor_portal_service.dart';
@@ -291,6 +293,110 @@ void main() {
       expect(mr.materialAccount, equals('अ. मटेरियल खाते'));
       expect(en.totalGst, isNotEmpty);
       expect(mr.totalGst, isNotEmpty);
+    });
+
+    testWidgets('5. Web SubVendorDashboardScreen displays cumulative 6-category issued counts per vendor cleanly',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 1400));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final outwards = [
+        SubVendorMaterialOutward(
+          id: 'out-web-1',
+          outwardNumber: 'OUT-W1',
+          vendorId: vendorA.id,
+          vendorName: vendorA.name,
+          outwardDate: DateTime(2026, 12, 1),
+          status: 'Active',
+          items: const [
+            SubVendorMaterialOutwardItem(
+              id: 'oi-w1',
+              outwardId: 'out-web-1',
+              materialName: 'Solar PV Modules (550Wp)',
+              unit: 'NOS',
+              quantity: 16,
+            ),
+            SubVendorMaterialOutwardItem(
+              id: 'oi-w2',
+              outwardId: 'out-web-1',
+              materialName: 'Solar Inverter 3.3 kW',
+              unit: 'NOS',
+              quantity: 2,
+            ),
+            SubVendorMaterialOutwardItem(
+              id: 'oi-w3',
+              outwardId: 'out-web-1',
+              materialName: 'ACDB / DCDB Box',
+              unit: 'SETS',
+              quantity: 3,
+            ),
+            SubVendorMaterialOutwardItem(
+              id: 'oi-w4',
+              outwardId: 'out-web-1',
+              materialName: 'DC Cable 4 sq.mm',
+              unit: 'METER',
+              quantity: 120,
+            ),
+            SubVendorMaterialOutwardItem(
+              id: 'oi-w5',
+              outwardId: 'out-web-1',
+              materialName: 'GI Mounting Structure',
+              unit: 'SETS',
+              quantity: 2,
+            ),
+            SubVendorMaterialOutwardItem(
+              id: 'oi-w6',
+              outwardId: 'out-web-1',
+              materialName: 'MC4 Connectors Pair',
+              unit: 'PAIRS',
+              quantity: 24,
+            ),
+          ],
+        ),
+        // Other vendor outward (excluded)
+        SubVendorMaterialOutward(
+          id: 'out-web-other',
+          outwardNumber: 'OUT-WB',
+          vendorId: vendorB.id,
+          vendorName: vendorB.name,
+          outwardDate: DateTime(2026, 12, 2),
+          status: 'Active',
+          items: const [
+            SubVendorMaterialOutwardItem(
+              id: 'oi-wb1',
+              outwardId: 'out-web-other',
+              materialName: 'Solar PV Modules',
+              unit: 'NOS',
+              quantity: 88,
+            ),
+          ],
+        ),
+      ];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SubVendorDashboardScreen(
+            preloadedVendor: vendorA,
+            preloadedAssignments: const [],
+            preloadedMaterials: const [],
+            preloadedOutwards: outwards,
+            preloadedLedgerEntries: const [],
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(find.text('Total Material Issued (Till Today)'), findsOneWidget);
+      expect(find.text('Solar Panels'), findsOneWidget);
+      expect(find.text('Inverters'), findsOneWidget);
+      expect(find.text('ACDB / DCDB'), findsOneWidget);
+      expect(find.text('Cables'), findsOneWidget);
+      expect(find.text('GI Structure'), findsOneWidget);
+      expect(find.text('Other Materials'), findsOneWidget);
+      expect(find.text('16'), findsOneWidget);
+      expect(find.text('120'), findsOneWidget);
+      expect(find.text('24'), findsOneWidget);
+      expect(find.text('88'), findsNothing);
     });
   });
 }
