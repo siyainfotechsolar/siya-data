@@ -1,16 +1,16 @@
 {
   "platform": "android",
   "package_name": "com.siyainfotech.mobile_app",
-  "latest_version_name": "1.0.60",
-  "latest_version_code": 61,
-  "minimum_supported_version_code": 61,
+  "latest_version_name": "1.0.61",
+  "latest_version_code": 62,
+  "minimum_supported_version_code": 62,
   "update_enabled": true,
   "update_type": "mandatory",
-  "update_title": "Mandatory SIYA ONE Update (v1.0.60)",
-  "update_message": "Update to SIYA ONE v1.0.60 for the simplified Sales Person PM Surya Ghar Dashboard (Add New Lead & My Leads only) and live Office status tracking.",
-  "release_notes": "• Simple Sales Person Dashboard: Shows ONLY PM Surya Ghar Lead Registration Management (Add New Lead + My Leads with 4 summary cards and 6 clear registration statuses)\n• Simplified Lead Entry Form: Streamlined fields for Sales Persons (Customer Name, Mobile, Consumer No, Village, System Capacity, Cash/Loan & Multi-Document Upload)\n• Live Registration Status Sync: Automatic status updates from Office Admin/Staff while preserving Admin, Staff & Sub-Vendor dashboards",
-  "apk_download_url": "https://siyainfotechsolar.github.io/siya-data/siya-solar-v1.0.60.apk",
-  "apk_sha256_checksum": "f686dcc106837e424212fb2d9f304845ea53570eb6fc9ce310de687059f915f3",
-  "apk_file_size": 88830762,
-  "updated_at": "2026-12-18T11:22:00+05:30"
+  "update_title": "Mandatory SIYA ONE Update (v1.0.61)",
+  "update_message": "Update to SIYA ONE v1.0.61 for the updated Sub Vendor Dashboard with cumulative issued material counts across Solar Panels, Inverters, ACDB/DCDB, Cables, GI Structure, and Other Materials.",
+  "release_notes": "• Sub Vendor Dashboard Material Summary: Shows total material quantities issued from the beginning until today across Solar Panels, Inverters, ACDB / DCDB, Cables, GI Structure, and Other Materials\n• Individual + Bulk Outward Unified: Combines Individual and Bulk Material Outwards without duplicate counting, excludes cancelled entries, and subtracts confirmed material returns\n• Live Auto-Refresh & Vendor Isolation: Updates automatically after every new material issue, scoped strictly per Sub Vendor",
+  "apk_download_url": "https://siyainfotechsolar.github.io/siya-data/siya-solar-v1.0.61.apk",
+  "apk_sha256_checksum": "e853338a9b296fac5d1777882b4d13193dbd0d2e478febb937fddb709e87a4d1",
+  "apk_file_size": 88863890,
+  "updated_at": "2026-12-19T17:45:00+05:30"
 }

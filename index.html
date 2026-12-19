@@ -397,7 +397,7 @@
     <h1 class="app-title">SIYA ONE</h1>
     <p class="app-subtitle">Official Android Application for Staff & Field Operations</p>
     <div class="badges">
-      <span class="badge badge-version" id="versionBadge">Version 1.0.60</span>
+      <span class="badge badge-version" id="versionBadge">Version 1.0.61</span>
       <span class="badge badge-status">● Production Release</span>
     </div>
   </div>
@@ -405,7 +405,7 @@
   <!-- Download & Details Card -->
   <div class="release-card">
     <!-- Primary APK Download -->
-    <a href="https://siyainfotechsolar.github.io/siya-data/siya-solar-v1.0.60.apk" download="siya-solar-v1.0.60.apk"
+    <a href="https://siyainfotechsolar.github.io/siya-data/siya-solar-v1.0.61.apk" download="siya-solar-v1.0.61.apk"
       class="btn-download-primary" id="primaryDownloadBtn">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
         stroke-linecap="round" stroke-linejoin="round">
@@ -413,7 +413,7 @@
         <polyline points="7 10 12 15 17 10" />
         <line x1="12" y1="15" x2="12" y2="3" />
       </svg>
-      <span id="btnText">DOWNLOAD APK (v1.0.60)</span>
+      <span id="btnText">DOWNLOAD APK (v1.0.61)</span>
     </a>
 
     <!-- Secondary GitHub Release Link -->
@@ -443,7 +443,7 @@
         </div>
       </div>
       <div class="qr-box" id="qrCodeContainer" aria-label="QR Code for APK Download"></div>
-      <p class="qr-caption" id="qrCaption">Scan with your Android phone camera to download <strong>v1.0.60 APK</strong>
+      <p class="qr-caption" id="qrCaption">Scan with your Android phone camera to download <strong>v1.0.61 APK</strong>
         directly.</p>
       <div class="qr-actions">
         <button type="button" class="qr-action-btn" id="copyQrUrlBtn" onclick="copyCurrentQrLink()">📋 Copy
@@ -456,11 +456,11 @@
     <div class="meta-grid">
       <div class="meta-box">
         <div class="meta-label">Version</div>
-        <div class="meta-value" id="metaVersion">1.0.60 (Build 61)</div>
+        <div class="meta-value" id="metaVersion">1.0.61 (Build 62)</div>
       </div>
       <div class="meta-box">
         <div class="meta-label">Release Date</div>
-        <div class="meta-value" id="metaDate">2026-12-18</div>
+        <div class="meta-value" id="metaDate">2026-12-19</div>
       </div>
       <div class="meta-box">
         <div class="meta-label">Target OS</div>
@@ -475,12 +475,12 @@
     <!-- What's New -->
     <div class="changelog-section">
       <div class="changelog-title">
-        <span>✨</span> Highlights in v1.0.60
+        <span>✨</span> Highlights in v1.0.61
       </div>
       <ul class="changelog-list" id="changelogList">
-        <li><strong>☀️ Simple Sales Person Dashboard</strong> — Clean PM Surya Ghar Lead Registration Management only: <strong>Add New Lead</strong> &amp; <strong>My Leads</strong> with 4 summary cards (Total Leads, Not Registered, Registration Pending, Registered Successfully).</li>
-        <li><strong>📝 Streamlined Lead Entry Form</strong> — Fast submission with Customer Name, Mobile Number, Consumer Number, Village, System Capacity, Cash / Loan &amp; multi-document upload (PDF/JPG/PNG).</li>
-        <li><strong>🔄 Live Office Status Sync</strong> — Real-time registration status tracking (Not Registered, Registration Pending, Registration In Progress, Registered Successfully, Correction Required, Registration Failed).</li>
+        <li><strong>📦 Sub Vendor Dashboard Material Counts</strong> — Shows cumulative issued material quantities (till today) across <strong>Solar Panels, Inverters, ACDB / DCDB, Cables, GI Structure &amp; Other Materials</strong>.</li>
+        <li><strong>🔄 Individual + Bulk Outward Net of Returns</strong> — Combines Individual and Bulk Material Outwards without duplicate counting, excludes cancelled entries, and subtracts confirmed material returns.</li>
+        <li><strong>🔒 Live Auto-Sync &amp; Vendor Isolation</strong> — Automatically updates on every new material issue while isolating counts strictly per Sub Vendor.</li>
       </ul>
     </div>
 
@@ -502,13 +502,13 @@
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
   <script>
     const REPO = 'siyainfotechsolar/siya-data';
-    const DIRECT_APK = 'https://siyainfotechsolar.github.io/siya-data/siya-solar-v1.0.60.apk';
+    const DIRECT_APK = 'https://siyainfotechsolar.github.io/siya-data/siya-solar-v1.0.61.apk';
     const PAGE_URL = 'https://siyainfotechsolar.github.io/siya-data/';
 
     const primaryBtn = document.getElementById('primaryDownloadBtn');
     if (primaryBtn) {
       primaryBtn.href = DIRECT_APK;
-      primaryBtn.setAttribute('download', 'siya-solar-v1.0.60.apk');
+      primaryBtn.setAttribute('download', 'siya-solar-v1.0.61.apk');
     }
 
     let qrMode = 'apk';
@@ -526,7 +526,7 @@
       if (caption) {
         caption.innerHTML = qrMode === 'page'
           ? 'Scan to open the <strong>SIYA ONE App Download Page</strong> on your phone.'
-          : 'Scan with your Android phone camera to download <strong>v1.0.60 APK</strong> directly.';
+          : 'Scan with your Android phone camera to download <strong>v1.0.61 APK</strong> directly.';
       }
 
       if (typeof qrcode === 'function') {
@@ -593,7 +593,7 @@
           URL.revokeObjectURL(url);
           const a = document.createElement('a');
           a.href = canvas.toDataURL('image/png');
-          a.download = 'siya-one-v1.0.60-qr.png';
+          a.download = 'siya-one-v1.0.61-qr.png';
           a.click();
         };
         img.src = url;
