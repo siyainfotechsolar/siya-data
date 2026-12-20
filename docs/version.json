@@ -9,7 +9,7 @@
   "update_title": "Mandatory SIYA ONE Update (v1.0.62)",
   "update_message": "Update to SIYA ONE v1.0.62 for accurate Sub Vendor material classification across Solar Panels, Inverters, ACDB/DCDB, Cables, GI Structure & Other Materials.",
   "release_notes": "• Accurate Category Classification: Fixes Sub Vendor Dashboard counts for field item names & spellings (e.g. \"waree 540w\", \"polycab inveter 3.6kw\", \"acdc-l&t\", \"gp pipe\", excluding \"cable trey\" from Cables)\n• Exact Cumulative Totals: Combines Individual + Bulk Material Outwards (net of confirmed returns) from beginning until today",
-  "apk_download_url": "https://siyainfotechsolar.github.io/siya-data/siya-solar-v1.0.62.apk",
+  "apk_download_url": "https://raw.githubusercontent.com/siyainfotechsolar/siya-data/main/docs/siya-solar-v1.0.62.apk",
   "apk_sha256_checksum": "24e108d29effe9f2a41dce1ab07e24aab23d51bd7a73b34291492ccf34b344ae",
   "apk_file_size": 88863894,
   "updated_at": "2026-12-20T21:48:00+05:30"
