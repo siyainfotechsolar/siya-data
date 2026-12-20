@@ -1534,6 +1534,42 @@ class SubVendorFinancialEngine {
     return SubVendorMaterialBucket.otherMaterials;
   }
 
+  /// Returns `true` when an issued/returned item represents a complete Solar /
+  /// Tata System Kit that physically includes **6 Solar Panels + 1 Inverter**
+  /// per kit unit (excluding non-generation hardware such as Earthing/LA kits).
+  static bool isSolarSystemKit({
+    String? rawCategory,
+    required String itemName,
+    String? itemCode,
+  }) {
+    final name = itemName.trim().toLowerCase();
+    final code = (itemCode ?? '').trim().toLowerCase();
+    final cat = (rawCategory ?? '').trim().toUpperCase();
+    final text = '$name $code'.trim();
+
+    if (!RegExp(r'\bkit\b').hasMatch(text)) {
+      return false;
+    }
+
+    // Never expand earthing, lightning-arrester, tool, cable, or structure kits.
+    if (text.contains('earthing') ||
+        text.contains('earthig') ||
+        text.contains('la-kit') ||
+        text.contains('la kit') ||
+        text.contains('lightning') ||
+        text.contains('tool') ||
+        text.contains('cable') ||
+        text.contains('structure')) {
+      return false;
+    }
+
+    return text.contains('tata') ||
+        text.contains('solar') ||
+        RegExp(r'\b\d+(\.\d+)?\s*kw\b').hasMatch(text) ||
+        cat == 'SOLAR_PANEL' ||
+        cat == 'SOLAR_KIT';
+  }
+
   /// Computes cumulative issued material quantities for a Sub-Vendor from the
   /// beginning until today (inclusive of [asOfDate]), combining:
   /// - Individual Material Outward (`vendor_material_transactions` active issues)
@@ -1581,6 +1617,33 @@ class SubVendorFinancialEngine {
     int individualIssueCount = 0;
     int returnCount = 0;
 
+    void addQty(
+      Map<SubVendorMaterialBucket, int> target, {
+      required int qtyP,
+      String? rawCategory,
+      required String itemName,
+      String? itemCode,
+    }) {
+      if (isSolarSystemKit(
+        rawCategory: rawCategory,
+        itemName: itemName,
+        itemCode: itemCode,
+      )) {
+        target[SubVendorMaterialBucket.solarPanels] =
+            (target[SubVendorMaterialBucket.solarPanels] ?? 0) + (qtyP * 6);
+        target[SubVendorMaterialBucket.inverters] =
+            (target[SubVendorMaterialBucket.inverters] ?? 0) + qtyP;
+        return;
+      }
+
+      final bucket = classifyMaterialBucket(
+        rawCategory: rawCategory,
+        itemName: itemName,
+        itemCode: itemCode,
+      );
+      target[bucket] = (target[bucket] ?? 0) + qtyP;
+    }
+
     // 1. Bulk / Warehouse Material Outwards (Active, <= cutoffDay)
     for (final o in dedupOutwards) {
       if (scopeVendor && o.vendorId != vendorId) continue;
@@ -1596,12 +1659,13 @@ class SubVendorFinancialEngine {
           final rawCat = item.materialId != null
               ? materialCategoryById[item.materialId!]
               : null;
-          final bucket = classifyMaterialBucket(
+          addQty(
+            issuedP,
+            qtyP: qtyP,
             rawCategory: rawCat,
             itemName: item.materialName,
             itemCode: item.itemCode,
           );
-          issuedP[bucket] = (issuedP[bucket] ?? 0) + qtyP;
         }
       } else if (o.totalQuantity > 0) {
         issuedP[SubVendorMaterialBucket.otherMaterials] =
@@ -1625,21 +1689,26 @@ class SubVendorFinancialEngine {
       final qtyP = toPaise(m.quantity);
       if (qtyP <= 0) continue;
 
-      final bucket = classifyMaterialBucket(
-        rawCategory: m.itemCategory,
-        itemName: m.itemName,
-      );
-
       if (m.isReturn) {
         returnCount++;
-        returnedP[bucket] = (returnedP[bucket] ?? 0) + qtyP;
+        addQty(
+          returnedP,
+          qtyP: qtyP,
+          rawCategory: m.itemCategory,
+          itemName: m.itemName,
+        );
       } else if (m.isIssue) {
         if (linkedOutwardId.isNotEmpty && knownOutwardIds.contains(linkedOutwardId)) {
           // Already accounted for via sub_vendor_material_outwards items (avoid double-count).
           continue;
         }
         individualIssueCount++;
-        issuedP[bucket] = (issuedP[bucket] ?? 0) + qtyP;
+        addQty(
+          issuedP,
+          qtyP: qtyP,
+          rawCategory: m.itemCategory,
+          itemName: m.itemName,
+        );
       }
     }
 

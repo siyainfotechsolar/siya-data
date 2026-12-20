@@ -375,6 +375,8 @@ void main() {
             SubVendorMaterialOutwardItem(id: 'p13', outwardId: 'out-prod-1', materialName: 'cable trey', quantity: 5),
             SubVendorMaterialOutwardItem(id: 'p14', outwardId: 'out-prod-1', materialName: 'flexbile 25mm', quantity: 300),
             SubVendorMaterialOutwardItem(id: 'p15', outwardId: 'out-prod-1', materialName: '20mm pipe', quantity: 115),
+            SubVendorMaterialOutwardItem(id: 'p16', outwardId: 'out-prod-1', materialName: 'LA-kit', quantity: 5),
+            SubVendorMaterialOutwardItem(id: 'p17', outwardId: 'out-prod-1', materialName: 'Chemical Earthing Kit (3 Electrodes + Compound)', quantity: 2),
           ],
         ),
       ];
@@ -404,12 +406,12 @@ void main() {
         vendorId: 'vnd-prod',
         asOfDate: DateTime(2026, 12, 20),
       );
-      expect(counts.solarPanels, equals(61.0));
-      expect(counts.inverters, equals(9.0));
+      expect(counts.solarPanels, equals(66.0));
+      expect(counts.inverters, equals(10.0));
       expect(counts.acdbDcdb, equals(9.0));
       expect(counts.cables, equals(595.0));
       expect(counts.giStructure, equals(1531.01));
-      expect(counts.otherMaterials, equals(420.0));
+      expect(counts.otherMaterials, equals(427.0));
     });
   });
 }

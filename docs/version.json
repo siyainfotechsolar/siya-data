@@ -1,16 +1,16 @@
 {
   "platform": "android",
   "package_name": "com.siyainfotech.mobile_app",
-  "latest_version_name": "1.0.62",
-  "latest_version_code": 63,
-  "minimum_supported_version_code": 63,
+  "latest_version_name": "1.0.63",
+  "latest_version_code": 64,
+  "minimum_supported_version_code": 64,
   "update_enabled": true,
   "update_type": "mandatory",
-  "update_title": "Mandatory SIYA ONE Update (v1.0.62)",
-  "update_message": "Update to SIYA ONE v1.0.62 for accurate Sub Vendor material classification across Solar Panels, Inverters, ACDB/DCDB, Cables, GI Structure & Other Materials.",
-  "release_notes": "• Accurate Category Classification: Fixes Sub Vendor Dashboard counts for field item names & spellings (e.g. \"waree 540w\", \"polycab inveter 3.6kw\", \"acdc-l&t\", \"gp pipe\", excluding \"cable trey\" from Cables)\n• Exact Cumulative Totals: Combines Individual + Bulk Material Outwards (net of confirmed returns) from beginning until today",
-  "apk_download_url": "https://raw.githubusercontent.com/siyainfotechsolar/siya-data/main/docs/siya-solar-v1.0.62.apk",
-  "apk_sha256_checksum": "24e108d29effe9f2a41dce1ab07e24aab23d51bd7a73b34291492ccf34b344ae",
-  "apk_file_size": 88863894,
-  "updated_at": "2026-12-20T21:48:00+05:30"
+  "update_title": "Mandatory SIYA ONE Update (v1.0.63)",
+  "update_message": "Update to SIYA ONE v1.0.63 for accurate Tata/Solar kit expansion (6 Solar Panels + 1 Inverter per kit) and cumulative material counts.",
+  "release_notes": "• Solar Kit Expansion: Each Solar/Tata system kit (e.g. \"tata 3.5kw kit\") now accurately counts 6 Solar Panels + 1 Inverter while keeping Earthing & LA kits in Other Materials\n• Verified Production Counts: Combines Individual + Bulk Material Outwards net of confirmed returns from beginning until today",
+  "apk_download_url": "https://raw.githubusercontent.com/siyainfotechsolar/siya-data/main/docs/siya-solar-v1.0.63.apk",
+  "apk_sha256_checksum": "4ae12a8ba40080fe142ba5303fa3daed27a0b01ebca1ae9d0d2707bfbcdd9c81",
+  "apk_file_size": 88880274,
+  "updated_at": "2026-12-20T22:06:00+05:30"
 }
