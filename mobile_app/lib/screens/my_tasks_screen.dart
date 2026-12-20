@@ -35,7 +35,7 @@ class _MyTasksScreenState extends State<MyTasksScreen>
   String? _errorMessage;
   List<OfficeTask> _allTasks = [];
   CentralTaskDashboardSummary _summary = const CentralTaskDashboardSummary();
-  bool _filterOnlyMine = true;
+  bool _filterOnlyMine = false;
   String _selectedModule = 'ALL';
   String _selectedStatusFilter = 'ALL';
   String? _currentStaffName;
@@ -46,7 +46,7 @@ class _MyTasksScreenState extends State<MyTasksScreen>
   @override
   void initState() {
     super.initState();
-    _filterOnlyMine = widget.showOnlyMine;
+    _filterOnlyMine = false;
     _siteTypeFilter = widget.initialSiteType ?? 'All';
     // Strictly 2 tabs: [ PENDING ] and [ COMPLETED ]
     _tabController = TabController(
@@ -82,9 +82,7 @@ class _MyTasksScreenState extends State<MyTasksScreen>
         final name = profile?['full_name'] as String?;
         final role = (profile?['role']?.toString() ?? 'staff').toLowerCase();
         _isAdmin = role == 'admin' || role == 'super_admin' || role == 'owner';
-        if (_isAdmin && !widget.showOnlyMine) {
-          _filterOnlyMine = false;
-        }
+        _filterOnlyMine = widget.showOnlyMine;
         _currentStaffName = (name != null && name.trim().isNotEmpty)
             ? name.trim()
             : (user.email?.split('@').first ?? 'Staff');
@@ -105,7 +103,7 @@ class _MyTasksScreenState extends State<MyTasksScreen>
         _nonSubsidyIds = await AppDatabase.getNonSubsidyConsumerNos();
       }
 
-      final bool onlyMine = _isAdmin ? _filterOnlyMine : true;
+      final bool onlyMine = _filterOnlyMine;
       final results = await Future.wait([
         onlyMine
             ? MobileOfficeTaskService.fetchMyTasks()
@@ -236,7 +234,7 @@ class _MyTasksScreenState extends State<MyTasksScreen>
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          _isAdmin && !_filterOnlyMine ? 'Central Task Manager' : 'My Tasks',
+          _filterOnlyMine ? 'My Tasks' : 'Central Task Manager',
           style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 19),
         ),
         actions: [
@@ -269,7 +267,7 @@ class _MyTasksScreenState extends State<MyTasksScreen>
                   child: Row(
                     children: [
                       _buildMiniStatChip(
-                        _isAdmin && !_filterOnlyMine ? 'All Total' : 'My Total',
+                        _filterOnlyMine ? 'My Total' : 'All Total',
                         _summary.totalTasks,
                         const Color(0xFF1E293B),
                         selected: _selectedStatusFilter == 'ALL',
@@ -404,44 +402,42 @@ class _MyTasksScreenState extends State<MyTasksScreen>
                         ),
                       ),
                     ),
-                    if (_isAdmin) ...[
-                      const SizedBox(width: 8),
-                      // Admin toggle: My Tasks vs All Staff
-                      FilterChip(
-                        selected: !_filterOnlyMine,
-                        label: Text(
-                          _filterOnlyMine ? 'My Tasks' : 'All Modules',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: !_filterOnlyMine
-                                ? const Color(0xFF1E40AF)
-                                : Colors.grey.shade700,
-                          ),
-                        ),
-                        avatar: Icon(
-                          !_filterOnlyMine ? Icons.hub_outlined : Icons.person,
-                          size: 14,
+                    const SizedBox(width: 8),
+                    // Office Staff / Admin toggle: All Modules vs My Tasks
+                    FilterChip(
+                      selected: !_filterOnlyMine,
+                      label: Text(
+                        _filterOnlyMine ? 'My Tasks' : 'All Tasks',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
                           color: !_filterOnlyMine
                               ? const Color(0xFF1E40AF)
                               : Colors.grey.shade700,
                         ),
-                        backgroundColor: Colors.white,
-                        selectedColor: const Color(0xFFDBEAFE),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          side: BorderSide(
-                            color: !_filterOnlyMine
-                                ? const Color(0xFF3B82F6)
-                                : Colors.grey.shade300,
-                          ),
-                        ),
-                        onSelected: (allSelected) {
-                          setState(() => _filterOnlyMine = !allSelected);
-                          _loadTasks();
-                        },
                       ),
-                    ],
+                      avatar: Icon(
+                        !_filterOnlyMine ? Icons.hub_outlined : Icons.person,
+                        size: 14,
+                        color: !_filterOnlyMine
+                            ? const Color(0xFF1E40AF)
+                            : Colors.grey.shade700,
+                      ),
+                      backgroundColor: Colors.white,
+                      selectedColor: const Color(0xFFDBEAFE),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                        side: BorderSide(
+                          color: !_filterOnlyMine
+                              ? const Color(0xFF3B82F6)
+                              : Colors.grey.shade300,
+                        ),
+                      ),
+                      onSelected: (allSelected) {
+                        setState(() => _filterOnlyMine = !allSelected);
+                        _loadTasks();
+                      },
+                    ),
                   ],
                 ),
               ),
@@ -698,16 +694,40 @@ class _MyTasksScreenState extends State<MyTasksScreen>
                     ),
                   ),
                   const SizedBox(width: 6),
-                  Text(
-                    task.isUnassigned ? 'Unassigned' : task.assignedToName,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: task.isUnassigned ? const Color(0xFF7C3AED) : Colors.grey.shade700,
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: task.isUnassigned
+                          ? const Color(0xFFF3E8FF)
+                          : (task.isTakenByOther(_currentUserId, _currentStaffName, isAdmin: _isAdmin)
+                              ? const Color(0xFFDBEAFE)
+                              : const Color(0xFFDCFCE7)),
+                      borderRadius: BorderRadius.circular(5),
+                    ),
+                    child: Text(
+                      task.isUnassigned
+                          ? 'Available'
+                          : 'Taken: ${task.assignedToName}',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                        color: task.isUnassigned
+                            ? const Color(0xFF7C3AED)
+                            : (task.isTakenByOther(_currentUserId, _currentStaffName, isAdmin: _isAdmin)
+                                ? const Color(0xFF1E40AF)
+                                : const Color(0xFF166534)),
+                      ),
                     ),
                   ),
                 ],
               ),
+              if (task.startedAt != null) ...[
+                const SizedBox(height: 3),
+                Text(
+                  'Started: ${DateFormat("dd MMM, hh:mm a").format(task.startedAt!.toLocal())}',
+                  style: TextStyle(fontSize: 10.5, color: Colors.grey.shade600, fontWeight: FontWeight.w500),
+                ),
+              ],
               const SizedBox(height: 6),
               // Customer Name + Arrow
               Row(

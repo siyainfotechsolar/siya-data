@@ -1,3 +1,5 @@
+import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -28,6 +30,8 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
   bool _isProcessing = false;
   bool _isAdmin = false;
   String? _staffName;
+  String? _currentUserId;
+  List<TaskAssignment> _history = [];
 
   @override
   void initState() {
@@ -35,10 +39,19 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
     _task = widget.task;
     _staffName = widget.currentStaffName;
     _resolveStaffName();
+    _loadHistory();
+  }
+
+  Future<void> _loadHistory() async {
+    final logs = await MobileOfficeTaskService.fetchTaskHistory(_task.id);
+    if (mounted) {
+      setState(() => _history = logs);
+    }
   }
 
   Future<void> _resolveStaffName() async {
     final user = SupabaseService.currentUser;
+    _currentUserId = user?.id;
     if (user != null) {
       try {
         final profile = await SupabaseService.client
@@ -76,13 +89,15 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
   // ---------------------------------------------------------------------------
   Future<void> _handleMarkComplete() async {
     final noteController = TextEditingController();
+    File? proofFile;
+    String? proofName;
 
     final confirmed = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, _) {
+        builder: (ctx, setSheetState) {
           final bottomInset = MediaQuery.of(ctx).viewInsets.bottom;
           return Container(
             padding: EdgeInsets.only(bottom: bottomInset),
@@ -160,7 +175,29 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
                       maxLines: 3,
                       autofocus: true,
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 12),
+
+                    // Upload Proof Photo / PDF
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.upload_file_rounded, size: 18),
+                      label: Text(
+                        proofName != null ? 'Proof Selected: $proofName' : 'Attach Proof (Photo / PDF)',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      onPressed: () async {
+                        final res = await FilePicker.platform.pickFiles(
+                          type: FileType.custom,
+                          allowedExtensions: ['jpg', 'jpeg', 'png', 'pdf'],
+                        );
+                        if (res != null && res.files.isNotEmpty && res.files.first.path != null) {
+                          setSheetState(() {
+                            proofFile = File(res.files.first.path!);
+                            proofName = res.files.first.name;
+                          });
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 18),
 
                     // Confirm Button
                     SizedBox(
@@ -197,11 +234,16 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
     if (confirmed == true) {
       setState(() => _isProcessing = true);
       try {
+        String? uploadedProofUrl;
+        if (proofFile != null) {
+          uploadedProofUrl = await MobileOfficeTaskService.uploadTaskFile(proofFile!);
+        }
         final noteText = noteController.text.trim();
         final updated = await MobileOfficeTaskService.updateTaskStatus(
           task: _task,
           newStatus: OfficeTaskStatus.completed,
           completionNote: noteText.isNotEmpty ? noteText : null,
+          attachmentUrl: uploadedProofUrl,
           staffName: _effectiveStaffName,
           remarks: noteText.isNotEmpty ? 'Completed: $noteText' : 'Task marked as completed',
         );
@@ -211,6 +253,7 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
             _task = updated;
             _isProcessing = false;
           });
+          _loadHistory();
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               content: Text('Task marked as Completed! Moved to Completed tab.'),
@@ -901,7 +944,21 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
 
             _buildDetailRow('Task Type', _task.taskType),
             const SizedBox(height: 8),
-            _buildDetailRow('Assigned Staff', _task.assignedToName),
+            _buildDetailRow(
+              'Task Taken By',
+              _task.isUnassigned ? 'Available (Not taken yet)' : _task.assignedToName,
+              valueColor: _task.isUnassigned ? const Color(0xFF7C3AED) : const Color(0xFF059669),
+              isBold: true,
+            ),
+            if (_task.startedAt != null) ...[
+              const SizedBox(height: 8),
+              _buildDetailRow(
+                'Start Date & Time',
+                DateFormat('dd MMM yyyy, hh:mm a').format(_task.startedAt!.toLocal()),
+                valueColor: const Color(0xFF1E40AF),
+                isBold: true,
+              ),
+            ],
             const SizedBox(height: 8),
             _buildDetailRow('Created Date', createdDateStr),
             const SizedBox(height: 8),
@@ -914,7 +971,32 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
             const SizedBox(height: 8),
             _buildDetailRow('Priority', _task.priority),
             const SizedBox(height: 8),
-            _buildDetailRow('Current Status', _task.status),
+            _buildDetailRow('Current Status', _task.displayStatus, isBold: true),
+            if (_history.isNotEmpty) ...[
+              const Divider(height: 22),
+              const Text(
+                'Task History & Remarks',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF1E293B)),
+              ),
+              const SizedBox(height: 8),
+              ..._history.take(5).map((h) => Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(Icons.history_rounded, size: 14, color: Color(0xFF64748B)),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            '${h.staffName} (${h.status}) • ${DateFormat("dd MMM, hh:mm a").format(h.createdAt.toLocal())}'
+                            '${h.remarks != null && h.remarks!.isNotEmpty ? "\n${h.remarks}" : ""}',
+                            style: TextStyle(fontSize: 11.5, color: Colors.grey.shade700),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )),
+            ],
           ],
         ),
       ),
@@ -1093,6 +1175,38 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
   // ---------------------------------------------------------------------------
   Widget _buildBottomActionBar() {
     final isCompleted = _task.isCompleted;
+    final takenByOther =
+        _task.isTakenByOther(_currentUserId, _staffName, isAdmin: _isAdmin);
+
+    if (takenByOther) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        decoration: BoxDecoration(
+          color: const Color(0xFFEFF6FF),
+          border: Border(top: BorderSide(color: Colors.blue.shade200)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Row(
+            children: [
+              const Icon(Icons.lock_clock_rounded, color: Color(0xFF1D4ED8), size: 22),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Currently taken by ${_task.assignedToName} (${_task.status})'
+                  '${_task.startedAt != null ? " • Started ${DateFormat("dd MMM, hh:mm a").format(_task.startedAt!.toLocal())}" : ""}. Only ${_task.assignedToName} or Admin can modify it.',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF1E3A8A),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
     if (isCompleted) {
       // Completed state: show Add Note button only
@@ -1251,10 +1365,8 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
   Future<void> _handleMarkInProgress() async {
     setState(() => _isProcessing = true);
     try {
-      final updated = await MobileOfficeTaskService.updateTaskStatus(
-        task: _task,
-        newStatus: OfficeTaskStatus.inProgress,
-        staffName: _effectiveStaffName,
+      final updated = await MobileOfficeTaskService.claimAndStartTask(
+        _task,
         remarks: 'Started work on task',
       );
       if (mounted) {
@@ -1262,9 +1374,10 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
           _task = updated;
           _isProcessing = false;
         });
+        _loadHistory();
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Task marked In Progress.'),
+            content: Text('Task started & marked In Progress.'),
             backgroundColor: Color(0xFF2563EB),
           ),
         );
@@ -1272,7 +1385,7 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _isProcessing = false);
-        _showError('Failed to update task: $e');
+        _showError(e.toString().replaceAll('Exception: ', ''));
       }
     }
   }

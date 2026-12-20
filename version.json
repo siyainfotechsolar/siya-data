@@ -1,16 +1,16 @@
 {
   "platform": "android",
   "package_name": "com.siyainfotech.mobile_app",
-  "latest_version_name": "1.0.63",
-  "latest_version_code": 64,
-  "minimum_supported_version_code": 64,
+  "latest_version_name": "1.0.64",
+  "latest_version_code": 65,
+  "minimum_supported_version_code": 65,
   "update_enabled": true,
   "update_type": "mandatory",
-  "update_title": "Mandatory SIYA ONE Update (v1.0.63)",
-  "update_message": "Update to SIYA ONE v1.0.63 for accurate Tata/Solar kit expansion (6 Solar Panels + 1 Inverter per kit) and cumulative material counts.",
-  "release_notes": "• Solar Kit Expansion: Each Solar/Tata system kit (e.g. \"tata 3.5kw kit\") now accurately counts 6 Solar Panels + 1 Inverter while keeping Earthing & LA kits in Other Materials\n• Verified Production Counts: Combines Individual + Bulk Material Outwards net of confirmed returns from beginning until today",
-  "apk_download_url": "https://raw.githubusercontent.com/siyainfotechsolar/siya-data/main/docs/siya-solar-v1.0.63.apk",
-  "apk_sha256_checksum": "4ae12a8ba40080fe142ba5303fa3daed27a0b01ebca1ae9d0d2707bfbcdd9c81",
-  "apk_file_size": 88880274,
-  "updated_at": "2026-12-20T22:06:00+05:30"
+  "update_title": "Mandatory SIYA ONE Update (v1.0.64)",
+  "update_message": "Update to SIYA ONE v1.0.64 for the shared Central Task Manager across all modules, atomic task claim & start tracking, proof upload, and automatic completion.",
+  "release_notes": "• Central Task Manager for All Staff: View pending tasks across all 10 SIYA ONE modules (PM Surya Ghar, Documents, Loan, MSEDCL, Net Meter, Follow-up, Payment, Material, Installation & Other Office Work)\n• Exclusive Atomic Claim & Start Lock: Clicking Start marks the task In Progress with Task Taken By & Start Time so two staff never work on the same task\n• Proof Upload & History: Upload Photo/PDF proof on completion with full timestamped work remarks",
+  "apk_download_url": "https://raw.githubusercontent.com/siyainfotechsolar/siya-data/main/docs/siya-solar-v1.0.64.apk",
+  "apk_sha256_checksum": "072b0d166802068dcc1a0c0f3026a7c01a25bd0b308f3c6dd1b29f784625bf30",
+  "apk_file_size": 89126414,
+  "updated_at": "2026-12-20T22:53:00+05:30"
 }

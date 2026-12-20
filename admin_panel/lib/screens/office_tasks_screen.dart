@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -22,6 +24,8 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
   bool _isLoading = true;
   bool _isSyncing = false;
   bool _isAdmin = true;
+  String? _currentUserId;
+  String? _currentUserName;
 
   String _selectedModule = 'ALL';
   String _selectedStatus = 'ALL';
@@ -46,14 +50,20 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
   Future<void> _initAndLoad() async {
     try {
       final uid = SupabaseService.currentUser?.id;
+      _currentUserId = uid;
       if (uid != null) {
         final profile = await SupabaseService.client
             .from('profiles')
-            .select('role')
+            .select('role, full_name, email')
             .eq('id', uid)
             .maybeSingle();
         final role = (profile?['role']?.toString() ?? 'admin').toLowerCase();
         _isAdmin = role == 'admin' || role == 'super_admin' || role == 'owner';
+        final fullName = profile?['full_name']?.toString().trim();
+        final email = profile?['email']?.toString().trim();
+        _currentUserName = (fullName != null && fullName.isNotEmpty)
+            ? fullName
+            : (email?.split('@').first ?? 'Staff');
       }
     } catch (_) {}
     await _loadData();
@@ -67,7 +77,7 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
         sourceModule: _selectedModule,
         status: _selectedStatus,
         taskType: _selectedTaskType,
-        staffName: _isAdmin ? _selectedStaff : null,
+        staffName: _selectedStaff,
         village: _selectedVillage,
         searchQuery: _searchQuery,
       ),
@@ -247,12 +257,48 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
     }
   }
 
+  Future<void> _handleClaimAndStart(OfficeTask task) async {
+    try {
+      await OfficeTaskService.claimAndStartTask(task);
+      await _loadData();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Task "${task.title}" started & marked In Progress.'),
+            backgroundColor: const Color(0xFF2563EB),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString().replaceAll('PostgrestException(', '').replaceAll('Exception: ', '')),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  }
+
   Future<void> _showStatusUpdateDialog(OfficeTask task) async {
+    if (task.isTakenByOther(_currentUserId, _currentUserName, isAdmin: _isAdmin)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('This task is already taken by ${task.assignedToName} (${task.status}).'),
+          backgroundColor: Colors.orange.shade800,
+        ),
+      );
+      return;
+    }
+
     String selectedStatus = OfficeTaskStatus.normalize(task.status);
     if (!OfficeTaskStatus.all.contains(selectedStatus)) {
       selectedStatus = OfficeTaskStatus.pending;
     }
     final noteController = TextEditingController();
+    Uint8List? proofBytes;
+    String? proofFileName;
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -290,8 +336,29 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
                   border: const OutlineInputBorder(),
                 ),
               ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.upload_file_rounded, size: 17),
+                label: Text(
+                  proofFileName != null ? 'Proof: $proofFileName' : 'Upload Proof (Photo / PDF)',
+                  overflow: TextOverflow.ellipsis,
+                ),
+                onPressed: () async {
+                  final res = await FilePicker.platform.pickFiles(
+                    withData: true,
+                    type: FileType.custom,
+                    allowedExtensions: ['jpg', 'jpeg', 'png', 'pdf'],
+                  );
+                  if (res != null && res.files.isNotEmpty && res.files.first.bytes != null) {
+                    setDialogState(() {
+                      proofBytes = res.files.first.bytes;
+                      proofFileName = res.files.first.name;
+                    });
+                  }
+                },
+              ),
               if (task.attachmentUrl != null && task.attachmentUrl!.isNotEmpty) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
                 InkWell(
                   onTap: () => launchUrl(Uri.parse(task.attachmentUrl!)),
                   borderRadius: BorderRadius.circular(6),
@@ -308,7 +375,7 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
                         Icon(Icons.attach_file_rounded, size: 16, color: Color(0xFF2563EB)),
                         SizedBox(width: 6),
                         Text(
-                          'View Attached Document / Photo',
+                          'View Existing Proof / Document',
                           style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF2563EB)),
                         ),
                         SizedBox(width: 4),
@@ -336,14 +403,22 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
 
     if (confirmed == true) {
       try {
+        String? uploadedProofUrl;
+        if (proofBytes != null && proofFileName != null) {
+          uploadedProofUrl = await OfficeTaskService.uploadTaskAttachment(
+            bytes: proofBytes!,
+            fileName: proofFileName!,
+          );
+        }
         await OfficeTaskService.updateTaskStatus(
           task: task,
           newStatus: selectedStatus,
           remarks: noteController.text.trim(),
           completionNote: selectedStatus == OfficeTaskStatus.completed ? noteController.text.trim() : null,
           holdReason: OfficeTaskStatus.isHoldStatus(selectedStatus) ? noteController.text.trim() : null,
-          staffName: task.assignedToName,
-          staffId: task.assignedToId,
+          attachmentUrl: uploadedProofUrl,
+          staffName: task.isUnassigned ? (_currentUserName ?? 'Staff') : task.assignedToName,
+          staffId: task.isUnassigned ? _currentUserId : task.assignedToId,
         );
         _loadData();
         if (mounted) {
@@ -407,9 +482,7 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
               child: Text(
                 isMobile
                     ? 'Central Task Manager'
-                    : (_isAdmin
-                        ? 'SIYA ONE Central Task Manager'
-                        : 'My Assigned Office Tasks'),
+                    : 'SIYA ONE Central Task Manager',
                 style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
                 overflow: TextOverflow.ellipsis,
               ),
@@ -540,8 +613,8 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
                   child: _buildModuleSummaryStrip(isMobile),
                 ),
 
-                // 3. Staff-wise Work Summary (Admin only)
-                if (_isAdmin && _summary.staffSummary.isNotEmpty)
+                // 3. Staff-wise Work Summary
+                if (_summary.staffSummary.isNotEmpty)
                   SliverToBoxAdapter(
                     child: _buildStaffSummaryStrip(isMobile),
                   ),
@@ -606,26 +679,25 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
                                 }
                               },
                             ),
-                            if (_isAdmin)
-                              DropdownButton<String>(
-                                value: _selectedStaff,
-                                items: [
-                                  const DropdownMenuItem(value: 'ALL', child: Text('All Staff')),
-                                  const DropdownMenuItem(value: 'Unassigned', child: Text('Unassigned Only')),
-                                  ..._staffMembers.map(
-                                    (s) => DropdownMenuItem(
-                                      value: s['name'],
-                                      child: Text(s['name'] ?? ''),
-                                    ),
+                            DropdownButton<String>(
+                              value: _selectedStaff,
+                              items: [
+                                const DropdownMenuItem(value: 'ALL', child: Text('All Staff')),
+                                const DropdownMenuItem(value: 'Unassigned', child: Text('Unassigned Only')),
+                                ..._staffMembers.map(
+                                  (s) => DropdownMenuItem(
+                                    value: s['name'],
+                                    child: Text(s['name'] ?? ''),
                                   ),
-                                ],
-                                onChanged: (v) {
-                                  if (v != null) {
-                                    setState(() => _selectedStaff = v);
-                                    _loadData();
-                                  }
-                                },
-                              ),
+                                ),
+                              ],
+                              onChanged: (v) {
+                                if (v != null) {
+                                  setState(() => _selectedStaff = v);
+                                  _loadData();
+                                }
+                              },
+                            ),
                             DropdownButton<String>(
                               value: _selectedStatus,
                               items: [
@@ -1031,24 +1103,35 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
         DataCell(
           InkWell(
             onTap: _isAdmin ? () => _showReassignDialog(t) : null,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(
-                  t.isUnassigned ? Icons.person_add_alt_1_rounded : Icons.person_outline,
-                  size: 16,
-                  color: t.isUnassigned ? const Color(0xFF7C3AED) : const Color(0xFF059669),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      t.isUnassigned ? Icons.person_add_alt_1_rounded : Icons.person_outline,
+                      size: 16,
+                      color: t.isUnassigned ? const Color(0xFF7C3AED) : const Color(0xFF059669),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      t.isUnassigned ? (_isAdmin ? 'Assign Staff' : 'Available') : t.assignedToName,
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                        color: t.isUnassigned ? const Color(0xFF7C3AED) : Colors.black87,
+                        decoration: (_isAdmin && t.isUnassigned) ? TextDecoration.underline : null,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 6),
-                Text(
-                  t.isUnassigned ? 'Assign Staff' : t.assignedToName,
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                    color: t.isUnassigned ? const Color(0xFF7C3AED) : Colors.black87,
-                    decoration: (_isAdmin && t.isUnassigned) ? TextDecoration.underline : null,
+                if (t.startedAt != null)
+                  Text(
+                    'Started: ${DateFormat("dd MMM, hh:mm a").format(t.startedAt!.toLocal())}',
+                    style: TextStyle(fontSize: 10.5, color: Colors.grey.shade600),
                   ),
-                ),
               ],
             ),
           ),
@@ -1108,9 +1191,18 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
               if (t.attachmentUrl != null && t.attachmentUrl!.isNotEmpty)
                 IconButton(
                   icon: const Icon(Icons.attach_file_rounded, size: 20),
-                  tooltip: 'Open Attached Document',
+                  tooltip: 'Open Proof / Document',
                   color: const Color(0xFF2563EB),
                   onPressed: () => launchUrl(Uri.parse(t.attachmentUrl!)),
+                ),
+              if (!t.isCompleted &&
+                  !t.isInProgress &&
+                  !t.isTakenByOther(_currentUserId, _currentUserName, isAdmin: _isAdmin))
+                IconButton(
+                  icon: const Icon(Icons.play_circle_outline_rounded, size: 20),
+                  tooltip: 'Start Task (Claim)',
+                  color: const Color(0xFF2563EB),
+                  onPressed: () => _handleClaimAndStart(t),
                 ),
               if (_isAdmin)
                 IconButton(
@@ -1203,7 +1295,10 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
               children: [
                 Icon(Icons.assignment_ind_outlined, size: 13, color: Colors.grey.shade600),
                 const SizedBox(width: 4),
-                Text(task.assignedToName, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.grey.shade700)),
+                Text(
+                  task.isUnassigned ? 'Available' : 'Taken: ${task.assignedToName}',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.grey.shade700),
+                ),
                 const SizedBox(width: 12),
                 if (task.dueDate != null) ...[
                   Icon(
@@ -1223,17 +1318,34 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
                 ],
               ],
             ),
+            if (task.startedAt != null) ...[
+              const SizedBox(height: 3),
+              Text(
+                'Started: ${DateFormat("dd MMM, hh:mm a").format(task.startedAt!.toLocal())}',
+                style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+              ),
+            ],
             const SizedBox(height: 8),
             Wrap(
               spacing: 6,
               runSpacing: 6,
               children: [
-                OutlinedButton.icon(
-                  icon: const Icon(Icons.update_rounded, size: 14),
-                  label: const Text('Status', style: TextStyle(fontSize: 12)),
-                  style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
-                  onPressed: () => _showStatusUpdateDialog(task),
-                ),
+                if (!task.isCompleted &&
+                    !task.isInProgress &&
+                    !task.isTakenByOther(_currentUserId, _currentUserName, isAdmin: _isAdmin))
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.play_arrow_rounded, size: 14),
+                    label: const Text('Start', style: TextStyle(fontSize: 12)),
+                    style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+                    onPressed: () => _handleClaimAndStart(task),
+                  ),
+                if (!task.isTakenByOther(_currentUserId, _currentUserName, isAdmin: _isAdmin))
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.update_rounded, size: 14),
+                    label: const Text('Status', style: TextStyle(fontSize: 12)),
+                    style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+                    onPressed: () => _showStatusUpdateDialog(task),
+                  ),
                 OutlinedButton.icon(
                   icon: const Icon(Icons.history_rounded, size: 14),
                   label: const Text('Log', style: TextStyle(fontSize: 12)),

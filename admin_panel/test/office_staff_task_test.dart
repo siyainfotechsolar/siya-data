@@ -146,6 +146,23 @@ void main() {
       expect(summary.unassignedTasks, equals(1));
       expect(summary.moduleSummary.length, equals(2));
       expect(summary.staffSummary.length, equals(2));
+
+      // Conflict lock check: claimed task belongs to staff-1 (Avinash more), locked from staff-2
+      final claimed = OfficeTask(
+        id: 't-claim',
+        customerName: 'Z',
+        consumerNo: '103',
+        title: 'Claimed Task',
+        taskType: OfficeTaskType.followUp,
+        status: OfficeTaskStatus.inProgress,
+        assignedToId: 'staff-1',
+        assignedToName: 'Avinash more',
+        startedAt: DateTime.now(),
+      );
+      expect(claimed.isAssignedToUser('staff-1', 'Avinash more'), isTrue);
+      expect(claimed.isTakenByOther('staff-1', 'Avinash more', isAdmin: false), isFalse);
+      expect(claimed.isTakenByOther('staff-2', 'Rahul', isAdmin: false), isTrue);
+      expect(claimed.isTakenByOther('staff-2', 'Admin', isAdmin: true), isFalse);
     });
   });
 }

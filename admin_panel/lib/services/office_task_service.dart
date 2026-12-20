@@ -280,6 +280,10 @@ class OfficeTaskService {
       } else if (OfficeTaskStatus.isHoldStatus(newStatus)) {
         if (holdReason != null) updates['hold_reason'] = holdReason;
       }
+      if (task.isUnassigned && (staffId != null || SupabaseService.currentUser?.id != null)) {
+        updates['assigned_to_id'] = staffId ?? SupabaseService.currentUser?.id;
+        updates['assigned_to_name'] = staffName;
+      }
 
       final res = await _client
           .from('tasks')
@@ -306,6 +310,21 @@ class OfficeTaskService {
       debugPrint('Error updating task status: $e\n$stack');
       rethrow;
     }
+  }
+
+  /// Atomically claim and start a task (`FOR UPDATE` row lock prevents double-claim)
+  static Future<OfficeTask> claimAndStartTask(
+    OfficeTask task, {
+    String? remarks,
+  }) async {
+    final res = await _client.rpc(
+      'claim_and_start_central_task',
+      params: {
+        'p_task_id': task.id,
+        if (remarks != null && remarks.trim().isNotEmpty) 'p_remarks': remarks.trim(),
+      },
+    );
+    return OfficeTask.fromMap(Map<String, dynamic>.from(res as Map));
   }
 
   /// Reassign task from one office staff member to another with complete audit logging

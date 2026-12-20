@@ -354,6 +354,8 @@ class MobileOfficeTaskService {
       completionNote: completionNote ?? task.completionNote,
       holdReason: holdReason ?? task.holdReason,
       attachmentUrl: attachmentUrl ?? task.attachmentUrl,
+      assignedToId: task.isUnassigned ? (effectiveStaffId ?? task.assignedToId) : task.assignedToId,
+      assignedToName: task.isUnassigned ? staffName : task.assignedToName,
     );
 
     // Save locally immediately for offline persistence
@@ -378,6 +380,10 @@ class MobileOfficeTaskService {
           if (attachmentUrl != null) updates['attachment_url'] = attachmentUrl;
         } else if (OfficeTaskStatus.isHoldStatus(newStatus)) {
           if (holdReason != null) updates['hold_reason'] = holdReason;
+        }
+        if (task.isUnassigned && (effectiveStaffId != null || SupabaseService.currentUser?.id != null)) {
+          updates['assigned_to_id'] = effectiveStaffId ?? SupabaseService.currentUser?.id;
+          updates['assigned_to_name'] = staffName;
         }
 
         await _client.from('tasks').update(updates).eq('id', task.id);
@@ -465,6 +471,23 @@ class MobileOfficeTaskService {
           : 'Assigned/Reassigned from ${task.assignedToName} to ${newStaffName.trim()}',
     });
 
+    return updated;
+  }
+
+  /// Atomically claim and start a task using DB row lock (`FOR UPDATE`)
+  static Future<OfficeTask> claimAndStartTask(
+    OfficeTask task, {
+    String? remarks,
+  }) async {
+    final res = await _client.rpc(
+      'claim_and_start_central_task',
+      params: {
+        'p_task_id': task.id,
+        if (remarks != null && remarks.trim().isNotEmpty) 'p_remarks': remarks.trim(),
+      },
+    );
+    final updated = OfficeTask.fromMap(Map<String, dynamic>.from(res as Map));
+    await AppDatabase.upsertOfficeTask(updated);
     return updated;
   }
 

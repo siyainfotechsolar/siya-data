@@ -397,7 +397,7 @@
     <h1 class="app-title">SIYA ONE</h1>
     <p class="app-subtitle">Official Android Application for Staff & Field Operations</p>
     <div class="badges">
-      <span class="badge badge-version" id="versionBadge">Version 1.0.63</span>
+      <span class="badge badge-version" id="versionBadge">Version 1.0.64</span>
       <span class="badge badge-status">● Production Release</span>
     </div>
   </div>
@@ -405,7 +405,7 @@
   <!-- Download & Details Card -->
   <div class="release-card">
     <!-- Primary APK Download -->
-    <a href="https://raw.githubusercontent.com/siyainfotechsolar/siya-data/main/docs/siya-solar-v1.0.63.apk" download="siya-solar-v1.0.63.apk"
+    <a href="https://raw.githubusercontent.com/siyainfotechsolar/siya-data/main/docs/siya-solar-v1.0.64.apk" download="siya-solar-v1.0.64.apk"
       class="btn-download-primary" id="primaryDownloadBtn">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
         stroke-linecap="round" stroke-linejoin="round">
@@ -413,7 +413,7 @@
         <polyline points="7 10 12 15 17 10" />
         <line x1="12" y1="15" x2="12" y2="3" />
       </svg>
-      <span id="btnText">DOWNLOAD APK (v1.0.63)</span>
+      <span id="btnText">DOWNLOAD APK (v1.0.64)</span>
     </a>
 
     <!-- Secondary GitHub Release Link -->
@@ -443,7 +443,7 @@
         </div>
       </div>
       <div class="qr-box" id="qrCodeContainer" aria-label="QR Code for APK Download"></div>
-      <p class="qr-caption" id="qrCaption">Scan with your Android phone camera to download <strong>v1.0.63 APK</strong>
+      <p class="qr-caption" id="qrCaption">Scan with your Android phone camera to download <strong>v1.0.64 APK</strong>
         directly.</p>
       <div class="qr-actions">
         <button type="button" class="qr-action-btn" id="copyQrUrlBtn" onclick="copyCurrentQrLink()">📋 Copy
@@ -456,7 +456,7 @@
     <div class="meta-grid">
       <div class="meta-box">
         <div class="meta-label">Version</div>
-        <div class="meta-value" id="metaVersion">1.0.63 (Build 64)</div>
+        <div class="meta-value" id="metaVersion">1.0.64 (Build 65)</div>
       </div>
       <div class="meta-box">
         <div class="meta-label">Release Date</div>
@@ -475,12 +475,12 @@
     <!-- What's New -->
     <div class="changelog-section">
       <div class="changelog-title">
-        <span>✨</span> Highlights in v1.0.63
+        <span>✨</span> Highlights in v1.0.64
       </div>
       <ul class="changelog-list" id="changelogList">
-        <li><strong>☀️ Tata / Solar System Kit Expansion</strong> — Automatically expands Solar &amp; Tata system kits (e.g. <code>tata 3.5kw kit</code>) into <strong>6 Solar Panels + 1 Inverter</strong> per unit while keeping Earthing &amp; LA kits in Other Materials.</li>
-        <li><strong>📊 Accurate Material Category Counts</strong> — Correctly groups real-world item names &amp; spellings across <strong>Solar Panels, Inverters, ACDB / DCDB, Cables, GI Structure &amp; Other Materials</strong>.</li>
-        <li><strong>🔄 Individual + Bulk Outward Net of Returns</strong> — Combines Individual and Bulk Material Outwards without duplicate counting, excludes cancelled entries, and subtracts confirmed material returns.</li>
+        <li><strong>📋 Central Task Manager for All Staff</strong> — Pending work from all 10 SIYA ONE modules (PM Surya Ghar, Documents, Loan, MSEDCL, Net Meter, Follow-up, Payment, Material, Installation &amp; Other Office Work) in one shared dashboard.</li>
+        <li><strong>🔒 Atomic Task Claim &amp; Start Lock</strong> — When a Staff member clicks Start, it locks exclusively with <strong>Task Taken By</strong> &amp; <strong>Start Time</strong> and shows as <strong>In Progress</strong> to others.</li>
+        <li><strong>📎 Proof Upload &amp; Auto-Completion</strong> — Upload Photo/PDF proof when completing tasks and enjoy automatic task completion when underlying module work finishes.</li>
       </ul>
     </div>
 
@@ -502,13 +502,13 @@
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
   <script>
     const REPO = 'siyainfotechsolar/siya-data';
-    const DIRECT_APK = 'https://raw.githubusercontent.com/siyainfotechsolar/siya-data/main/docs/siya-solar-v1.0.63.apk';
+    const DIRECT_APK = 'https://raw.githubusercontent.com/siyainfotechsolar/siya-data/main/docs/siya-solar-v1.0.64.apk';
     const PAGE_URL = 'https://siyainfotechsolar.github.io/siya-data/';
 
     const primaryBtn = document.getElementById('primaryDownloadBtn');
     if (primaryBtn) {
       primaryBtn.href = DIRECT_APK;
-      primaryBtn.setAttribute('download', 'siya-solar-v1.0.63.apk');
+      primaryBtn.setAttribute('download', 'siya-solar-v1.0.64.apk');
     }
 
     let qrMode = 'apk';
@@ -526,7 +526,7 @@
       if (caption) {
         caption.innerHTML = qrMode === 'page'
           ? 'Scan to open the <strong>SIYA ONE App Download Page</strong> on your phone.'
-          : 'Scan with your Android phone camera to download <strong>v1.0.63 APK</strong> directly.';
+          : 'Scan with your Android phone camera to download <strong>v1.0.64 APK</strong> directly.';
       }
 
       if (typeof qrcode === 'function') {
@@ -593,7 +593,7 @@
           URL.revokeObjectURL(url);
           const a = document.createElement('a');
           a.href = canvas.toDataURL('image/png');
-          a.download = 'siya-one-v1.0.63-qr.png';
+          a.download = 'siya-one-v1.0.64-qr.png';
           a.click();
         };
         img.src = url;

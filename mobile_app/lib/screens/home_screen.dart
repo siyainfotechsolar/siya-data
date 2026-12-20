@@ -79,11 +79,6 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
     return role == 'sales' || role == 'sales_person';
   }
 
-  bool get _isAdmin {
-    final role = (_userProfile?['role'] as String? ?? '').toLowerCase();
-    return role == 'admin' || role == 'super_admin' || role == 'owner';
-  }
-
   String? get _currentProfileId =>
       _userProfile?['id']?.toString() ?? SupabaseService.currentUser?.id;
 
@@ -943,7 +938,11 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
                           onTap: () => SafeNav.push(
                             context,
                             MaterialPageRoute(
-                              builder: (_) => MyTasksScreen(initialSiteType: _selectedSiteType, initialTabIndex: 0),
+                              builder: (_) => MyTasksScreen(
+                                showOnlyMine: false,
+                                initialSiteType: _selectedSiteType,
+                                initialTabIndex: 0,
+                              ),
                             ),
                             cooldownKey: 'pending_tasks',
                           ),
@@ -986,7 +985,11 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
                           onTap: () => SafeNav.push(
                             context,
                             MaterialPageRoute(
-                              builder: (_) => MyTasksScreen(initialSiteType: _selectedSiteType, initialTabIndex: 1),
+                              builder: (_) => MyTasksScreen(
+                                showOnlyMine: false,
+                                initialSiteType: _selectedSiteType,
+                                initialTabIndex: 1,
+                              ),
                             ),
                             cooldownKey: 'completed_tasks',
                           ),
@@ -1197,12 +1200,12 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
                     _buildModuleTile(
                       icon: Icons.assignment_ind_rounded,
                       iconColor: const Color(0xFF6366F1),
-                      title: _isAdmin ? 'Central Task Manager ($_selectedSiteType)' : 'My Tasks ($_selectedSiteType)',
+                      title: 'Central Task Manager ($_selectedSiteType)',
                       onTap: () => SafeNav.push(
                         context,
                         MaterialPageRoute(
                           builder: (_) => MyTasksScreen(
-                            showOnlyMine: !_isAdmin,
+                            showOnlyMine: false,
                             initialSiteType: _selectedSiteType,
                           ),
                         ),

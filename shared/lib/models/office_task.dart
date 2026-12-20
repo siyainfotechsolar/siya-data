@@ -335,6 +335,24 @@ class OfficeTask {
           assignedToName.trim().toLowerCase() == 'unassigned');
   bool get hasAttachment => attachmentUrl != null && attachmentUrl!.trim().isNotEmpty;
 
+  /// Returns true if [userId] / [userName] matches the staff member who holds this task.
+  bool isAssignedToUser(String? userId, String? userName) {
+    if (isUnassigned) return false;
+    if (userId != null && userId.isNotEmpty && assignedToId == userId) {
+      return true;
+    }
+    if (userName != null && userName.trim().isNotEmpty) {
+      return assignedToName.trim().toLowerCase() == userName.trim().toLowerCase();
+    }
+    return false;
+  }
+
+  /// True when another staff member has claimed this task (prevents conflicting updates).
+  bool isTakenByOther(String? userId, String? userName, {bool isAdmin = false}) {
+    if (isAdmin || isUnassigned || isCompleted) return false;
+    return !isAssignedToUser(userId, userName);
+  }
+
   String get displayStatus {
     if (isOverdue) return OfficeTaskStatus.overdue;
     return OfficeTaskStatus.normalize(status);
