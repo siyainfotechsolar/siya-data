@@ -59,14 +59,62 @@ class OfficeTaskService {
     return _client.storage.from('customer-documents').getPublicUrl(storagePath);
   }
 
+  /// Synchronize pending work from all SIYA ONE modules into `public.tasks`
+  static Future<Map<String, dynamic>> syncCentralTasks() async {
+    try {
+      final res = await _client.rpc('sync_central_tasks');
+      if (res is Map) {
+        return Map<String, dynamic>.from(res);
+      }
+      return {};
+    } catch (e, stack) {
+      debugPrint('Error syncing central tasks: $e\n$stack');
+      return {};
+    }
+  }
+
+  /// Trigger idempotent daily due-date / overdue notifications
+  static Future<int> notifyDueAndOverdueTasks() async {
+    try {
+      final res = await _client.rpc('notify_due_and_overdue_tasks');
+      return (res as num?)?.toInt() ?? 0;
+    } catch (e, stack) {
+      debugPrint('Error sending due/overdue alerts: $e\n$stack');
+      return 0;
+    }
+  }
+
+  /// Fetch full aggregated KPI, Module-wise, and Staff-wise summary (uncapped)
+  static Future<CentralTaskDashboardSummary> fetchDashboardSummary({
+    String? staffId,
+  }) async {
+    try {
+      final res = await _client.rpc(
+        'get_central_task_dashboard_summary',
+        params: {if (staffId != null && staffId.isNotEmpty) 'p_staff_id': staffId},
+      );
+      if (res is Map) {
+        return CentralTaskDashboardSummary.fromMap(
+          Map<String, dynamic>.from(res),
+        );
+      }
+    } catch (e, stack) {
+      debugPrint('Error fetching central task summary RPC: $e\n$stack');
+    }
+    final all = await fetchTasks(limit: 1000);
+    return CentralTaskDashboardSummary.fromTasks(all);
+  }
+
   /// Create a new Office Task and assign to an Office Staff member
   static Future<OfficeTask> createTask({
     String? customerId,
     required String customerName,
     required String consumerNo,
     String? village,
+    String? customerMobile,
     required String title,
     required String taskType,
+    String? sourceModule,
     String? description,
     String priority = OfficeTaskPriority.normal,
     DateTime? dueDate,
@@ -77,19 +125,28 @@ class OfficeTaskService {
     try {
       final currentUser = SupabaseService.currentUser;
       final createdByName = currentUser?.email?.split('@').first ?? 'Admin';
+      final effectiveModule = (sourceModule != null && sourceModule.trim().isNotEmpty)
+          ? sourceModule.trim()
+          : CentralTaskModule.inferFromTaskType(taskType);
 
       final taskData = {
         'customer_id': customerId,
         'customer_name': customerName.trim(),
         'consumer_no': consumerNo.trim(),
         'village': village?.trim(),
+        if (customerMobile != null && customerMobile.trim().isNotEmpty)
+          'customer_mobile': customerMobile.trim(),
         'title': title.trim(),
         'task_type': taskType,
+        'source_module': effectiveModule,
+        'source_table': 'manual',
+        'is_auto_synced': false,
         'description': description?.trim(),
         'priority': priority,
         'status': OfficeTaskStatus.pending,
         'due_date': dueDate?.toIso8601String().split('T').first,
-        'assigned_to_id': assignedToId,
+        'assigned_to_id':
+            (assignedToId != null && assignedToId.trim().isNotEmpty) ? assignedToId : null,
         'assigned_to_name': assignedToName.trim(),
         'created_by': currentUser?.id,
         'created_by_name': createdByName,
@@ -126,23 +183,38 @@ class OfficeTaskService {
   /// Fetch tasks with filters
   static Future<List<OfficeTask>> fetchTasks({
     String? staffName,
+    String? staffId,
+    String? sourceModule,
     String? status,
     String? taskType,
     String? searchQuery,
     String? village,
     DateTime? date,
-    int limit = 150,
+    int limit = 500,
   }) async {
     try {
-      var query = _client.from('tasks').select();
+      dynamic query = _client.from('tasks').select();
+
+      if (sourceModule != null && sourceModule != 'ALL' && sourceModule.isNotEmpty) {
+        query = query.eq('source_module', sourceModule);
+      }
 
       if (status != null && status != 'ALL' && status.isNotEmpty) {
-        query = query.eq('status', status);
+        if (OfficeTaskStatus.isHoldStatus(status)) {
+          query = query.inFilter('status', ['Hold', 'On Hold']);
+        } else if (status == OfficeTaskStatus.overdue) {
+          final todayStr = DateTime.now().toIso8601String().split('T').first;
+          query = query.neq('status', OfficeTaskStatus.completed).lt('due_date', todayStr);
+        } else {
+          query = query.eq('status', status);
+        }
       }
       if (taskType != null && taskType != 'ALL' && taskType.isNotEmpty) {
         query = query.eq('task_type', taskType);
       }
-      if (staffName != null && staffName != 'ALL' && staffName.isNotEmpty) {
+      if (staffId != null && staffId.isNotEmpty && staffName != null && staffName != 'ALL' && staffName.isNotEmpty) {
+        query = query.or('assigned_to_id.eq.$staffId,assigned_to_name.eq.$staffName');
+      } else if (staffName != null && staffName != 'ALL' && staffName.isNotEmpty) {
         query = query.eq('assigned_to_name', staffName);
       }
       if (village != null && village != 'ALL' && village.isNotEmpty) {
@@ -153,7 +225,10 @@ class OfficeTaskService {
         query = query.eq('due_date', dateStr);
       }
 
-      final res = await query.order('created_at', ascending: false).limit(limit);
+      final res = await query
+          .order('is_auto_synced', ascending: true)
+          .order('updated_at', ascending: false)
+          .limit(limit);
       var list = (res as List).map((m) => OfficeTask.fromMap(m)).toList();
 
       if (searchQuery != null && searchQuery.trim().isNotEmpty) {
@@ -162,7 +237,9 @@ class OfficeTaskService {
           return t.title.toLowerCase().contains(q) ||
               t.customerName.toLowerCase().contains(q) ||
               t.consumerNo.toLowerCase().contains(q) ||
+              (t.customerMobile?.toLowerCase().contains(q) ?? false) ||
               (t.village?.toLowerCase().contains(q) ?? false) ||
+              t.sourceModule.toLowerCase().contains(q) ||
               t.assignedToName.toLowerCase().contains(q);
         }).toList();
       }
@@ -196,9 +273,11 @@ class OfficeTaskService {
         updates['started_at'] = now.toIso8601String();
       } else if (newStatus == OfficeTaskStatus.completed) {
         updates['completed_at'] = now.toIso8601String();
+        updates['completed_by'] = SupabaseService.currentUser?.id;
+        updates['completed_by_name'] = staffName;
         if (completionNote != null) updates['completion_note'] = completionNote;
         if (attachmentUrl != null) updates['attachment_url'] = attachmentUrl;
-      } else if (newStatus == OfficeTaskStatus.hold) {
+      } else if (OfficeTaskStatus.isHoldStatus(newStatus)) {
         if (holdReason != null) updates['hold_reason'] = holdReason;
       }
 

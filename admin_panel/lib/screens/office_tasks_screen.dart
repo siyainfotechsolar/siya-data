@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/office_task.dart';
 import '../services/office_task_service.dart';
+import '../services/supabase_service.dart';
 import '../widgets/create_office_task_dialog.dart';
 import '../widgets/office_staff_work_log_dialog.dart';
 import '../utils/responsive.dart';
@@ -16,9 +17,13 @@ class OfficeTasksScreen extends StatefulWidget {
 
 class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
   List<OfficeTask> _tasks = [];
+  CentralTaskDashboardSummary _summary = const CentralTaskDashboardSummary();
   List<Map<String, String>> _staffMembers = [];
   bool _isLoading = true;
+  bool _isSyncing = false;
+  bool _isAdmin = true;
 
+  String _selectedModule = 'ALL';
   String _selectedStatus = 'ALL';
   String _selectedTaskType = 'ALL';
   String _selectedStaff = 'ALL';
@@ -29,7 +34,7 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
   @override
   void initState() {
     super.initState();
-    _loadData();
+    _initAndLoad();
   }
 
   @override
@@ -38,13 +43,31 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
     super.dispose();
   }
 
+  Future<void> _initAndLoad() async {
+    try {
+      final uid = SupabaseService.currentUser?.id;
+      if (uid != null) {
+        final profile = await SupabaseService.client
+            .from('profiles')
+            .select('role')
+            .eq('id', uid)
+            .maybeSingle();
+        final role = (profile?['role']?.toString() ?? 'admin').toLowerCase();
+        _isAdmin = role == 'admin' || role == 'super_admin' || role == 'owner';
+      }
+    } catch (_) {}
+    await _loadData();
+  }
+
   Future<void> _loadData() async {
-    setState(() => _isLoading = true);
+    if (mounted) setState(() => _isLoading = true);
     final results = await Future.wait([
+      OfficeTaskService.fetchDashboardSummary(),
       OfficeTaskService.fetchTasks(
+        sourceModule: _selectedModule,
         status: _selectedStatus,
         taskType: _selectedTaskType,
-        staffName: _selectedStaff,
+        staffName: _isAdmin ? _selectedStaff : null,
         village: _selectedVillage,
         searchQuery: _searchQuery,
       ),
@@ -53,10 +76,31 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
 
     if (mounted) {
       setState(() {
-        _tasks = results[0] as List<OfficeTask>;
-        _staffMembers = results[1] as List<Map<String, String>>;
+        _summary = results[0] as CentralTaskDashboardSummary;
+        _tasks = results[1] as List<OfficeTask>;
+        _staffMembers = results[2] as List<Map<String, String>>;
         _isLoading = false;
       });
+    }
+  }
+
+  Future<void> _handleSyncModules() async {
+    setState(() => _isSyncing = true);
+    final syncRes = await OfficeTaskService.syncCentralTasks();
+    final alertCount = await OfficeTaskService.notifyDueAndOverdueTasks();
+    await _loadData();
+    if (mounted) {
+      setState(() => _isSyncing = false);
+      final processed = syncRes['processed'] ?? 0;
+      final completed = syncRes['auto_completed'] ?? 0;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Synced modules: $processed updated, $completed auto-completed${alertCount > 0 ? ", $alertCount due alerts sent" : ""}.',
+          ),
+          backgroundColor: const Color(0xFF059669),
+        ),
+      );
     }
   }
 
@@ -70,12 +114,6 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
     villages.sort();
     return ['ALL', ...villages];
   }
-
-  int get _totalCount => _tasks.length;
-  int get _pendingCount => _tasks.where((t) => t.isPending || t.isInProgress).length;
-  int get _todayCount => _tasks.where((t) => t.isDueToday).length;
-  int get _overdueCount => _tasks.where((t) => t.isOverdue).length;
-  int get _completedCount => _tasks.where((t) => t.isCompleted).length;
 
   Future<void> _openCreateTaskDialog() async {
     final created = await showDialog<OfficeTask>(
@@ -95,6 +133,7 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
   }
 
   Future<void> _showReassignDialog(OfficeTask task) async {
+    if (!_isAdmin) return;
     String? chosenStaffId;
     String? chosenStaffName;
     final reasonController = TextEditingController();
@@ -117,19 +156,26 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
             children: [
               const Icon(Icons.swap_horiz_rounded, color: Color(0xFF2563EB), size: 24),
               const SizedBox(width: 8),
-              Text('Reassign Task: ${task.title}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              Expanded(
+                child: Text(
+                  task.isUnassigned ? 'Assign Task: ${task.title}' : 'Reassign Task: ${task.title}',
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+              ),
             ],
           ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Text('Module: ${task.sourceModule}', style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
+              const SizedBox(height: 4),
               Text('Currently Assigned To: ${task.assignedToName}', style: const TextStyle(fontWeight: FontWeight.w600)),
               const SizedBox(height: 14),
               DropdownButtonFormField<String>(
                 value: chosenStaffId,
                 decoration: const InputDecoration(
-                  labelText: 'Reassign To (Active Office Staff) *',
+                  labelText: 'Assign To (Active Office Staff) *',
                   border: OutlineInputBorder(),
                   prefixIcon: Icon(Icons.person_pin_rounded),
                 ),
@@ -153,8 +199,8 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
               TextField(
                 controller: reasonController,
                 decoration: const InputDecoration(
-                  labelText: 'Reassignment Reason / Note',
-                  hintText: 'e.g. Staff on leave, balancing workload',
+                  labelText: 'Assignment / Reassignment Note',
+                  hintText: 'e.g. Priority follow-up / workload balance',
                   border: OutlineInputBorder(),
                 ),
               ),
@@ -167,7 +213,7 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
             ),
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Confirm Reassign'),
+              child: const Text('Confirm Assignment'),
             ),
           ],
         ),
@@ -180,13 +226,13 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
           task: task,
           newStaffId: chosenStaffId ?? '',
           newStaffName: chosenStaffName!,
-          reason: reasonController.text.trim(),
+          reason: reasonController.text.trim().isEmpty ? null : reasonController.text.trim(),
         );
         _loadData();
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Task reassigned to $chosenStaffName!'),
+              content: Text('Task assigned to $chosenStaffName!'),
               backgroundColor: const Color(0xFF059669),
             ),
           );
@@ -194,7 +240,7 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Reassign error: $e'), backgroundColor: Colors.red),
+            SnackBar(content: Text('Assignment error: $e'), backgroundColor: Colors.red),
           );
         }
       }
@@ -202,7 +248,10 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
   }
 
   Future<void> _showStatusUpdateDialog(OfficeTask task) async {
-    String selectedStatus = task.status;
+    String selectedStatus = OfficeTaskStatus.normalize(task.status);
+    if (!OfficeTaskStatus.all.contains(selectedStatus)) {
+      selectedStatus = OfficeTaskStatus.pending;
+    }
     final noteController = TextEditingController();
 
     final confirmed = await showDialog<bool>(
@@ -210,7 +259,7 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Text('Update Task Status: ${task.title}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          title: Text('Update Status: ${task.title}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -235,7 +284,9 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
                 decoration: InputDecoration(
                   labelText: selectedStatus == OfficeTaskStatus.completed
                       ? 'Completion Note'
-                      : (selectedStatus == OfficeTaskStatus.hold ? 'Hold Reason' : 'Remarks / Note'),
+                      : (OfficeTaskStatus.isHoldStatus(selectedStatus)
+                          ? 'On Hold Reason'
+                          : 'Remarks / Note'),
                   border: const OutlineInputBorder(),
                 ),
               ),
@@ -290,7 +341,7 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
           newStatus: selectedStatus,
           remarks: noteController.text.trim(),
           completionNote: selectedStatus == OfficeTaskStatus.completed ? noteController.text.trim() : null,
-          holdReason: selectedStatus == OfficeTaskStatus.hold ? noteController.text.trim() : null,
+          holdReason: OfficeTaskStatus.isHoldStatus(selectedStatus) ? noteController.text.trim() : null,
           staffName: task.assignedToName,
           staffId: task.assignedToId,
         );
@@ -320,6 +371,27 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
     );
   }
 
+  void _clearAllFilters() {
+    setState(() {
+      _selectedModule = 'ALL';
+      _selectedStatus = 'ALL';
+      _selectedTaskType = 'ALL';
+      _selectedStaff = 'ALL';
+      _selectedVillage = 'ALL';
+      _searchQuery = '';
+      _searchController.clear();
+    });
+    _loadData();
+  }
+
+  bool get _hasActiveFilters =>
+      _selectedModule != 'ALL' ||
+      _selectedStatus != 'ALL' ||
+      _selectedTaskType != 'ALL' ||
+      _selectedStaff != 'ALL' ||
+      _selectedVillage != 'ALL' ||
+      _searchQuery.isNotEmpty;
+
   @override
   Widget build(BuildContext context) {
     final dateFormat = DateFormat('dd MMM yyyy');
@@ -333,7 +405,11 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                isMobile ? 'Office Tasks' : 'Office Staff Task Management',
+                isMobile
+                    ? 'Central Task Manager'
+                    : (_isAdmin
+                        ? 'SIYA ONE Central Task Manager'
+                        : 'My Assigned Office Tasks'),
                 style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
                 overflow: TextOverflow.ellipsis,
               ),
@@ -341,12 +417,24 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
           ],
         ),
         actions: [
+          if (_isSyncing)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 12),
+              child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+            )
+          else
+            OutlinedButton.icon(
+              onPressed: _handleSyncModules,
+              icon: const Icon(Icons.sync_rounded, size: 17),
+              label: Text(isMobile ? 'Sync' : 'Sync Modules'),
+            ),
+          const SizedBox(width: 6),
           IconButton(
             icon: const Icon(Icons.refresh),
             tooltip: 'Refresh',
             onPressed: _loadData,
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
           FilledButton.icon(
             style: FilledButton.styleFrom(
               backgroundColor: const Color(0xFF059669),
@@ -361,601 +449,809 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
       ),
       body: Column(
         children: [
-          // 1. KPI Metric Summary Cards
-          Padding(
-            padding: EdgeInsets.all(isMobile ? 8.0 : 16.0),
-            child: isMobile
-                ? Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      SizedBox(
-                        width: (MediaQuery.of(context).size.width - 40) / 2,
-                        child: _buildKpiCard('Total', '$_totalCount', const Color(0xFF2563EB), Icons.assignment_rounded),
-                      ),
-                      SizedBox(
-                        width: (MediaQuery.of(context).size.width - 40) / 2,
-                        child: _buildKpiCard('Pending', '$_pendingCount', const Color(0xFFD97706), Icons.pending_actions_rounded),
-                      ),
-                      SizedBox(
-                        width: (MediaQuery.of(context).size.width - 40) / 2,
-                        child: _buildKpiCard('Due Today', '$_todayCount', const Color(0xFF4F46E5), Icons.today_rounded),
-                      ),
-                      SizedBox(
-                        width: (MediaQuery.of(context).size.width - 40) / 2,
-                        child: _buildKpiCard('Overdue', '$_overdueCount', const Color(0xFFDC2626), Icons.warning_rounded),
-                      ),
-                    ],
-                  )
-                : Row(
-                    children: [
-                      _buildKpiCard('Total Tasks', '$_totalCount', const Color(0xFF2563EB), Icons.assignment_rounded),
-                      const SizedBox(width: 12),
-                      _buildKpiCard('Pending', '$_pendingCount', const Color(0xFFD97706), Icons.pending_actions_rounded),
-                      const SizedBox(width: 12),
-                      _buildKpiCard('Due Today', '$_todayCount', const Color(0xFF4F46E5), Icons.today_rounded),
-                      const SizedBox(width: 12),
-                      _buildKpiCard('Overdue', '$_overdueCount', const Color(0xFFDC2626), Icons.warning_rounded),
-                      const SizedBox(width: 12),
-                      _buildKpiCard('Completed', '$_completedCount', const Color(0xFF059669), Icons.task_alt_rounded),
-                    ],
-                  ),
-          ),
-
-          // 2. Filters & Search Bar
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: isMobile ? 8.0 : 16.0),
-            child: Card(
-              elevation: 0,
-              color: Colors.grey.shade50,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-                side: BorderSide(color: Colors.grey.shade200),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(12.0),
-                child: isMobile
-                    ? Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          TextField(
-                            controller: _searchController,
-                            onChanged: (v) {
-                              _searchQuery = v;
+          Expanded(
+            child: CustomScrollView(
+              slivers: [
+                // 1. KPI Summary Strip
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(isMobile ? 8 : 16, isMobile ? 8 : 14, isMobile ? 8 : 16, 8),
+                    child: Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: [
+                        _buildKpiTile(
+                          _isAdmin ? 'Total Pending' : 'My Pending',
+                          '${_summary.openTasks}',
+                          const Color(0xFFD97706),
+                          Icons.pending_actions_rounded,
+                          selected: _selectedStatus == OfficeTaskStatus.pending,
+                          onTap: () {
+                            setState(() => _selectedStatus = OfficeTaskStatus.pending);
+                            _loadData();
+                          },
+                        ),
+                        _buildKpiTile(
+                          'In Progress',
+                          '${_summary.inProgressTasks}',
+                          const Color(0xFF2563EB),
+                          Icons.autorenew_rounded,
+                          selected: _selectedStatus == OfficeTaskStatus.inProgress,
+                          onTap: () {
+                            setState(() => _selectedStatus = OfficeTaskStatus.inProgress);
+                            _loadData();
+                          },
+                        ),
+                        _buildKpiTile(
+                          'Overdue',
+                          '${_summary.overdueTasks}',
+                          const Color(0xFFDC2626),
+                          Icons.warning_rounded,
+                          selected: _selectedStatus == OfficeTaskStatus.overdue,
+                          onTap: () {
+                            setState(() => _selectedStatus = OfficeTaskStatus.overdue);
+                            _loadData();
+                          },
+                        ),
+                        _buildKpiTile(
+                          'On Hold',
+                          '${_summary.onHoldTasks}',
+                          const Color(0xFFB45309),
+                          Icons.pause_circle_outline_rounded,
+                          selected: _selectedStatus == OfficeTaskStatus.onHold,
+                          onTap: () {
+                            setState(() => _selectedStatus = OfficeTaskStatus.onHold);
+                            _loadData();
+                          },
+                        ),
+                        _buildKpiTile(
+                          'Completed',
+                          '${_summary.completedTasks}',
+                          const Color(0xFF059669),
+                          Icons.task_alt_rounded,
+                          selected: _selectedStatus == OfficeTaskStatus.completed,
+                          onTap: () {
+                            setState(() => _selectedStatus = OfficeTaskStatus.completed);
+                            _loadData();
+                          },
+                        ),
+                        if (_isAdmin)
+                          _buildKpiTile(
+                            'Unassigned',
+                            '${_summary.unassignedTasks}',
+                            const Color(0xFF7C3AED),
+                            Icons.person_off_rounded,
+                            selected: _selectedStaff == 'Unassigned',
+                            onTap: () {
+                              setState(() {
+                                _selectedStaff = 'Unassigned';
+                                _selectedStatus = 'ALL';
+                              });
                               _loadData();
                             },
-                            decoration: InputDecoration(
-                              hintText: 'Search customer, staff, task...',
-                              prefixIcon: const Icon(Icons.search, size: 18),
-                              suffixIcon: _searchQuery.isNotEmpty
-                                  ? IconButton(
-                                      icon: const Icon(Icons.clear, size: 16),
-                                      onPressed: () {
-                                        _searchController.clear();
-                                        _searchQuery = '';
-                                        _loadData();
-                                      },
-                                    )
-                                  : null,
-                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                              isDense: true,
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                // 2. Module-wise Pending Summary
+                SliverToBoxAdapter(
+                  child: _buildModuleSummaryStrip(isMobile),
+                ),
+
+                // 3. Staff-wise Work Summary (Admin only)
+                if (_isAdmin && _summary.staffSummary.isNotEmpty)
+                  SliverToBoxAdapter(
+                    child: _buildStaffSummaryStrip(isMobile),
+                  ),
+
+                // 4. Filters & Search Bar
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: isMobile ? 8 : 16, vertical: 6),
+                    child: Card(
+                      elevation: 0,
+                      color: Colors.grey.shade50,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        side: BorderSide(color: Colors.grey.shade200),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Wrap(
+                          spacing: 10,
+                          runSpacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            SizedBox(
+                              width: isMobile ? double.infinity : 250,
+                              child: TextField(
+                                controller: _searchController,
+                                onChanged: (v) {
+                                  _searchQuery = v;
+                                  _loadData();
+                                },
+                                decoration: InputDecoration(
+                                  hintText: 'Search customer, mobile, consumer, task...',
+                                  prefixIcon: const Icon(Icons.search, size: 18),
+                                  suffixIcon: _searchQuery.isNotEmpty
+                                      ? IconButton(
+                                          icon: const Icon(Icons.clear, size: 16),
+                                          onPressed: () {
+                                            _searchController.clear();
+                                            _searchQuery = '';
+                                            _loadData();
+                                          },
+                                        )
+                                      : null,
+                                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                                  contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                  isDense: true,
+                                ),
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: DropdownButtonFormField<String>(
-                                  value: _selectedStatus,
-                                  isExpanded: true,
-                                  decoration: InputDecoration(
-                                    labelText: 'Status',
-                                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                    isDense: true,
-                                  ),
-                                  items: [
-                                    const DropdownMenuItem(value: 'ALL', child: Text('All')),
-                                    ...OfficeTaskStatus.all.map((s) => DropdownMenuItem(value: s, child: Text(s))),
-                                  ],
-                                  onChanged: (v) {
-                                    if (v != null) {
-                                      setState(() => _selectedStatus = v);
-                                      _loadData();
-                                    }
-                                  },
+                            DropdownButton<String>(
+                              value: _selectedModule,
+                              items: [
+                                const DropdownMenuItem(value: 'ALL', child: Text('All Modules (10)')),
+                                ...CentralTaskModule.all.map(
+                                  (m) => DropdownMenuItem(value: m, child: Text(m)),
                                 ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: DropdownButtonFormField<String>(
-                                  value: _selectedStaff,
-                                  isExpanded: true,
-                                  decoration: InputDecoration(
-                                    labelText: 'Staff',
-                                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                    isDense: true,
+                              ],
+                              onChanged: (v) {
+                                if (v != null) {
+                                  setState(() => _selectedModule = v);
+                                  _loadData();
+                                }
+                              },
+                            ),
+                            if (_isAdmin)
+                              DropdownButton<String>(
+                                value: _selectedStaff,
+                                items: [
+                                  const DropdownMenuItem(value: 'ALL', child: Text('All Staff')),
+                                  const DropdownMenuItem(value: 'Unassigned', child: Text('Unassigned Only')),
+                                  ..._staffMembers.map(
+                                    (s) => DropdownMenuItem(
+                                      value: s['name'],
+                                      child: Text(s['name'] ?? ''),
+                                    ),
                                   ),
-                                  items: [
-                                    const DropdownMenuItem(value: 'ALL', child: Text('All Staff')),
-                                    ..._staffMembers.map((s) => DropdownMenuItem(value: s['name'], child: Text(s['name'] ?? ''))),
-                                  ],
-                                  onChanged: (v) {
-                                    if (v != null) {
-                                      setState(() => _selectedStaff = v);
-                                      _loadData();
-                                    }
-                                  },
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      )
-                    : Wrap(
-                  spacing: 10,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    // Search box
-                    SizedBox(
-                      width: 260,
-                      child: TextField(
-                        controller: _searchController,
-                        onChanged: (v) {
-                          _searchQuery = v;
-                          _loadData();
-                        },
-                        decoration: InputDecoration(
-                          hintText: 'Search customer, consumer no, task, staff...',
-                          prefixIcon: const Icon(Icons.search, size: 18),
-                          suffixIcon: _searchQuery.isNotEmpty
-                              ? IconButton(
-                                  icon: const Icon(Icons.clear, size: 16),
-                                  onPressed: () {
-                                    _searchController.clear();
-                                    _searchQuery = '';
+                                ],
+                                onChanged: (v) {
+                                  if (v != null) {
+                                    setState(() => _selectedStaff = v);
                                     _loadData();
-                                  },
-                                )
-                              : null,
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                          isDense: true,
+                                  }
+                                },
+                              ),
+                            DropdownButton<String>(
+                              value: _selectedStatus,
+                              items: [
+                                const DropdownMenuItem(value: 'ALL', child: Text('All Statuses')),
+                                ...OfficeTaskStatus.filterStatuses.map(
+                                  (s) => DropdownMenuItem(value: s, child: Text(s)),
+                                ),
+                              ],
+                              onChanged: (v) {
+                                if (v != null) {
+                                  setState(() => _selectedStatus = v);
+                                  _loadData();
+                                }
+                              },
+                            ),
+                            DropdownButton<String>(
+                              value: _selectedTaskType,
+                              items: [
+                                const DropdownMenuItem(value: 'ALL', child: Text('All Task Types')),
+                                ...OfficeTaskType.all.map(
+                                  (t) => DropdownMenuItem(value: t, child: Text(t)),
+                                ),
+                              ],
+                              onChanged: (v) {
+                                if (v != null) {
+                                  setState(() => _selectedTaskType = v);
+                                  _loadData();
+                                }
+                              },
+                            ),
+                            DropdownButton<String>(
+                              value: _distinctVillages.contains(_selectedVillage) ? _selectedVillage : 'ALL',
+                              items: _distinctVillages
+                                  .map((vg) => DropdownMenuItem(value: vg, child: Text(vg == 'ALL' ? 'All Villages' : vg)))
+                                  .toList(),
+                              onChanged: (v) {
+                                if (v != null) {
+                                  setState(() => _selectedVillage = v);
+                                  _loadData();
+                                }
+                              },
+                            ),
+                            if (_hasActiveFilters)
+                              ActionChip(
+                                avatar: const Icon(Icons.filter_alt_off_rounded, size: 16),
+                                label: const Text('Clear'),
+                                onPressed: _clearAllFilters,
+                              ),
+                          ],
                         ),
                       ),
                     ),
-
-                    // Staff Filter
-                    DropdownButton<String>(
-                      value: _selectedStaff,
-                      hint: const Text('Staff'),
-                      items: [
-                        const DropdownMenuItem(value: 'ALL', child: Text('All Staff')),
-                        ..._staffMembers.map((s) => DropdownMenuItem(value: s['name'], child: Text(s['name'] ?? ''))),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) {
-                          setState(() => _selectedStaff = v);
-                          _loadData();
-                        }
-                      },
-                    ),
-
-                    // Task Type Filter
-                    DropdownButton<String>(
-                      value: _selectedTaskType,
-                      hint: const Text('Task Type'),
-                      items: [
-                        const DropdownMenuItem(value: 'ALL', child: Text('All Task Types')),
-                        ...OfficeTaskType.all.map((t) => DropdownMenuItem(value: t, child: Text(t))),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) {
-                          setState(() => _selectedTaskType = v);
-                          _loadData();
-                        }
-                      },
-                    ),
-
-                    // Status Filter
-                    DropdownButton<String>(
-                      value: _selectedStatus,
-                      hint: const Text('Status'),
-                      items: [
-                        const DropdownMenuItem(value: 'ALL', child: Text('All Statuses')),
-                        ...OfficeTaskStatus.all.map((s) => DropdownMenuItem(value: s, child: Text(s))),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) {
-                          setState(() => _selectedStatus = v);
-                          _loadData();
-                        }
-                      },
-                    ),
-
-                    // Village Filter
-                    DropdownButton<String>(
-                      value: _selectedVillage,
-                      hint: const Text('Village'),
-                      items: _distinctVillages.map((vg) => DropdownMenuItem(value: vg, child: Text(vg == 'ALL' ? 'All Villages' : vg))).toList(),
-                      onChanged: (v) {
-                        if (v != null) {
-                          setState(() => _selectedVillage = v);
-                          _loadData();
-                        }
-                      },
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
 
-          // 3. Tasks Table
-          Expanded(
-            child: _isLoading
-                ? const Center(child: CircularProgressIndicator())
-                : _tasks.isEmpty
-                    ? Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(Icons.assignment_turned_in_outlined, size: 48, color: Colors.grey.shade400),
-                            const SizedBox(height: 12),
-                            const Text(
-                              'No Office Staff Tasks Found',
-                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                            ),
-                            const SizedBox(height: 4),
-                            const Text(
-                              'Click "+ Create Task" to assign work to active office staff.',
-                              style: TextStyle(color: Colors.grey, fontSize: 13),
-                            ),
-                          ],
-                        ),
-                      )
-                    : isMobile
-                        ? _buildMobileTaskCards(context, dateFormat)
-                        : SingleChildScrollView(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                        child: Card(
-                          elevation: 1,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                // 5. Tasks Table / List
+                if (_isLoading)
+                  const SliverFillRemaining(
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                else if (_tasks.isEmpty)
+                  SliverFillRemaining(
+                    child: Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.assignment_turned_in_outlined, size: 48, color: Colors.grey.shade400),
+                          const SizedBox(height: 12),
+                          const Text(
+                            'No Tasks Matching Current Filters',
+                            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            _hasActiveFilters
+                                ? 'Clear filters or click "Sync Modules" to pull latest pending module work.'
+                                : 'Click "Sync Modules" or "+ Create Task" to get started.',
+                            style: const TextStyle(color: Colors.grey, fontSize: 13),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                else if (isMobile)
+                  SliverPadding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    sliver: SliverList.separated(
+                      itemCount: _tasks.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 8),
+                      itemBuilder: (ctx, idx) => _buildMobileTaskCard(_tasks[idx], dateFormat),
+                    ),
+                  )
+                else
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                      child: Card(
+                        elevation: 1,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
                           child: DataTable(
                             headingRowColor: WidgetStateProperty.all(const Color(0xFFF8FAFC)),
                             columns: const [
-                              DataColumn(label: Text('Task', style: TextStyle(fontWeight: FontWeight.bold))),
-                              DataColumn(label: Text('Customer', style: TextStyle(fontWeight: FontWeight.bold))),
+                              DataColumn(label: Text('Module & Task', style: TextStyle(fontWeight: FontWeight.bold))),
+                              DataColumn(label: Text('Customer / Site', style: TextStyle(fontWeight: FontWeight.bold))),
                               DataColumn(label: Text('Assigned Staff', style: TextStyle(fontWeight: FontWeight.bold))),
                               DataColumn(label: Text('Due Date', style: TextStyle(fontWeight: FontWeight.bold))),
                               DataColumn(label: Text('Priority', style: TextStyle(fontWeight: FontWeight.bold))),
                               DataColumn(label: Text('Status', style: TextStyle(fontWeight: FontWeight.bold))),
                               DataColumn(label: Text('Actions', style: TextStyle(fontWeight: FontWeight.bold))),
                             ],
-                            rows: _tasks.map((t) {
-                              return DataRow(
-                                cells: [
-                                  // Task Column
-                                  DataCell(
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(OfficeTaskType.getIcon(t.taskType), size: 18, color: const Color(0xFF2563EB)),
-                                        const SizedBox(width: 8),
-                                        Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          mainAxisAlignment: MainAxisAlignment.center,
-                                          children: [
-                                            Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Text(t.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                                                if (t.attachmentUrl != null && t.attachmentUrl!.isNotEmpty) ...[
-                                                  const SizedBox(width: 6),
-                                                  Tooltip(
-                                                    message: 'Attached File (Click to view)',
-                                                    child: InkWell(
-                                                      onTap: () => launchUrl(Uri.parse(t.attachmentUrl!)),
-                                                      child: Container(
-                                                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                                        decoration: BoxDecoration(
-                                                          color: const Color(0xFFEFF6FF),
-                                                          borderRadius: BorderRadius.circular(4),
-                                                          border: Border.all(color: const Color(0xFFBFDBFE)),
-                                                        ),
-                                                        child: const Row(
-                                                          mainAxisSize: MainAxisSize.min,
-                                                          children: [
-                                                            Icon(Icons.attach_file_rounded, size: 11, color: Color(0xFF2563EB)),
-                                                            SizedBox(width: 2),
-                                                            Text('File', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF2563EB))),
-                                                          ],
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ],
-                                              ],
-                                            ),
-                                            Text(t.taskType, style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-
-                                  // Customer Column
-                                  DataCell(
-                                    Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                      children: [
-                                        Text(t.customerName, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                                        Text('${t.consumerNo}${t.village != null ? " • ${t.village}" : ""}', style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
-                                      ],
-                                    ),
-                                  ),
-
-                                  // Assigned Staff Column
-                                  DataCell(
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        const Icon(Icons.person_outline, size: 16, color: Color(0xFF059669)),
-                                        const SizedBox(width: 6),
-                                        Text(t.assignedToName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                                      ],
-                                    ),
-                                  ),
-
-                                  // Due Date Column
-                                  DataCell(
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        if (t.isOverdue)
-                                          const Icon(Icons.error_outline, color: Colors.red, size: 16)
-                                        else if (t.isDueToday)
-                                          const Icon(Icons.alarm, color: Colors.orange, size: 16),
-                                        if (t.isOverdue || t.isDueToday) const SizedBox(width: 4),
-                                        Text(
-                                          t.dueDate != null ? dateFormat.format(t.dueDate!) : 'No date',
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: (t.isOverdue || t.isDueToday) ? FontWeight.bold : FontWeight.normal,
-                                            color: t.isOverdue ? Colors.red : (t.isDueToday ? Colors.orange.shade800 : Colors.black87),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-
-                                  // Priority Column
-                                  DataCell(
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                      decoration: BoxDecoration(
-                                        color: t.priorityColor.withValues(alpha: 0.12),
-                                        borderRadius: BorderRadius.circular(6),
-                                        border: Border.all(color: t.priorityColor.withValues(alpha: 0.4)),
-                                      ),
-                                      child: Text(
-                                        t.priority,
-                                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: t.priorityColor),
-                                      ),
-                                    ),
-                                  ),
-
-                                  // Status Column
-                                  DataCell(
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                      decoration: BoxDecoration(
-                                        color: t.statusColor.withValues(alpha: 0.12),
-                                        borderRadius: BorderRadius.circular(6),
-                                        border: Border.all(color: t.statusColor.withValues(alpha: 0.4)),
-                                      ),
-                                      child: Text(
-                                        t.status.toUpperCase(),
-                                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: t.statusColor),
-                                      ),
-                                    ),
-                                  ),
-
-                                  // Actions Column
-                                  DataCell(
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        if (t.attachmentUrl != null && t.attachmentUrl!.isNotEmpty)
-                                          IconButton(
-                                            icon: const Icon(Icons.attach_file_rounded, size: 20),
-                                            tooltip: 'Open Attached Document',
-                                            color: const Color(0xFF2563EB),
-                                            onPressed: () => launchUrl(Uri.parse(t.attachmentUrl!)),
-                                          ),
-                                        IconButton(
-                                          icon: const Icon(Icons.swap_horiz_rounded, size: 20),
-                                          tooltip: 'Reassign Staff',
-                                          color: const Color(0xFF2563EB),
-                                          onPressed: () => _showReassignDialog(t),
-                                        ),
-                                        IconButton(
-                                          icon: const Icon(Icons.edit_note_rounded, size: 20),
-                                          tooltip: 'Update Status',
-                                          color: const Color(0xFF059669),
-                                          onPressed: () => _showStatusUpdateDialog(t),
-                                        ),
-                                        IconButton(
-                                          icon: const Icon(Icons.history_rounded, size: 20),
-                                          tooltip: 'View Work Log',
-                                          color: const Color(0xFF7E22CE),
-                                          onPressed: () => _showTaskWorkLog(t),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              );
-                            }).toList(),
+                            rows: _tasks.map((t) => _buildDataRow(t, dateFormat)).toList(),
                           ),
                         ),
                       ),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildKpiCard(String label, String value, Color color, IconData icon) {
-    return Expanded(
-      child: Card(
-        elevation: 0,
-        color: color.withValues(alpha: 0.08),
-        shape: RoundedRectangleBorder(
+  Widget _buildKpiTile(
+    String label,
+    String value,
+    Color color,
+    IconData icon, {
+    bool selected = false,
+    VoidCallback? onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        constraints: const BoxConstraints(minWidth: 145),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: selected ? color.withValues(alpha: 0.16) : color.withValues(alpha: 0.07),
           borderRadius: BorderRadius.circular(10),
-          side: BorderSide(color: color.withValues(alpha: 0.2)),
+          border: Border.all(color: selected ? color : color.withValues(alpha: 0.25), width: selected ? 1.5 : 1),
         ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Row(
-            children: [
-              Icon(icon, color: color, size: 26),
-              const SizedBox(width: 10),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(label, style: TextStyle(fontSize: 11, color: Colors.grey.shade700, fontWeight: FontWeight.w600)),
-                  Text(value, style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: color)),
-                ],
-              ),
-            ],
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: color, size: 22),
+            const SizedBox(width: 10),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: TextStyle(fontSize: 11, color: Colors.grey.shade800, fontWeight: FontWeight.w600)),
+                Text(value, style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: color)),
+              ],
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildMobileTaskCards(BuildContext context, DateFormat dateFormat) {
-    return ListView.separated(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-      itemCount: _tasks.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 8),
-      itemBuilder: (context, idx) {
-        final task = _tasks[idx];
-        Color statusColor = Colors.grey;
-        if (task.isPending) statusColor = const Color(0xFFD97706);
-        if (task.isInProgress) statusColor = const Color(0xFF2563EB);
-        if (task.isCompleted) statusColor = const Color(0xFF059669);
-        if (task.isHold) statusColor = Colors.orange.shade800;
-        if (task.isOverdue) statusColor = const Color(0xFFDC2626);
+  Widget _buildModuleSummaryStrip(bool isMobile) {
+    final Map<String, CentralTaskModuleStat> statMap = {
+      for (final m in _summary.moduleSummary) m.sourceModule: m,
+    };
 
-        return Card(
-          elevation: 1,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        task.title,
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: statusColor.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: statusColor.withValues(alpha: 0.4)),
-                      ),
-                      child: Text(
-                        task.status,
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: statusColor),
-                      ),
-                    ),
-                  ],
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: isMobile ? 8 : 16, vertical: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Text(
+                'MODULE-WISE PENDING WORK',
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF475569), letterSpacing: 0.5),
+              ),
+              const SizedBox(width: 8),
+              if (_selectedModule != 'ALL')
+                TextButton(
+                  onPressed: () {
+                    setState(() => _selectedModule = 'ALL');
+                    _loadData();
+                  },
+                  child: const Text('Show All Modules', style: TextStyle(fontSize: 11)),
                 ),
-                const SizedBox(height: 4),
-                if (task.customerName != null && task.customerName!.isNotEmpty) ...[
+            ],
+          ),
+          const SizedBox(height: 6),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: CentralTaskModule.all.map((mod) {
+                final st = statMap[mod] ?? CentralTaskModuleStat(sourceModule: mod);
+                final color = CentralTaskModule.getColor(mod);
+                final icon = CentralTaskModule.getIcon(mod);
+                final selected = _selectedModule == mod;
+
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: InkWell(
+                    onTap: () {
+                      setState(() {
+                        _selectedModule = selected ? 'ALL' : mod;
+                      });
+                      _loadData();
+                    },
+                    borderRadius: BorderRadius.circular(10),
+                    child: Container(
+                      width: 190,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: selected ? color.withValues(alpha: 0.14) : Colors.white,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: selected ? color : Colors.grey.shade200,
+                          width: selected ? 1.5 : 1,
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(icon, size: 16, color: color),
+                              const Spacer(),
+                              Text(
+                                '${st.openCount} Open',
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            mod,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Done: ${st.completedCount} • Overdue: ${st.overdueCount}',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              color: st.overdueCount > 0 ? const Color(0xFFDC2626) : Colors.grey.shade600,
+                              fontWeight: st.overdueCount > 0 ? FontWeight.w700 : FontWeight.normal,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStaffSummaryStrip(bool isMobile) {
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: isMobile ? 8 : 16, vertical: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'STAFF-WISE WORK SUMMARY',
+            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF475569), letterSpacing: 0.5),
+          ),
+          const SizedBox(height: 6),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: _summary.staffSummary.map((st) {
+                final selected = _selectedStaff == st.staffName;
+                final isUnassigned = st.staffName.toLowerCase() == 'unassigned';
+                final accent = isUnassigned ? const Color(0xFF7C3AED) : const Color(0xFF0F766E);
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: InkWell(
+                    onTap: () {
+                      setState(() {
+                        _selectedStaff = selected ? 'ALL' : st.staffName;
+                      });
+                      _loadData();
+                    },
+                    borderRadius: BorderRadius.circular(10),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: selected ? accent.withValues(alpha: 0.14) : Colors.white,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: selected ? accent : Colors.grey.shade200, width: selected ? 1.5 : 1),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            st.staffName,
+                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: accent),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            'Open: ${st.openCount} | In Prog: ${st.inProgressCount} | Overdue: ${st.overdueCount} | Done: ${st.completedCount}',
+                            style: TextStyle(fontSize: 10.5, color: Colors.grey.shade700),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  DataRow _buildDataRow(OfficeTask t, DateFormat dateFormat) {
+    final modColor = CentralTaskModule.getColor(t.sourceModule);
+    final statusBadgeColor = OfficeTaskStatus.getColor(t.displayStatus);
+
+    return DataRow(
+      cells: [
+        DataCell(
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 320),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
                   Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.person_outline, size: 12, color: Colors.grey.shade600),
-                      const SizedBox(width: 4),
-                      Expanded(child: Text(task.customerName!, style: TextStyle(fontSize: 12, color: Colors.grey.shade700), overflow: TextOverflow.ellipsis)),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: modColor.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          t.sourceModule,
+                          style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: modColor),
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: t.isAutoSynced ? const Color(0xFFE0F2FE) : const Color(0xFFF3E8FF),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          t.isAutoSynced ? 'AUTO' : 'MANUAL',
+                          style: TextStyle(
+                            fontSize: 9,
+                            fontWeight: FontWeight.w800,
+                            color: t.isAutoSynced ? const Color(0xFF0369A1) : const Color(0xFF7E22CE),
+                          ),
+                        ),
+                      ),
                     ],
                   ),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 3),
+                  Text(
+                    t.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                  ),
+                  if (t.moduleStatus != null && t.moduleStatus!.isNotEmpty)
+                    Text(
+                      'Module Status: ${t.moduleStatus}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                    ),
                 ],
-                Row(
-                  children: [
-                    Icon(Icons.assignment_ind_outlined, size: 12, color: Colors.grey.shade600),
-                    const SizedBox(width: 4),
-                    Text(task.assignedToName, style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
-                    const SizedBox(width: 12),
-                    if (task.dueDate != null) ...[
-                      Icon(
-                        task.isOverdue ? Icons.warning_amber_rounded : Icons.calendar_today_outlined,
-                        size: 12,
-                        color: task.isOverdue ? Colors.red : Colors.grey.shade600,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        dateFormat.format(task.dueDate!),
-                        style: TextStyle(fontSize: 12, color: task.isOverdue ? Colors.red : Colors.grey.shade700, fontWeight: task.isOverdue ? FontWeight.bold : FontWeight.normal),
-                      ),
-                    ],
-                  ],
+              ),
+            ),
+          ),
+        ),
+        DataCell(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(t.customerName, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+              Text(
+                '${t.consumerNo}${t.village != null && t.village!.isNotEmpty ? " • ${t.village}" : ""}',
+                style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+              ),
+            ],
+          ),
+        ),
+        DataCell(
+          InkWell(
+            onTap: _isAdmin ? () => _showReassignDialog(t) : null,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  t.isUnassigned ? Icons.person_add_alt_1_rounded : Icons.person_outline,
+                  size: 16,
+                  color: t.isUnassigned ? const Color(0xFF7C3AED) : const Color(0xFF059669),
                 ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    OutlinedButton.icon(
-                      icon: const Icon(Icons.update_rounded, size: 14),
-                      label: const Text('Update Status', style: TextStyle(fontSize: 12)),
-                      style: OutlinedButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      ),
-                      onPressed: () => _showStatusUpdateDialog(task),
-                    ),
-                    OutlinedButton.icon(
-                      icon: const Icon(Icons.history_rounded, size: 14),
-                      label: const Text('Work Log', style: TextStyle(fontSize: 12)),
-                      style: OutlinedButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      ),
-                      onPressed: () => _showTaskWorkLog(task),
-                    ),
-                    if (!task.isCompleted)
-                      OutlinedButton.icon(
-                        icon: const Icon(Icons.swap_horiz_rounded, size: 14),
-                        label: const Text('Reassign', style: TextStyle(fontSize: 12)),
-                        style: OutlinedButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                        ),
-                        onPressed: () => _showReassignDialog(task),
-                      ),
-                  ],
+                const SizedBox(width: 6),
+                Text(
+                  t.isUnassigned ? 'Assign Staff' : t.assignedToName,
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                    color: t.isUnassigned ? const Color(0xFF7C3AED) : Colors.black87,
+                    decoration: (_isAdmin && t.isUnassigned) ? TextDecoration.underline : null,
+                  ),
                 ),
               ],
             ),
           ),
-        );
-      },
+        ),
+        DataCell(
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (t.isOverdue)
+                const Icon(Icons.error_outline, color: Colors.red, size: 16)
+              else if (t.isDueToday)
+                const Icon(Icons.alarm, color: Colors.orange, size: 16),
+              if (t.isOverdue || t.isDueToday) const SizedBox(width: 4),
+              Text(
+                t.dueDate != null ? dateFormat.format(t.dueDate!) : 'No date',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: (t.isOverdue || t.isDueToday) ? FontWeight.bold : FontWeight.normal,
+                  color: t.isOverdue ? Colors.red : (t.isDueToday ? Colors.orange.shade800 : Colors.black87),
+                ),
+              ),
+            ],
+          ),
+        ),
+        DataCell(
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: t.priorityColor.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: t.priorityColor.withValues(alpha: 0.4)),
+            ),
+            child: Text(
+              t.priority,
+              style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: t.priorityColor),
+            ),
+          ),
+        ),
+        DataCell(
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: statusBadgeColor.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: statusBadgeColor.withValues(alpha: 0.4)),
+            ),
+            child: Text(
+              t.displayStatus.toUpperCase(),
+              style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: statusBadgeColor),
+            ),
+          ),
+        ),
+        DataCell(
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (t.attachmentUrl != null && t.attachmentUrl!.isNotEmpty)
+                IconButton(
+                  icon: const Icon(Icons.attach_file_rounded, size: 20),
+                  tooltip: 'Open Attached Document',
+                  color: const Color(0xFF2563EB),
+                  onPressed: () => launchUrl(Uri.parse(t.attachmentUrl!)),
+                ),
+              if (_isAdmin)
+                IconButton(
+                  icon: const Icon(Icons.swap_horiz_rounded, size: 20),
+                  tooltip: t.isUnassigned ? 'Assign Staff' : 'Reassign Staff',
+                  color: const Color(0xFF2563EB),
+                  onPressed: () => _showReassignDialog(t),
+                ),
+              IconButton(
+                icon: const Icon(Icons.edit_note_rounded, size: 20),
+                tooltip: 'Update Status / Remarks',
+                color: const Color(0xFF059669),
+                onPressed: () => _showStatusUpdateDialog(t),
+              ),
+              IconButton(
+                icon: const Icon(Icons.history_rounded, size: 20),
+                tooltip: 'View Work Log',
+                color: const Color(0xFF7E22CE),
+                onPressed: () => _showTaskWorkLog(t),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMobileTaskCard(OfficeTask task, DateFormat dateFormat) {
+    final modColor = CentralTaskModule.getColor(task.sourceModule);
+    final statusColor = OfficeTaskStatus.getColor(task.displayStatus);
+
+    return Card(
+      elevation: 1,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: modColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    task.sourceModule,
+                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: modColor),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: statusColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: statusColor.withValues(alpha: 0.4)),
+                  ),
+                  child: Text(
+                    task.displayStatus,
+                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: statusColor),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              task.title,
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+            ),
+            if (task.description != null && task.description!.isNotEmpty) ...[
+              const SizedBox(height: 3),
+              Text(
+                task.description!,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+              ),
+            ],
+            const SizedBox(height: 6),
+            Text(
+              '${task.customerName} (${task.consumerNo})${task.village != null && task.village!.isNotEmpty ? " • ${task.village}" : ""}',
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade800, fontWeight: FontWeight.w500),
+            ),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                Icon(Icons.assignment_ind_outlined, size: 13, color: Colors.grey.shade600),
+                const SizedBox(width: 4),
+                Text(task.assignedToName, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.grey.shade700)),
+                const SizedBox(width: 12),
+                if (task.dueDate != null) ...[
+                  Icon(
+                    task.isOverdue ? Icons.warning_amber_rounded : Icons.calendar_today_outlined,
+                    size: 13,
+                    color: task.isOverdue ? Colors.red : Colors.grey.shade600,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    dateFormat.format(task.dueDate!),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: task.isOverdue ? Colors.red : Colors.grey.shade700,
+                      fontWeight: task.isOverdue ? FontWeight.bold : FontWeight.normal,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.update_rounded, size: 14),
+                  label: const Text('Status', style: TextStyle(fontSize: 12)),
+                  style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+                  onPressed: () => _showStatusUpdateDialog(task),
+                ),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.history_rounded, size: 14),
+                  label: const Text('Log', style: TextStyle(fontSize: 12)),
+                  style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+                  onPressed: () => _showTaskWorkLog(task),
+                ),
+                if (_isAdmin && !task.isCompleted)
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.swap_horiz_rounded, size: 14),
+                    label: Text(task.isUnassigned ? 'Assign' : 'Reassign', style: const TextStyle(fontSize: 12)),
+                    style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+                    onPressed: () => _showReassignDialog(task),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

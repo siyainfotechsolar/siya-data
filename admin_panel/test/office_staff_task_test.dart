@@ -99,5 +99,53 @@ void main() {
       final futureTask = pastDue.copyWith(dueDate: DateTime.now().add(const Duration(days: 3)));
       expect(futureTask.isOverdue, isFalse);
     });
+
+    test('All 10 CentralTaskModule categories & On Hold / Unassigned helpers work accurately', () {
+      expect(CentralTaskModule.all.length, equals(10));
+      expect(CentralTaskModule.all, contains(CentralTaskModule.pmSuryaGharRegistrationPending));
+      expect(CentralTaskModule.all, contains(CentralTaskModule.customerDocumentsPending));
+      expect(CentralTaskModule.all, contains(CentralTaskModule.loanApplicationPending));
+      expect(CentralTaskModule.all, contains(CentralTaskModule.msedclApplicationPending));
+      expect(CentralTaskModule.all, contains(CentralTaskModule.netMeterWorkPending));
+      expect(CentralTaskModule.all, contains(CentralTaskModule.customerFollowUp));
+      expect(CentralTaskModule.all, contains(CentralTaskModule.paymentPending));
+      expect(CentralTaskModule.all, contains(CentralTaskModule.materialPending));
+      expect(CentralTaskModule.all, contains(CentralTaskModule.installationPending));
+      expect(CentralTaskModule.all, contains(CentralTaskModule.otherOfficeTasks));
+
+      final holdLegacy = OfficeTask(
+        id: 't-h1',
+        customerName: 'X',
+        consumerNo: '101',
+        title: 'Legacy Hold',
+        taskType: OfficeTaskType.generalOfficeWork,
+        status: OfficeTaskStatus.hold,
+        assignedToName: 'Unassigned',
+      );
+      expect(holdLegacy.isHold, isTrue);
+      expect(holdLegacy.isUnassigned, isTrue);
+      expect(holdLegacy.displayStatus, equals(OfficeTaskStatus.onHold));
+
+      final summary = CentralTaskDashboardSummary.fromTasks([
+        holdLegacy,
+        OfficeTask(
+          id: 't-m1',
+          customerName: 'Y',
+          consumerNo: '102',
+          title: 'Loan Task',
+          taskType: OfficeTaskType.loanDocument,
+          sourceModule: CentralTaskModule.loanApplicationPending,
+          status: OfficeTaskStatus.inProgress,
+          assignedToId: 'staff-1',
+          assignedToName: 'Avinash more',
+        ),
+      ]);
+      expect(summary.totalTasks, equals(2));
+      expect(summary.onHoldTasks, equals(1));
+      expect(summary.inProgressTasks, equals(1));
+      expect(summary.unassignedTasks, equals(1));
+      expect(summary.moduleSummary.length, equals(2));
+      expect(summary.staffSummary.length, equals(2));
+    });
   });
 }

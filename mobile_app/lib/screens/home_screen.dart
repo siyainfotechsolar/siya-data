@@ -79,6 +79,11 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
     return role == 'sales' || role == 'sales_person';
   }
 
+  bool get _isAdmin {
+    final role = (_userProfile?['role'] as String? ?? '').toLowerCase();
+    return role == 'admin' || role == 'super_admin' || role == 'owner';
+  }
+
   String? get _currentProfileId =>
       _userProfile?['id']?.toString() ?? SupabaseService.currentUser?.id;
 
@@ -1192,10 +1197,15 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
                     _buildModuleTile(
                       icon: Icons.assignment_ind_rounded,
                       iconColor: const Color(0xFF6366F1),
-                      title: 'My Tasks ($_selectedSiteType)',
+                      title: _isAdmin ? 'Central Task Manager ($_selectedSiteType)' : 'My Tasks ($_selectedSiteType)',
                       onTap: () => SafeNav.push(
                         context,
-                        MaterialPageRoute(builder: (_) => MyTasksScreen(initialSiteType: _selectedSiteType)),
+                        MaterialPageRoute(
+                          builder: (_) => MyTasksScreen(
+                            showOnlyMine: !_isAdmin,
+                            initialSiteType: _selectedSiteType,
+                          ),
+                        ),
                         cooldownKey: 'mod_my_tasks',
                       ),
                     ),

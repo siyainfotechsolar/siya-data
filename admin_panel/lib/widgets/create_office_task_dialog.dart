@@ -39,6 +39,7 @@ class _CreateOfficeTaskDialogState extends State<CreateOfficeTaskDialog> {
   final TextEditingController _descriptionController = TextEditingController();
 
   String _selectedTaskType = OfficeTaskType.customerCall;
+  String _selectedModule = CentralTaskModule.customerFollowUp;
   String _selectedPriority = OfficeTaskPriority.normal;
   DateTime _selectedDueDate = DateTime.now().add(const Duration(days: 1));
 
@@ -149,10 +150,15 @@ class _CreateOfficeTaskDialogState extends State<CreateOfficeTaskDialog> {
   Future<void> _handleSave() async {
     if (!_formKey.currentState!.validate()) return;
 
-    if (_selectedCustomer == null) {
+    final bool customerOptional =
+        _selectedModule == CentralTaskModule.otherOfficeTasks ||
+        _selectedTaskType == OfficeTaskType.generalOfficeWork ||
+        _selectedTaskType == OfficeTaskType.other;
+
+    if (_selectedCustomer == null && !customerOptional) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Please search and select a Customer.'),
+          content: Text('Please search and select a Customer (or choose General Office Work / Other Office Tasks).'),
           backgroundColor: Colors.orange,
         ),
       );
@@ -181,12 +187,14 @@ class _CreateOfficeTaskDialogState extends State<CreateOfficeTaskDialog> {
       }
 
       final task = await OfficeTaskService.createTask(
-        customerId: _selectedCustomer!.id,
-        customerName: _selectedCustomer!.name,
-        consumerNo: _selectedCustomer!.consumerNo,
-        village: _selectedCustomer!.address,
+        customerId: _selectedCustomer?.id,
+        customerName: _selectedCustomer?.name ?? 'General Office',
+        consumerNo: _selectedCustomer?.consumerNo ?? 'OFFICE',
+        village: _selectedCustomer?.address,
+        customerMobile: _selectedCustomer?.mobile,
         title: _titleController.text.trim(),
         taskType: _selectedTaskType,
+        sourceModule: _selectedModule,
         description: _descriptionController.text.trim(),
         priority: _selectedPriority,
         dueDate: _selectedDueDate,
@@ -253,10 +261,45 @@ class _CreateOfficeTaskDialogState extends State<CreateOfficeTaskDialog> {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                // 1. Customer Search & Select
+                // 1. Module Category
                 const Text(
-                  '1. CUSTOMER LINK *',
+                  '1. MODULE / WORK CATEGORY *',
                   style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF1E40AF)),
+                ),
+                const SizedBox(height: 6),
+                DropdownButtonFormField<String>(
+                  value: _selectedModule,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: 'Central Task Module *',
+                    prefixIcon: Icon(
+                      CentralTaskModule.getIcon(_selectedModule),
+                      color: CentralTaskModule.getColor(_selectedModule),
+                      size: 20,
+                    ),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  ),
+                  items: CentralTaskModule.all.map((m) {
+                    return DropdownMenuItem(
+                      value: m,
+                      child: Text(m, style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis),
+                    );
+                  }).toList(),
+                  onChanged: (val) {
+                    if (val != null) setState(() => _selectedModule = val);
+                  },
+                ),
+                const SizedBox(height: 14),
+
+                // 2. Customer Search & Select
+                Text(
+                  (_selectedModule == CentralTaskModule.otherOfficeTasks ||
+                          _selectedTaskType == OfficeTaskType.generalOfficeWork ||
+                          _selectedTaskType == OfficeTaskType.other)
+                      ? '2. CUSTOMER LINK (Optional for Other Office Tasks)'
+                      : '2. CUSTOMER LINK *',
+                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF1E40AF)),
                 ),
                 const SizedBox(height: 6),
                 if (_selectedCustomer != null)
@@ -373,6 +416,7 @@ class _CreateOfficeTaskDialogState extends State<CreateOfficeTaskDialog> {
                           if (val != null) {
                             setState(() {
                               _selectedTaskType = val;
+                              _selectedModule = CentralTaskModule.inferFromTaskType(val);
                               if (_selectedCustomer != null) {
                                 _titleController.text = '$val - ${_selectedCustomer!.name}';
                               } else {

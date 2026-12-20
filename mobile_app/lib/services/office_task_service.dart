@@ -60,14 +60,52 @@ class MobileOfficeTaskService {
     }
   }
 
+  /// Synchronize pending module work into Central Task Manager
+  static Future<Map<String, dynamic>> syncCentralTasks() async {
+    if (!ConnectivityService.isOnline) return {};
+    try {
+      final res = await _client.rpc('sync_central_tasks');
+      if (res is Map) return Map<String, dynamic>.from(res);
+      return {};
+    } catch (e, stack) {
+      debugPrint('Error syncing central tasks: $e\n$stack');
+      return {};
+    }
+  }
+
+  /// Fetch full role-aware Central Task summary (offline fallback computes from SQLite)
+  static Future<CentralTaskDashboardSummary> fetchDashboardSummary({
+    String? staffId,
+  }) async {
+    if (ConnectivityService.isOnline) {
+      try {
+        final res = await _client.rpc(
+          'get_central_task_dashboard_summary',
+          params: {if (staffId != null && staffId.isNotEmpty) 'p_staff_id': staffId},
+        );
+        if (res is Map) {
+          return CentralTaskDashboardSummary.fromMap(
+            Map<String, dynamic>.from(res),
+          );
+        }
+      } catch (e, stack) {
+        debugPrint('Central summary RPC failed, computing locally: $e\n$stack');
+      }
+    }
+    final cached = await AppDatabase.getCachedOfficeTasks(staffId: staffId);
+    return CentralTaskDashboardSummary.fromTasks(cached);
+  }
+
   /// Create a new Office Task (online with offline cache)
   static Future<OfficeTask> createTask({
     String? customerId,
     required String customerName,
     required String consumerNo,
     String? village,
+    String? customerMobile,
     required String title,
     required String taskType,
+    String? sourceModule,
     String? description,
     String priority = OfficeTaskPriority.normal,
     DateTime? dueDate,
@@ -78,14 +116,22 @@ class MobileOfficeTaskService {
     final currentUser = SupabaseService.currentUser;
     final createdByName = currentUser?.email?.split('@').first ?? 'Staff';
     final now = DateTime.now();
+    final effectiveModule = (sourceModule != null && sourceModule.trim().isNotEmpty)
+        ? sourceModule.trim()
+        : CentralTaskModule.inferFromTaskType(taskType);
 
     final taskData = {
       'customer_id': customerId,
       'customer_name': customerName.trim(),
       'consumer_no': consumerNo.trim(),
       'village': village?.trim(),
+      if (customerMobile != null && customerMobile.trim().isNotEmpty)
+        'customer_mobile': customerMobile.trim(),
       'title': title.trim(),
       'task_type': taskType,
+      'source_module': effectiveModule,
+      'source_table': 'manual',
+      'is_auto_synced': false,
       'description': description?.trim(),
       'priority': priority,
       'status': OfficeTaskStatus.pending,
@@ -169,17 +215,29 @@ class MobileOfficeTaskService {
   static Future<List<OfficeTask>> fetchTasks({
     String? staffName,
     String? staffId,
+    String? sourceModule,
     String? status,
     String? taskType,
     String? searchQuery,
-    int limit = 200,
+    int limit = 500,
   }) async {
     if (ConnectivityService.isOnline) {
       try {
-        var query = _client.from('tasks').select();
+        dynamic query = _client.from('tasks').select();
+
+        if (sourceModule != null && sourceModule != 'ALL' && sourceModule.isNotEmpty) {
+          query = query.eq('source_module', sourceModule);
+        }
 
         if (status != null && status != 'ALL' && status.isNotEmpty) {
-          query = query.eq('status', status);
+          if (OfficeTaskStatus.isHoldStatus(status)) {
+            query = query.inFilter('status', ['Hold', 'On Hold']);
+          } else if (status == OfficeTaskStatus.overdue) {
+            final todayStr = DateTime.now().toIso8601String().split('T').first;
+            query = query.neq('status', OfficeTaskStatus.completed).lt('due_date', todayStr);
+          } else {
+            query = query.eq('status', status);
+          }
         }
         if (taskType != null && taskType != 'ALL' && taskType.isNotEmpty) {
           query = query.eq('task_type', taskType);
@@ -190,7 +248,10 @@ class MobileOfficeTaskService {
           query = query.eq('assigned_to_name', staffName);
         }
 
-        final res = await query.order('created_at', ascending: false).limit(limit);
+        final res = await query
+            .order('is_auto_synced', ascending: true)
+            .order('updated_at', ascending: false)
+            .limit(limit);
         final list = (res as List).map((m) => OfficeTask.fromMap(m)).toList();
 
         // Update local SQLite cache
@@ -208,17 +269,26 @@ class MobileOfficeTaskService {
       staffId: staffId,
       status: status,
     );
-    return _filterTasksLocally(cached, searchQuery);
+    return _filterTasksLocally(cached, searchQuery, sourceModule: sourceModule);
   }
 
-  static List<OfficeTask> _filterTasksLocally(List<OfficeTask> list, String? query) {
-    if (query == null || query.trim().isEmpty) return list;
+  static List<OfficeTask> _filterTasksLocally(
+    List<OfficeTask> list,
+    String? query, {
+    String? sourceModule,
+  }) {
+    var result = list;
+    if (sourceModule != null && sourceModule != 'ALL' && sourceModule.isNotEmpty) {
+      result = result.where((t) => t.sourceModule == sourceModule).toList();
+    }
+    if (query == null || query.trim().isEmpty) return result;
     final q = query.toLowerCase().trim();
-    return list.where((t) {
+    return result.where((t) {
       return t.title.toLowerCase().contains(q) ||
           t.customerName.toLowerCase().contains(q) ||
           t.consumerNo.toLowerCase().contains(q) ||
           (t.village?.toLowerCase().contains(q) ?? false) ||
+          t.sourceModule.toLowerCase().contains(q) ||
           t.assignedToName.toLowerCase().contains(q);
     }).toList();
   }
@@ -306,7 +376,7 @@ class MobileOfficeTaskService {
           updates['completed_by_name'] = staffName;
           if (completionNote != null) updates['completion_note'] = completionNote;
           if (attachmentUrl != null) updates['attachment_url'] = attachmentUrl;
-        } else if (newStatus == OfficeTaskStatus.hold) {
+        } else if (OfficeTaskStatus.isHoldStatus(newStatus)) {
           if (holdReason != null) updates['hold_reason'] = holdReason;
         }
 
@@ -356,5 +426,62 @@ class MobileOfficeTaskService {
     }
 
     return updatedTask;
+  }
+
+  /// Admin: Assign or reassign a task to another active Office Staff member
+  static Future<OfficeTask> reassignTask({
+    required OfficeTask task,
+    required String newStaffId,
+    required String newStaffName,
+    String? reason,
+  }) async {
+    final currentUser = SupabaseService.currentUser;
+    final assignedByName = currentUser?.email?.split('@').first ?? 'Admin';
+    final now = DateTime.now();
+
+    final res = await _client
+        .from('tasks')
+        .update({
+          'assigned_to_id': newStaffId.trim().isEmpty ? null : newStaffId.trim(),
+          'assigned_to_name': newStaffName.trim(),
+          'updated_at': now.toIso8601String(),
+        })
+        .eq('id', task.id)
+        .select()
+        .single();
+
+    final updated = OfficeTask.fromMap(res);
+    await AppDatabase.upsertOfficeTask(updated);
+
+    await _client.from('task_assignments').insert({
+      'task_id': task.id,
+      'staff_id': newStaffId.trim().isEmpty ? null : newStaffId.trim(),
+      'staff_name': newStaffName.trim(),
+      'assigned_by': currentUser?.id,
+      'assigned_by_name': assignedByName,
+      'status': 'Reassigned',
+      'remarks': reason?.trim().isNotEmpty == true
+          ? reason!.trim()
+          : 'Assigned/Reassigned from ${task.assignedToName} to ${newStaffName.trim()}',
+    });
+
+    return updated;
+  }
+
+  /// Fetch work history logs for a task
+  static Future<List<TaskAssignment>> fetchTaskHistory(String taskId) async {
+    if (!ConnectivityService.isOnline) return [];
+    try {
+      final res = await _client
+          .from('task_assignments')
+          .select()
+          .eq('task_id', taskId)
+          .order('created_at', ascending: false)
+          .limit(30);
+      return (res as List).map((m) => TaskAssignment.fromMap(m)).toList();
+    } catch (e) {
+      debugPrint('Error fetching task history: $e');
+      return [];
+    }
   }
 }

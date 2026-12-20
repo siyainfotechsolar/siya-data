@@ -77,6 +77,59 @@ void main() {
       expect(map.containsKey('priority'), isTrue);
       expect(map.containsKey('status'), isTrue);
       expect(map.containsKey('assigned_to_name'), isTrue);
+      expect(map.containsKey('source_module'), isTrue);
+      expect(map.containsKey('is_auto_synced'), isTrue);
+
+      final sqlMap = task.toSqliteMap();
+      expect(sqlMap['is_auto_synced'], equals(0));
+    });
+
+    test('CentralTaskDashboardSummary counts Staff & Module stats accurately', () {
+      final yesterday = DateTime.now().subtract(const Duration(days: 1));
+      final tasks = [
+        OfficeTask(
+          id: 'c1',
+          customerName: 'A',
+          consumerNo: '1',
+          title: 'PM Reg',
+          taskType: OfficeTaskType.pmSuryaGhar,
+          sourceModule: CentralTaskModule.pmSuryaGharRegistrationPending,
+          status: OfficeTaskStatus.pending,
+          dueDate: yesterday,
+          assignedToName: 'Avinash more',
+        ),
+        OfficeTask(
+          id: 'c2',
+          customerName: 'B',
+          consumerNo: '2',
+          title: 'Docs',
+          taskType: OfficeTaskType.documentCollection,
+          sourceModule: CentralTaskModule.customerDocumentsPending,
+          status: OfficeTaskStatus.inProgress,
+          assignedToName: 'Avinash more',
+        ),
+        OfficeTask(
+          id: 'c3',
+          customerName: 'C',
+          consumerNo: '3',
+          title: 'Pay',
+          taskType: OfficeTaskType.paymentFollowUp,
+          sourceModule: CentralTaskModule.paymentPending,
+          status: OfficeTaskStatus.completed,
+          assignedToName: 'Admin',
+        ),
+      ];
+
+      final summary = CentralTaskDashboardSummary.fromTasks(tasks);
+      expect(summary.totalTasks, equals(3));
+      expect(summary.openTasks, equals(2));
+      expect(summary.pendingTasks, equals(1));
+      expect(summary.inProgressTasks, equals(1));
+      expect(summary.completedTasks, equals(1));
+      expect(summary.overdueTasks, equals(1));
+      expect(summary.moduleSummary.length, equals(3));
+      expect(summary.staffSummary.first.staffName, equals('Avinash more'));
+      expect(summary.staffSummary.first.openCount, equals(2));
     });
   });
 }

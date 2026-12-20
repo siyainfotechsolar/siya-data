@@ -81,7 +81,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     _NavItem(id: 'commissions', label: 'Commissions', icon: Icons.monetization_on_outlined, selectedIcon: Icons.monetization_on, isMainBottomNav: false, moduleKey: 'commission'),
     _NavItem(id: 'sales_commissions', label: 'Sales Person Commission', icon: Icons.price_check_outlined, selectedIcon: Icons.price_check, isMainBottomNav: false, moduleKey: 'sales_commission'),
     _NavItem(id: 'sub_vendors', label: 'Sub-Vendors', icon: Icons.engineering_outlined, selectedIcon: Icons.engineering, isMainBottomNav: false, moduleKey: 'sub_vendor'),
-    _NavItem(id: 'office_tasks', label: 'Office Tasks', icon: Icons.assignment_ind_outlined, selectedIcon: Icons.assignment_ind, isMainBottomNav: false, moduleKey: 'followup'),
+    _NavItem(id: 'office_tasks', label: 'Central Task Manager', icon: Icons.assignment_ind_outlined, selectedIcon: Icons.assignment_ind, isMainBottomNav: false, moduleKey: 'followup'),
     _NavItem(id: 'whatsapp', label: 'WhatsApp', icon: Icons.share_rounded, selectedIcon: Icons.share, isMainBottomNav: false, moduleKey: 'whatsapp'),
     _NavItem(id: 'leads', label: 'Leads', icon: Icons.leaderboard_outlined, selectedIcon: Icons.leaderboard, isMainBottomNav: false, moduleKey: 'leads'),
     _NavItem(id: 'import', label: 'Import', icon: Icons.upload_file_outlined, selectedIcon: Icons.upload_file, isMainBottomNav: false, moduleKey: 'import'),

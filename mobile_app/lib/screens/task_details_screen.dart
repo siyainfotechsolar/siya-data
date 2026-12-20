@@ -26,6 +26,7 @@ class TaskDetailsScreen extends StatefulWidget {
 class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
   late OfficeTask _task;
   bool _isProcessing = false;
+  bool _isAdmin = false;
   String? _staffName;
 
   @override
@@ -37,25 +38,28 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
   }
 
   Future<void> _resolveStaffName() async {
-    if (_staffName != null && _staffName!.trim().isNotEmpty) return;
     final user = SupabaseService.currentUser;
     if (user != null) {
       try {
         final profile = await SupabaseService.client
             .from('profiles')
-            .select('full_name')
+            .select('full_name, role')
             .eq('id', user.id)
             .maybeSingle();
         final name = profile?['full_name'] as String?;
+        final role = (profile?['role']?.toString() ?? 'staff').toLowerCase();
         if (mounted) {
           setState(() {
-            _staffName = (name != null && name.trim().isNotEmpty)
-                ? name.trim()
-                : (user.email?.split('@').first ?? 'Staff');
+            _isAdmin = role == 'admin' || role == 'super_admin' || role == 'owner';
+            if (_staffName == null || _staffName!.trim().isEmpty) {
+              _staffName = (name != null && name.trim().isNotEmpty)
+                  ? name.trim()
+                  : (user.email?.split('@').first ?? 'Staff');
+            }
           });
         }
       } catch (_) {
-        if (mounted) {
+        if (mounted && (_staffName == null || _staffName!.trim().isEmpty)) {
           setState(() {
             _staffName = user.email?.split('@').first ?? 'Staff';
           });
@@ -285,7 +289,7 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
         final reason = reasonController.text.trim();
         final updated = await MobileOfficeTaskService.updateTaskStatus(
           task: _task,
-          newStatus: OfficeTaskStatus.hold,
+          newStatus: OfficeTaskStatus.onHold,
           holdReason: reason,
           staffName: _effectiveStaffName,
           remarks: 'Task put on hold: $reason',
@@ -479,6 +483,14 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
             icon: const Icon(Icons.arrow_back),
             onPressed: () => Navigator.pop(context, _task),
           ),
+          actions: [
+            if (_isAdmin)
+              IconButton(
+                icon: const Icon(Icons.swap_horiz_rounded),
+                tooltip: _task.isUnassigned ? 'Assign Staff' : 'Reassign Staff',
+                onPressed: _handleReassignTask,
+              ),
+          ],
         ),
         body: _isProcessing
             ? const Center(child: CircularProgressIndicator())
@@ -502,7 +514,7 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
                     ],
 
                     // Hold Reason Banner (if on hold)
-                    if (_task.status == OfficeTaskStatus.hold &&
+                    if (_task.isHold &&
                         _task.holdReason != null &&
                         _task.holdReason!.isNotEmpty) ...[
                       _buildHoldBanner(),
@@ -556,10 +568,14 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
     } else if (_task.status == OfficeTaskStatus.completed) {
       statusBg = const Color(0xFFD1FAE5);
       statusFg = const Color(0xFF065F46);
-    } else if (_task.status == OfficeTaskStatus.hold) {
+    } else if (_task.isHold) {
       statusBg = const Color(0xFFF3E8FF);
       statusFg = const Color(0xFF6B21A8);
+    } else if (_task.isOverdue) {
+      statusBg = const Color(0xFFFEE2E2);
+      statusFg = const Color(0xFF991B1B);
     }
+    final modColor = CentralTaskModule.getColor(_task.sourceModule);
 
     return Card(
       elevation: 1,
@@ -610,7 +626,7 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
-                    _task.status,
+                    _task.displayStatus,
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
@@ -620,7 +636,46 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
                 ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
+
+            // Module Badge
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: modColor.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(CentralTaskModule.getIcon(_task.sourceModule), size: 13, color: modColor),
+                      const SizedBox(width: 4),
+                      Text(
+                        _task.sourceModule,
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: modColor),
+                      ),
+                    ],
+                  ),
+                ),
+                if (_task.moduleStatus != null && _task.moduleStatus!.isNotEmpty)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade100,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      'Module: ${_task.moduleStatus}',
+                      style: TextStyle(fontSize: 11, color: Colors.grey.shade700, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
 
             // Task Title
             Text(
@@ -1121,9 +1176,31 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
             ),
             const SizedBox(height: 10),
 
-            // Secondary row: [ Hold ] and [ Add Note ]
+            // Secondary row: [ Start ] / [ Hold ] / [ Add Note ]
             Row(
               children: [
+                if (!_task.isInProgress) ...[
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFF1D4ED8),
+                        side: const BorderSide(color: Color(0xFF93C5FD)),
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                      label: const Text(
+                        'In Prog',
+                        style: TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.bold),
+                      ),
+                      onPressed: _handleMarkInProgress,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 Expanded(
                   child: OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
@@ -1136,14 +1213,14 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
                     ),
                     icon: const Icon(Icons.pause_rounded, size: 18),
                     label: const Text(
-                      'Hold',
+                      'On Hold',
                       style: TextStyle(
-                          fontSize: 13, fontWeight: FontWeight.bold),
+                          fontSize: 12, fontWeight: FontWeight.bold),
                     ),
                     onPressed: _handleHoldTask,
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Expanded(
                   child: OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
@@ -1158,7 +1235,7 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
                     label: const Text(
                       'Add Note',
                       style: TextStyle(
-                          fontSize: 13, fontWeight: FontWeight.bold),
+                          fontSize: 12, fontWeight: FontWeight.bold),
                     ),
                     onPressed: _handleAddNote,
                   ),
@@ -1169,6 +1246,122 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _handleMarkInProgress() async {
+    setState(() => _isProcessing = true);
+    try {
+      final updated = await MobileOfficeTaskService.updateTaskStatus(
+        task: _task,
+        newStatus: OfficeTaskStatus.inProgress,
+        staffName: _effectiveStaffName,
+        remarks: 'Started work on task',
+      );
+      if (mounted) {
+        setState(() {
+          _task = updated;
+          _isProcessing = false;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Task marked In Progress.'),
+            backgroundColor: Color(0xFF2563EB),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isProcessing = false);
+        _showError('Failed to update task: $e');
+      }
+    }
+  }
+
+  Future<void> _handleReassignTask() async {
+    final staffList = await MobileOfficeTaskService.fetchActiveOfficeStaff();
+    if (!mounted || staffList.isEmpty) return;
+
+    String? selectedId = staffList.first['id'];
+    String? selectedName = staffList.first['name'];
+    final reasonController = TextEditingController();
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Assign / Reassign Staff'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                value: selectedId,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Office Staff *',
+                  border: OutlineInputBorder(),
+                ),
+                items: staffList.map((s) {
+                  return DropdownMenuItem(
+                    value: s['id'],
+                    child: Text('${s['name']} (${s['role']})'),
+                  );
+                }).toList(),
+                onChanged: (val) {
+                  if (val != null) {
+                    final match = staffList.firstWhere((s) => s['id'] == val);
+                    setDialogState(() {
+                      selectedId = val;
+                      selectedName = match['name'];
+                    });
+                  }
+                },
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: reasonController,
+                decoration: const InputDecoration(
+                  labelText: 'Assignment Note',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Confirm')),
+          ],
+        ),
+      ),
+    );
+
+    if (confirmed == true && selectedName != null) {
+      setState(() => _isProcessing = true);
+      try {
+        final updated = await MobileOfficeTaskService.reassignTask(
+          task: _task,
+          newStaffId: selectedId ?? '',
+          newStaffName: selectedName!,
+          reason: reasonController.text.trim(),
+        );
+        if (mounted) {
+          setState(() {
+            _task = updated;
+            _isProcessing = false;
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Task assigned to $selectedName'),
+              backgroundColor: const Color(0xFF059669),
+            ),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          setState(() => _isProcessing = false);
+          _showError('Reassignment failed: $e');
+        }
+      }
+    }
   }
 
   Widget _buildDetailRow(String label, String value,

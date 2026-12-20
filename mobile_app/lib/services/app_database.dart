@@ -190,7 +190,8 @@ class AppDatabase {
   ///   v5 — Added: completed_by and completed_by_name to cached_office_tasks
   ///   v6 — Added: loan_sanctioned_amount to consumer_records (raw_json field, no ALTER needed)
   ///   v7 — Added: site_type column and index to cached_consumer_records and cached_leads
-  static const int _dbVersion = 7;
+  ///   v8 — Added: Central Task Manager fields (source_module, sync_key, is_auto_synced, etc.) to cached_office_tasks
+  static const int _dbVersion = 8;
 
   static Database? _database;
   static Database? _testDatabase;
@@ -417,8 +418,15 @@ class AppDatabase {
         customer_name TEXT NOT NULL,
         consumer_no TEXT NOT NULL,
         village TEXT,
+        customer_mobile TEXT,
         title TEXT NOT NULL,
         task_type TEXT NOT NULL,
+        source_module TEXT NOT NULL DEFAULT 'Other Office Tasks',
+        source_table TEXT,
+        source_record_id TEXT,
+        sync_key TEXT,
+        is_auto_synced INTEGER NOT NULL DEFAULT 0,
+        module_status TEXT,
         description TEXT,
         priority TEXT NOT NULL,
         status TEXT NOT NULL,
@@ -434,6 +442,7 @@ class AppDatabase {
         completion_note TEXT,
         hold_reason TEXT,
         attachment_url TEXT,
+        last_synced_at TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       )
@@ -667,6 +676,29 @@ class AppDatabase {
       } catch (_) {}
       try {
         batch.execute('CREATE INDEX IF NOT EXISTS idx_cached_leads_site_type ON cached_leads(site_type)');
+      } catch (_) {}
+    }
+
+    // -------------------------------------------------------------------------
+    // v7 → v8: Central Task Manager fields on cached_office_tasks
+    // -------------------------------------------------------------------------
+    if (oldVersion < 8) {
+      for (final ddl in [
+        "ALTER TABLE cached_office_tasks ADD COLUMN source_module TEXT NOT NULL DEFAULT 'Other Office Tasks'",
+        'ALTER TABLE cached_office_tasks ADD COLUMN source_table TEXT',
+        'ALTER TABLE cached_office_tasks ADD COLUMN source_record_id TEXT',
+        'ALTER TABLE cached_office_tasks ADD COLUMN sync_key TEXT',
+        'ALTER TABLE cached_office_tasks ADD COLUMN is_auto_synced INTEGER NOT NULL DEFAULT 0',
+        'ALTER TABLE cached_office_tasks ADD COLUMN module_status TEXT',
+        'ALTER TABLE cached_office_tasks ADD COLUMN customer_mobile TEXT',
+        'ALTER TABLE cached_office_tasks ADD COLUMN last_synced_at TEXT',
+      ]) {
+        try {
+          batch.execute(ddl);
+        } catch (_) {}
+      }
+      try {
+        batch.execute('CREATE INDEX IF NOT EXISTS idx_cached_office_tasks_module ON cached_office_tasks(source_module)');
       } catch (_) {}
     }
 
@@ -1723,7 +1755,7 @@ class AppDatabase {
     for (final t in tasks) {
       batch.insert(
         'cached_office_tasks',
-        t.toMap(),
+        t.toSqliteMap(),
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
     }
@@ -1734,7 +1766,7 @@ class AppDatabase {
     final db = await database;
     await db.insert(
       'cached_office_tasks',
-      task.toMap(),
+      task.toSqliteMap(),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
   }
@@ -1763,7 +1795,7 @@ class AppDatabase {
     }
 
     if (onlyPending) {
-      whereClauses.add("status IN ('Pending', 'In Progress', 'Hold')");
+      whereClauses.add("status IN ('Pending', 'In Progress', 'Hold', 'On Hold')");
     } else if (onlyCompleted) {
       whereClauses.add("status = 'Completed'");
     } else if (status != null && status.isNotEmpty && status != 'ALL') {
