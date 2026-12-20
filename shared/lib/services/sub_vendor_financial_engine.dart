@@ -1434,10 +1434,13 @@ class SubVendorFinancialEngine {
     final code = (itemCode ?? '').trim().toLowerCase();
     final text = '$name $code'.trim();
 
-    if (cat == 'INVERTER' || cat == 'INVERTERS') {
+    if (cat == 'INVERTER' || cat == 'INVERTERS' || code.startsWith('mat-inv')) {
       return SubVendorMaterialBucket.inverters;
     }
-    if (cat == 'STRUCTURE' || cat == 'GI_STRUCTURE') {
+    if (cat == 'STRUCTURE' ||
+        cat == 'GI_STRUCTURE' ||
+        cat == 'GI_PIPE' ||
+        code.startsWith('mat-gi')) {
       return SubVendorMaterialBucket.giStructure;
     }
     if (cat == 'ACDB_DCDB' || cat == 'ACDB' || cat == 'DCDB') {
@@ -1447,51 +1450,84 @@ class SubVendorFinancialEngine {
       return SubVendorMaterialBucket.cables;
     }
 
-    // Specific keyword matching first so "Solar DC Cable" or "Solar Inverter"
-    // never fall into Solar Panels due to the word "Solar".
+    // 1. Inverters (including common field typos like "inveter" / "invertr")
     if (text.contains('inverter') ||
+        text.contains('inveter') ||
+        text.contains('invertr') ||
+        text.contains('invtr') ||
         text.contains('on-grid') ||
         text.contains('ongrid') ||
         text.contains('hybrid inv') ||
-        text.contains('mppt')) {
+        text.contains('mppt') ||
+        text.contains('ksolare') ||
+        text.contains('deye') ||
+        text.contains('growatt') ||
+        text.contains('goodwe') ||
+        text.contains('sungrow') ||
+        text.contains('solis')) {
       return SubVendorMaterialBucket.inverters;
     }
+
+    // 2. ACDB / DCDB Boxes
     if (text.contains('acdb') ||
         text.contains('dcdb') ||
+        text.contains('acdc') ||
+        text.contains('ac/dc') ||
+        text.contains('ac-dc') ||
         text.contains('distribution box') ||
         text.contains('combiner box') ||
         text.contains('ajb')) {
       return SubVendorMaterialBucket.acdbDcdb;
     }
-    if (text.contains('cable') ||
-        text.contains('wire') ||
-        text.contains('sq.mm') ||
-        text.contains('sqmm') ||
-        text.contains('core cu') ||
-        text.contains('core al') ||
-        text.contains('armoured')) {
+
+    // 3. Cables (exclude "cable tray" / "cable trey" hardware)
+    final isCableTray = text.contains('cable tray') || text.contains('cable trey');
+    if (!isCableTray &&
+        (text.contains('cable') ||
+            text.contains('wire') ||
+            text.contains('sq.mm') ||
+            text.contains('sqmm') ||
+            text.contains('core cu') ||
+            text.contains('core al') ||
+            text.contains('armoured'))) {
       return SubVendorMaterialBucket.cables;
     }
+
+    // 4. GI Structure (GI pipes, GP pipes, mounting structure)
     if (text.contains('structure') ||
         text.contains('mounting') ||
         text.contains('galvanized') ||
         text.contains('rafter') ||
         text.contains('purlin') ||
+        text.contains('gp pipe') ||
+        text.contains('gi pipe') ||
+        text.contains('apollo') ||
+        text.contains('appolo') ||
         text.contains('gi ') ||
         text.startsWith('gi-') ||
         text.contains(' gi')) {
       return SubVendorMaterialBucket.giStructure;
     }
+
+    // 5. Solar Panels (explicit category/code, panel/module keywords, or panel wattage/brand)
     if (cat == 'SOLAR_PANEL' ||
         cat == 'PANEL' ||
         cat == 'PANELS' ||
+        code.startsWith('mat-pan') ||
         text.contains('panel') ||
         text.contains('pv module') ||
         text.contains('solar module') ||
         text.contains('topcon') ||
         text.contains('mono perc') ||
+        text.contains('monoperc') ||
         text.contains('bifacial') ||
-        text.contains('photovoltaic')) {
+        text.contains('photovoltaic') ||
+        text.contains('waree') ||
+        text.contains('waaree') ||
+        text.contains('vikram solar') ||
+        text.contains('adani solar') ||
+        text.contains('goldi solar') ||
+        RegExp(r'\b[3-9]\d{2}\s*w[p]?\b').hasMatch(text)) {
       return SubVendorMaterialBucket.solarPanels;
     }
 

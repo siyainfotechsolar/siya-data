@@ -349,5 +349,67 @@ void main() {
       expect(countsB.acdbDcdb, equals(8.0));
       expect(countsB.inverters, equals(0.0));
     });
+
+    test('Classifies real-world production spellings, typos, and brand names accurately', () {
+      final prodOutwards = <SubVendorMaterialOutward>[
+        SubVendorMaterialOutward(
+          id: 'out-prod-1',
+          outwardNumber: 'OUT-P1',
+          vendorId: 'vnd-prod',
+          vendorName: 'Dhanshree solar',
+          outwardDate: DateTime(2026, 12, 10),
+          status: 'Active',
+          items: const [
+            SubVendorMaterialOutwardItem(id: 'p1', outwardId: 'out-prod-1', materialName: 'waree 540w', quantity: 48),
+            SubVendorMaterialOutwardItem(id: 'p2', outwardId: 'out-prod-1', materialName: 'waree 540w panel', quantity: 6),
+            SubVendorMaterialOutwardItem(id: 'p3', outwardId: 'out-prod-1', materialName: 'waree 585w panel', quantity: 6),
+            SubVendorMaterialOutwardItem(id: 'p4', outwardId: 'out-prod-1', materialName: 'polycab inveter 3.6kw', itemCode: 'MAT-OTH-018', quantity: 9),
+            SubVendorMaterialOutwardItem(id: 'p5', outwardId: 'out-prod-1', materialName: 'acdc-l&t', quantity: 8),
+            SubVendorMaterialOutwardItem(id: 'p6', outwardId: 'out-prod-1', materialName: 'ACDB', quantity: 1),
+            SubVendorMaterialOutwardItem(id: 'p7', outwardId: 'out-prod-1', materialName: 'Solar DC Cable 4 sq.mm (Polycab)', quantity: 500),
+            SubVendorMaterialOutwardItem(id: 'p8', outwardId: 'out-prod-1', materialName: 'ac wire 4sqmm polycab', quantity: 90),
+            SubVendorMaterialOutwardItem(id: 'p9', outwardId: 'out-prod-1', materialName: '16sqmm wire', quantity: 4),
+            SubVendorMaterialOutwardItem(id: 'p10', outwardId: 'out-prod-1', materialName: 'ss cable', quantity: 1),
+            SubVendorMaterialOutwardItem(id: 'p11', outwardId: 'out-prod-1', materialName: 'appolo gi pipe', quantity: 618.01),
+            SubVendorMaterialOutwardItem(id: 'p12', outwardId: 'out-prod-1', materialName: 'gp pipe', quantity: 913),
+            SubVendorMaterialOutwardItem(id: 'p13', outwardId: 'out-prod-1', materialName: 'cable trey', quantity: 5),
+            SubVendorMaterialOutwardItem(id: 'p14', outwardId: 'out-prod-1', materialName: 'flexbile 25mm', quantity: 300),
+            SubVendorMaterialOutwardItem(id: 'p15', outwardId: 'out-prod-1', materialName: '20mm pipe', quantity: 115),
+          ],
+        ),
+      ];
+      final prodSite = <VendorMaterialTransaction>[
+        VendorMaterialTransaction(
+          id: 'vmt-p1',
+          assignmentId: 'asg-p1',
+          vendorId: 'vnd-prod',
+          customerId: 'c-p1',
+          transactionType: 'ISSUE',
+          entryKind: 'ISSUE',
+          transactionDate: DateTime(2026, 12, 11),
+          itemName: 'tata 3.5kw kit',
+          itemCategory: 'SOLAR_PANEL',
+          quantity: 1,
+          unit: 'NOS',
+          unitRate: 0,
+          taxableAmount: 0,
+          gstAmount: 0,
+          totalAmount: 0,
+        ),
+      ];
+
+      final counts = SubVendorFinancialEngine.computeCumulativeMaterialQuantities(
+        siteMaterials: prodSite,
+        materialOutwards: prodOutwards,
+        vendorId: 'vnd-prod',
+        asOfDate: DateTime(2026, 12, 20),
+      );
+      expect(counts.solarPanels, equals(61.0));
+      expect(counts.inverters, equals(9.0));
+      expect(counts.acdbDcdb, equals(9.0));
+      expect(counts.cables, equals(595.0));
+      expect(counts.giStructure, equals(1531.01));
+      expect(counts.otherMaterials, equals(420.0));
+    });
   });
 }
