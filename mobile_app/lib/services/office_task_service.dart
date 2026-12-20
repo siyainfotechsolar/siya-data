@@ -243,9 +243,9 @@ class MobileOfficeTaskService {
           query = query.eq('task_type', taskType);
         }
         if (staffId != null && staffId.isNotEmpty && staffName != null && staffName != 'ALL' && staffName.isNotEmpty) {
-          query = query.or('assigned_to_id.eq.$staffId,assigned_to_name.eq.$staffName');
+          query = query.or('assigned_to_id.eq.$staffId,assigned_to_name.ilike.$staffName');
         } else if (staffName != null && staffName != 'ALL' && staffName.isNotEmpty) {
-          query = query.eq('assigned_to_name', staffName);
+          query = query.ilike('assigned_to_name', staffName);
         }
 
         final res = await query
