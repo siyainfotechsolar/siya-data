@@ -1390,6 +1390,11 @@ class _MsedclApplicationFormDialogState extends State<_MsedclApplicationFormDial
       _indemnityBondDetailsCtrl.text = e.indemnityBondDetails;
 
       _documents = List.from(e.documents);
+      for (final stdType in MsedclDocumentType.all) {
+        if (!_documents.any((d) => d.docType == stdType)) {
+          _documents.add(MsedclDocumentItem(docType: stdType));
+        }
+      }
 
       _newConsumerSignatureBase64 = e.newConsumerSignatureBase64;
       _oldConsumerSignatureBase64 = e.oldConsumerSignatureBase64;
@@ -2680,6 +2685,59 @@ class _MsedclApplicationFormDialogState extends State<_MsedclApplicationFormDial
             ],
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.only(top: 10, bottom: 4),
+          child: Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Annexure A Checklist & Uploaded Documents',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF0F3B7A)),
+                ),
+              ),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF0F3B7A),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                ),
+                onPressed: () async {
+                  final result = await FilePicker.platform.pickFiles(
+                    allowMultiple: true,
+                    type: FileType.custom,
+                    allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png', 'webp'],
+                    withData: true,
+                  );
+                  if (result == null || result.files.isEmpty) return;
+                  final added = <MsedclDocumentItem>[];
+                  for (final f in result.files) {
+                    Uint8List? bytes = f.bytes;
+                    if (bytes == null || bytes.isEmpty) continue;
+                    final ext = (f.extension ?? '').toLowerCase();
+                    if (ext != 'pdf' && bytes.lengthInBytes > 250 * 1024) {
+                      bytes = MsedclPdfService.compressImageForA4(bytes, maxDimension: 1400, quality: 80);
+                    }
+                    added.add(
+                      MsedclDocumentItem(
+                        docType: MsedclDocumentType.other,
+                        status: 'Received',
+                        fileName: f.name,
+                        fileBytesBase64: base64Encode(bytes),
+                        uploadedAt: DateTime.now(),
+                      ),
+                    );
+                  }
+                  if (added.isNotEmpty && mounted) {
+                    setState(() {
+                      _documents.insertAll(0, added);
+                    });
+                  }
+                },
+                icon: const Icon(Icons.add_to_photos_outlined, size: 16),
+                label: const Text('Add Multiple Docs', style: TextStyle(fontSize: 12)),
+              ),
+            ],
+          ),
+        ),
         Expanded(
           child: ListView.separated(
             padding: const EdgeInsets.symmetric(vertical: 6),
@@ -2695,7 +2753,14 @@ class _MsedclApplicationFormDialogState extends State<_MsedclApplicationFormDial
                         children: [
                           Icon(Icons.attach_file, size: 12, color: Colors.blue.shade700),
                           const SizedBox(width: 4),
-                          Text(doc.fileName!, style: TextStyle(color: Colors.blue.shade800, fontSize: 11)),
+                          Expanded(
+                            child: Text(
+                              doc.fileName!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: Colors.blue.shade800, fontSize: 11),
+                            ),
+                          ),
                           if (doc.fileBytes != null) ...[
                             const SizedBox(width: 6),
                             Text(

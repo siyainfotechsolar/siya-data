@@ -46,49 +46,12 @@ class QuotationStorageService {
       debugPrint('Error saving quotation locally: $e');
     }
 
-    // 2. Sync to Supabase in background
+    // 2. Sync to Supabase
     try {
       final client = Supabase.instance.client;
       final userId = client.auth.currentUser?.id;
 
-      // Upsert into customer_quotations
-      await client.from('customer_quotations').upsert({
-        'id': quotation.id,
-        'customer_id': quotation.customerId,
-        'consumer_no': quotation.consumerNo.trim(),
-        'quotation_no': quotation.quotationNo.trim(),
-        'customer_name': quotation.customerName.trim(),
-        'address': quotation.address,
-        'village_city': quotation.villageCity,
-        'district': quotation.district,
-        'mobile_no': quotation.mobileNo,
-        'system_capacity': quotation.systemCapacity,
-        'system_type': quotation.systemType,
-        'total_system_cost': quotation.totalSystemCost,
-        'gst_amount': quotation.gstAmount,
-        'grand_total': quotation.grandTotal,
-        'amount_in_words': quotation.amountInWords,
-        'bank_loan_amount': quotation.bankLoanAmount,
-        'customer_contribution': quotation.customerContribution,
-        'bank_name': quotation.bankName,
-        'branch': quotation.branch,
-        'account_no': quotation.accountNo,
-        'ifsc_code': quotation.ifscCode,
-        'account_type': quotation.accountType,
-        'upi_id': quotation.upiId,
-        'signatory_name': quotation.signatoryName,
-        'signatory_designation': quotation.signatoryDesignation,
-        'file_name': quotation.pdfFileName,
-        'file_url': quotation.fileUrl,
-        'metadata': {
-          'items': quotation.items,
-          'status': quotation.status,
-        },
-        'created_by': userId,
-        'created_at': quotation.createdAt.toUtc().toIso8601String(),
-      });
-
-      // Resolve customerId if missing
+      // Resolve customerId first if missing
       String? customerId = quotation.customerId;
       if (customerId == null || customerId.isEmpty) {
         try {
@@ -101,6 +64,66 @@ class QuotationStorageService {
             customerId = custRes.first['id']?.toString();
           }
         } catch (_) {}
+      }
+
+      final isUuid = RegExp(
+        r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+      ).hasMatch(quotation.id.trim());
+
+      // Sync into customer_quotations safely (match by quotation_no + consumer_no if id isn't UUID)
+      try {
+        final qPayload = <String, dynamic>{
+          if (isUuid) 'id': quotation.id.trim(),
+          'customer_id': customerId,
+          'consumer_no': quotation.consumerNo.trim(),
+          'quotation_no': quotation.quotationNo.trim(),
+          'customer_name': quotation.customerName.trim(),
+          'address': quotation.address,
+          'village_city': quotation.villageCity,
+          'district': quotation.district,
+          'mobile_no': quotation.mobileNo,
+          'system_capacity': quotation.systemCapacity,
+          'system_type': quotation.systemType,
+          'total_system_cost': quotation.totalSystemCost,
+          'gst_amount': quotation.gstAmount,
+          'grand_total': quotation.grandTotal,
+          'amount_in_words': quotation.amountInWords,
+          'bank_loan_amount': quotation.bankLoanAmount,
+          'customer_contribution': quotation.customerContribution,
+          'bank_name': quotation.bankName,
+          'branch': quotation.branch,
+          'account_no': quotation.accountNo,
+          'ifsc_code': quotation.ifscCode,
+          'account_type': quotation.accountType,
+          'upi_id': quotation.upiId,
+          'signatory_name': quotation.signatoryName,
+          'signatory_designation': quotation.signatoryDesignation,
+          'file_name': quotation.pdfFileName,
+          'file_url': quotation.fileUrl,
+          'metadata': {
+            'items': quotation.items,
+            'status': quotation.status,
+          },
+          'created_by': userId,
+          'created_at': quotation.createdAt.toUtc().toIso8601String(),
+        };
+        if (isUuid) {
+          await client.from('customer_quotations').upsert(qPayload);
+        } else {
+          final existingQ = await client
+              .from('customer_quotations')
+              .select('id')
+              .eq('quotation_no', quotation.quotationNo.trim())
+              .eq('consumer_no', quotation.consumerNo.trim())
+              .limit(1);
+          if (existingQ.isNotEmpty) {
+            await client.from('customer_quotations').update(qPayload).eq('id', existingQ.first['id']);
+          } else {
+            await client.from('customer_quotations').insert(qPayload);
+          }
+        }
+      } catch (e) {
+        debugPrint('Error syncing customer_quotations table: $e');
       }
 
       // Maintain in customer_documents for cross-visibility without duplicating

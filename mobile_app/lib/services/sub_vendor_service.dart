@@ -653,14 +653,15 @@ class SubVendorService {
       try {
         final pmRows = await client
             .from('pm_surya_ghar_registrations')
-            .select('customer_id, consumer_no, customer_name, system_capacity')
+            .select('customer_id, consumer_no, system_capacity, consumer_records(name)')
             .eq('sub_vendor_id', subVendorId)
             .eq('is_active', true);
         for (final raw in (pmRows as List<dynamic>)) {
           final m = Map<String, dynamic>.from(raw as Map);
           final cid = m['customer_id']?.toString() ?? '';
           final cno = m['consumer_no']?.toString().trim() ?? '';
-          final cname = m['customer_name']?.toString().trim() ?? '';
+          final crMap = m['consumer_records'] is Map ? m['consumer_records'] as Map : null;
+          final cname = crMap?['name']?.toString().trim() ?? '';
           final cap = m['system_capacity']?.toString().trim() ?? '';
           if (cid.isNotEmpty) {
             customerIds.add(cid);
@@ -814,14 +815,15 @@ class SubVendorService {
       try {
         final pmRows = await client
             .from('pm_surya_ghar_registrations')
-            .select('customer_id, consumer_no, customer_name')
+            .select('customer_id, consumer_no, consumer_records(name)')
             .eq('sub_vendor_id', subVendorId)
             .eq('is_active', true);
         for (final raw in (pmRows as List<dynamic>)) {
           final m = Map<String, dynamic>.from(raw as Map);
           final cid = m['customer_id']?.toString() ?? '';
           final cno = m['consumer_no']?.toString().trim() ?? '';
-          final cname = m['customer_name']?.toString().trim() ?? '';
+          final crMap = m['consumer_records'] is Map ? m['consumer_records'] as Map : null;
+          final cname = crMap?['name']?.toString().trim() ?? '';
           if (cid.isNotEmpty) {
             customerIds.add(cid);
             if (cname.isNotEmpty) custNameMap.putIfAbsent(cid, () => cname);
