@@ -20,6 +20,7 @@ export 'models/customer_payment.dart';
 export 'models/customer_task.dart';
 export 'models/invoice.dart';
 export 'models/lead_record.dart';
+export 'models/msedcl_change_of_name.dart';
 export 'models/office_task.dart';
 export 'models/solar_quotation.dart';
 export 'models/staff_master.dart';

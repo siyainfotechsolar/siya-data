@@ -619,10 +619,11 @@ class SubVendorService {
     }
   }
 
-  /// Fetch Customer Margin Money Receipts (`customer_documents`) scoped strictly
-  /// to the vendor's active assigned customers.
-  static Future<List<CustomerMarginReceipt>> fetchMarginReceiptsForSites({
+  /// Fetch Customer Quotations (`customer_quotations` & `customer_documents`) scoped
+  /// strictly to the vendor's active assigned or PM Surya Ghar customers (read-only).
+  static Future<List<SolarQuotation>> fetchQuotationsForSites({
     required List<VendorSiteAssignment> assignments,
+    String? subVendorId,
     bool rethrowOnError = false,
   }) async {
     final client = _client;
@@ -631,9 +632,177 @@ class SubVendorService {
     final customerIds = activeSites
         .map((a) => a.customerId)
         .where((id) => id.isNotEmpty)
-        .toSet()
-        .toList();
-    if (customerIds.isEmpty) return [];
+        .toSet();
+    final consumerNos = activeSites
+        .map((a) => (a.consumerNo ?? '').trim())
+        .where((c) => c.isNotEmpty)
+        .toSet();
+
+    final custNameMap = <String, String>{
+      for (final a in activeSites)
+        if (a.customerId.isNotEmpty && (a.customerName?.isNotEmpty ?? false))
+          a.customerId: a.customerName!,
+    };
+    final capacityMap = <String, String>{
+      for (final a in activeSites)
+        if (a.customerId.isNotEmpty && a.siteCapacityKw > 0)
+          a.customerId: '${a.siteCapacityKw.toStringAsFixed(a.siteCapacityKw % 1 == 0 ? 0 : 1)} kW',
+    };
+
+    if (subVendorId != null && subVendorId.isNotEmpty) {
+      try {
+        final pmRows = await client
+            .from('pm_surya_ghar_registrations')
+            .select('customer_id, consumer_no, customer_name, system_capacity')
+            .eq('sub_vendor_id', subVendorId)
+            .eq('is_active', true);
+        for (final raw in (pmRows as List<dynamic>)) {
+          final m = Map<String, dynamic>.from(raw as Map);
+          final cid = m['customer_id']?.toString() ?? '';
+          final cno = m['consumer_no']?.toString().trim() ?? '';
+          final cname = m['customer_name']?.toString().trim() ?? '';
+          final cap = m['system_capacity']?.toString().trim() ?? '';
+          if (cid.isNotEmpty) {
+            customerIds.add(cid);
+            if (cname.isNotEmpty) custNameMap.putIfAbsent(cid, () => cname);
+            if (cap.isNotEmpty) capacityMap.putIfAbsent(cid, () => cap);
+          }
+          if (cno.isNotEmpty) consumerNos.add(cno);
+        }
+      } catch (e) {
+        debugPrint('Notice: fetchQuotationsForSites PM linkage ($e)');
+      }
+    }
+
+    if (customerIds.isEmpty && consumerNos.isEmpty) return [];
+
+    final List<SolarQuotation> results = [];
+    final seen = <String>{};
+
+    void addUnique(SolarQuotation q) {
+      final key = '${q.quotationNo.trim().toUpperCase()}_${ConsumerNoNormalizer.normalize(q.consumerNo)}';
+      if (seen.add(key)) {
+        results.add(q);
+      }
+    }
+
+    try {
+      final custIdList = customerIds.toList();
+      for (var i = 0; i < custIdList.length; i += 40) {
+        final chunk = custIdList.sublist(
+          i,
+          i + 40 > custIdList.length ? custIdList.length : i + 40,
+        );
+        try {
+          final qRows = await _fetchAllPages((from, to) {
+            return client
+                .from('customer_quotations')
+                .select('*')
+                .inFilter('customer_id', chunk)
+                .order('created_at', ascending: false)
+                .range(from, to);
+          });
+          for (final r in qRows) {
+            addUnique(SolarQuotation.fromJson(r));
+          }
+        } catch (e) {
+          debugPrint('Notice: customer_quotations chunk ($e)');
+        }
+
+        try {
+          final docRows = await _fetchAllPages((from, to) {
+            return client
+                .from('customer_documents')
+                .select('id, customer_id, consumer_no, document_type, document_name, file_url, extracted_data, created_at')
+                .inFilter('document_type', ['Bank Loan Quotation', 'Solar Quotation'])
+                .inFilter('customer_id', chunk)
+                .order('created_at', ascending: false)
+                .range(from, to);
+          });
+          for (final row in docRows) {
+            final cid = row['customer_id']?.toString() ?? '';
+            final parsed = SubVendorCustomerReceivablesSummary.parseQuotationDocumentRow(
+              row,
+              fallbackCustomerName: custNameMap[cid],
+              fallbackCapacity: capacityMap[cid],
+            );
+            if (parsed != null) addUnique(parsed);
+          }
+        } catch (e) {
+          debugPrint('Notice: quotation docs chunk ($e)');
+        }
+      }
+
+      if (consumerNos.isNotEmpty) {
+        final consList = consumerNos.toList();
+        for (var i = 0; i < consList.length; i += 40) {
+          final chunk = consList.sublist(
+            i,
+            i + 40 > consList.length ? consList.length : i + 40,
+          );
+          try {
+            final qRows = await _fetchAllPages((from, to) {
+              return client
+                  .from('customer_quotations')
+                  .select('*')
+                  .inFilter('consumer_no', chunk)
+                  .order('created_at', ascending: false)
+                  .range(from, to);
+            });
+            for (final r in qRows) {
+              addUnique(SolarQuotation.fromJson(r));
+            }
+          } catch (_) {}
+          try {
+            final docRows = await _fetchAllPages((from, to) {
+              return client
+                  .from('customer_documents')
+                  .select('id, customer_id, consumer_no, document_type, document_name, file_url, extracted_data, created_at')
+                  .inFilter('document_type', ['Bank Loan Quotation', 'Solar Quotation'])
+                  .inFilter('consumer_no', chunk)
+                  .order('created_at', ascending: false)
+                  .range(from, to);
+            });
+            for (final row in docRows) {
+              final cid = row['customer_id']?.toString() ?? '';
+              final parsed = SubVendorCustomerReceivablesSummary.parseQuotationDocumentRow(
+                row,
+                fallbackCustomerName: custNameMap[cid],
+                fallbackCapacity: capacityMap[cid],
+              );
+              if (parsed != null) addUnique(parsed);
+            }
+          } catch (_) {}
+        }
+      }
+
+      results.sort((a, b) => b.quotationDate.compareTo(a.quotationDate));
+      return results;
+    } catch (e, stack) {
+      debugPrint('Notice: fetchQuotationsForSites ($e)\n$stack');
+      if (rethrowOnError) rethrow;
+      return [];
+    }
+  }
+
+  /// Fetch Customer Margin Money Receipts (`customer_documents`) scoped strictly
+  /// to the vendor's active assigned or PM Surya Ghar customers.
+  static Future<List<CustomerMarginReceipt>> fetchMarginReceiptsForSites({
+    required List<VendorSiteAssignment> assignments,
+    String? subVendorId,
+    bool rethrowOnError = false,
+  }) async {
+    final client = _client;
+    if (client == null) return [];
+    final activeSites = SubVendorFinancialEngine.filterActiveAssignments(assignments);
+    final customerIds = activeSites
+        .map((a) => a.customerId)
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    final consumerNos = activeSites
+        .map((a) => (a.consumerNo ?? '').trim())
+        .where((c) => c.isNotEmpty)
+        .toSet();
 
     final custNameMap = <String, String>{
       for (final a in activeSites)
@@ -641,12 +810,50 @@ class SubVendorService {
           a.customerId: a.customerName!,
     };
 
+    if (subVendorId != null && subVendorId.isNotEmpty) {
+      try {
+        final pmRows = await client
+            .from('pm_surya_ghar_registrations')
+            .select('customer_id, consumer_no, customer_name')
+            .eq('sub_vendor_id', subVendorId)
+            .eq('is_active', true);
+        for (final raw in (pmRows as List<dynamic>)) {
+          final m = Map<String, dynamic>.from(raw as Map);
+          final cid = m['customer_id']?.toString() ?? '';
+          final cno = m['consumer_no']?.toString().trim() ?? '';
+          final cname = m['customer_name']?.toString().trim() ?? '';
+          if (cid.isNotEmpty) {
+            customerIds.add(cid);
+            if (cname.isNotEmpty) custNameMap.putIfAbsent(cid, () => cname);
+          }
+          if (cno.isNotEmpty) consumerNos.add(cno);
+        }
+      } catch (_) {}
+    }
+
+    if (customerIds.isEmpty && consumerNos.isEmpty) return [];
+
     try {
       final List<CustomerMarginReceipt> receipts = [];
-      for (var i = 0; i < customerIds.length; i += 40) {
-        final chunk = customerIds.sublist(
+      final seen = <String>{};
+
+      void addRow(Map<String, dynamic> row) {
+        final parsed = SubVendorCustomerReceivablesSummary.parseMarginReceiptDocumentRow(
+          row,
+          fallbackCustomerName: custNameMap[row['customer_id']?.toString() ?? ''],
+        );
+        if (parsed == null) return;
+        final key = '${parsed.receiptNo.trim().toUpperCase()}_${ConsumerNoNormalizer.normalize(parsed.consumerNo)}';
+        if (seen.add(key)) {
+          receipts.add(parsed);
+        }
+      }
+
+      final custIdList = customerIds.toList();
+      for (var i = 0; i < custIdList.length; i += 40) {
+        final chunk = custIdList.sublist(
           i,
-          i + 40 > customerIds.length ? customerIds.length : i + 40,
+          i + 40 > custIdList.length ? custIdList.length : i + 40,
         );
         final rows = await _fetchAllPages((from, to) {
           return client
@@ -658,13 +865,31 @@ class SubVendorService {
               .range(from, to);
         });
         for (final row in rows) {
-          final parsed = SubVendorCustomerReceivablesSummary.parseMarginReceiptDocumentRow(
-            row,
-            fallbackCustomerName: custNameMap[row['customer_id']?.toString() ?? ''],
-          );
-          if (parsed != null) receipts.add(parsed);
+          addRow(row);
         }
       }
+
+      final consList = consumerNos.toList();
+      for (var i = 0; i < consList.length; i += 40) {
+        final chunk = consList.sublist(
+          i,
+          i + 40 > consList.length ? consList.length : i + 40,
+        );
+        final rows = await _fetchAllPages((from, to) {
+          return client
+              .from('customer_documents')
+              .select('id, customer_id, consumer_no, document_name, file_url, extracted_data, created_at')
+              .eq('document_type', 'Customer Margin Money Receipt')
+              .inFilter('consumer_no', chunk)
+              .order('created_at', ascending: false)
+              .range(from, to);
+        });
+        for (final row in rows) {
+          addRow(row);
+        }
+      }
+
+      receipts.sort((a, b) => b.receiptDate.compareTo(a.receiptDate));
       return receipts;
     } catch (e, stack) {
       debugPrint('Notice: fetchMarginReceiptsForSites ($e)\n$stack');

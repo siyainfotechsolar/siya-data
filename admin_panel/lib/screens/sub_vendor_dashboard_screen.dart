@@ -17,6 +17,8 @@ import '../services/sub_vendor_realtime_sync.dart';
 import '../services/sub_vendor_service.dart';
 import '../services/supabase_service.dart';
 import '../utils/universal_file_saver.dart';
+import '../widgets/sub_vendor_change_of_name_dialog.dart';
+import '../widgets/sub_vendor_quotations_margin_dialog.dart';
 import 'login_screen.dart';
 
 final _currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 2);
@@ -68,6 +70,9 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
   List<AppNotificationItem> _unifiedNotifications = [];
   List<SubVendorQuery> _queries = [];
   List<SubVendorTransactionAudit> _audits = [];
+  List<SolarQuotation> _quotations = [];
+  List<CustomerMarginReceipt> _marginReceipts = [];
+  List<MsedclChangeOfNameApplication> _nameChangeApps = [];
   SubVendorRealtimeSyncManager? _realtimeSync;
 
   bool _isLoading = true;
@@ -207,6 +212,18 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
         v.id,
         assignments: assignments,
       ).catchError((_) => <VendorCustomerPayment>[]);
+      final extraResults = await Future.wait([
+        SubVendorPortalService.fetchQuotationsForSites(
+          assignments: assignments,
+          subVendorId: v.id,
+        ).catchError((_) => <SolarQuotation>[]),
+        SubVendorPortalService.fetchMarginReceiptsForSites(
+          assignments: assignments,
+          subVendorId: v.id,
+        ).catchError((_) => <CustomerMarginReceipt>[]),
+        SubVendorPortalService.fetchSubVendorNameChangeApplications()
+            .catchError((_) => <MsedclChangeOfNameApplication>[]),
+      ]);
       final ledgerEntries = SubVendorFinancialEngine.filterPureVendorPortalEntries(
         results[2] as List<SubVendorAccountLedgerEntry>,
         vendorId: v.id,
@@ -241,6 +258,9 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
               : notifications.map(AppNotificationItem.fromSubVendorNotification).toList();
           _queries = queries;
           _audits = audits;
+          _quotations = extraResults[0] as List<SolarQuotation>;
+          _marginReceipts = extraResults[1] as List<CustomerMarginReceipt>;
+          _nameChangeApps = extraResults[2] as List<MsedclChangeOfNameApplication>;
           _isLoading = false;
         });
       }
@@ -289,6 +309,14 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
         siteMaterials: _siteMaterials,
         materialOutwards: _outwards,
         vendorId: _vendor?.id,
+      );
+
+  SubVendorCustomerReceivablesSummary get _customerReceivables =>
+      SubVendorCustomerReceivablesSummary.compute(
+        vendorId: _vendor?.id ?? '',
+        assignments: _assignments,
+        customerPayments: _customerPayments,
+        marginReceipts: _marginReceipts,
       );
 
   Future<void> _handleLogout() async {
@@ -477,6 +505,83 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _buildPendingBalanceHeroBanner(s, b, f),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Card(
+                  elevation: 0,
+                  margin: EdgeInsets.zero,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: const BorderSide(color: Color(0xFFBFDBFE)),
+                  ),
+                  color: const Color(0xFFEFF6FF),
+                  child: ListTile(
+                    onTap: () => showDialog(
+                      context: context,
+                      builder: (_) => SubVendorQuotationsMarginDialog(
+                        quotations: _quotations,
+                        marginReceipts: _marginReceipts,
+                        receivables: _customerReceivables,
+                        assignments: _assignments,
+                      ),
+                    ),
+                    leading: const CircleAvatar(
+                      backgroundColor: Color(0xFF0D2B6F),
+                      child: Icon(Icons.description_outlined, color: Colors.white, size: 19),
+                    ),
+                    title: const Text(
+                      'Quotations & Margin Receipts',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: Color(0xFF0D2B6F)),
+                    ),
+                    subtitle: Text(
+                      '${_quotations.length} Quotations • ${_marginReceipts.length} Margin Receipts • Print & Share',
+                      style: const TextStyle(fontSize: 11.5),
+                    ),
+                    trailing: const Icon(Icons.open_in_new, size: 18, color: Color(0xFF0D2B6F)),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Card(
+                  elevation: 0,
+                  margin: EdgeInsets.zero,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: const BorderSide(color: Color(0xFFFDE68A)),
+                  ),
+                  color: const Color(0xFFFFFBEB),
+                  child: ListTile(
+                    onTap: _vendor == null
+                        ? null
+                        : () => showDialog(
+                              context: context,
+                              builder: (_) => SubVendorChangeOfNameDialog(
+                                vendor: _vendor!,
+                                initialApplications: _nameChangeApps,
+                                onUpdated: () => _loadDashboardData(silent: true),
+                              ),
+                            ),
+                    leading: const CircleAvatar(
+                      backgroundColor: Color(0xFFD97706),
+                      child: Icon(Icons.assignment_ind_outlined, color: Colors.white, size: 19),
+                    ),
+                    title: const Text(
+                      'MSEDCL Change of Name',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: Color(0xFF92400E)),
+                    ),
+                    subtitle: Text(
+                      '${_nameChangeApps.length} Applications • Apply, Upload Docs & Track Status',
+                      style: const TextStyle(fontSize: 11.5),
+                    ),
+                    trailing: const Icon(Icons.open_in_new, size: 18, color: Color(0xFFD97706)),
+                  ),
+                ),
+              ),
+            ],
+          ),
           const SizedBox(height: 16),
           Wrap(
             spacing: 12,

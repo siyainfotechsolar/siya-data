@@ -5,17 +5,17 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:open_filex/open_filex.dart';
+import 'package:printing/printing.dart' as printing;
 import 'package:share_plus/share_plus.dart';
 import 'package:syncfusion_flutter_pdf/pdf.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../models/solar_quotation.dart';
 import 'company_stamp_helper.dart';
 
 class BankLoanQuotationService {
-  /// Generate a professional single-page A4 Bank Loan Solar Quotation
-  /// using the EXACT letterhead style from the Work Completion Report (WCR).
-  static Future<File> generateQuotationPdf({
+  /// Generate single-page A4 Bank Loan Solar Quotation PDF bytes.
+  static Future<Uint8List> generateQuotationPdfBytes({
     required SolarQuotation quotation,
-    Directory? outputDirectory,
     bool includeStampAndSignature = false,
     Uint8List? customStampAndSignatureBytes,
   }) async {
@@ -955,9 +955,24 @@ class BankLoanQuotationService {
       bounds: Rect.fromLTWH(contentLeft + (contentWidth * 0.4), footerY, contentWidth * 0.6, 11),
     );
 
-    // Save File
+    // Save Bytes
     final List<int> bytes = await document.save();
     document.dispose();
+    return Uint8List.fromList(bytes);
+  }
+
+  /// Generate and persist a Bank Loan Solar Quotation PDF file.
+  static Future<File> generateQuotationPdf({
+    required SolarQuotation quotation,
+    Directory? outputDirectory,
+    bool includeStampAndSignature = false,
+    Uint8List? customStampAndSignatureBytes,
+  }) async {
+    final bytes = await generateQuotationPdfBytes(
+      quotation: quotation,
+      includeStampAndSignature: includeStampAndSignature,
+      customStampAndSignatureBytes: customStampAndSignatureBytes,
+    );
 
     Directory dir;
     try {
@@ -970,6 +985,46 @@ class BankLoanQuotationService {
     await file.writeAsBytes(bytes, flush: true);
 
     return file;
+  }
+
+  /// Print quotation directly on Android/system print spooler.
+  static Future<void> printQuotationPdf(
+    SolarQuotation quotation, {
+    bool includeStampAndSignature = false,
+    Uint8List? customStampAndSignatureBytes,
+  }) async {
+    final bytes = await generateQuotationPdfBytes(
+      quotation: quotation,
+      includeStampAndSignature: includeStampAndSignature,
+      customStampAndSignatureBytes: customStampAndSignatureBytes,
+    );
+    await printing.Printing.layoutPdf(
+      onLayout: (_) async => bytes,
+      name: quotation.pdfFileName,
+    );
+  }
+
+  /// Share formatted quotation summary directly via WhatsApp.
+  static Future<void> shareViaWhatsApp(SolarQuotation quotation) async {
+    final phone = quotation.mobileNo.replaceAll(RegExp(r'\D'), '');
+    final cleanPhone = phone.length == 10 ? '91$phone' : phone;
+    final msg = Uri.encodeComponent(
+      '⚡ *SIYA ONE — SOLAR QUOTATION* ⚡\n'
+      'Hello *${quotation.customerName}*,\n\n'
+      'Please find your Solar Quotation summary (${quotation.systemCapacity}):\n'
+      '• Quotation No: ${quotation.quotationNo}\n'
+      '• Consumer No: ${quotation.consumerNo}\n'
+      '• Total Amount: Rs. ${quotation.grandTotal.toStringAsFixed(0)}\n\n'
+      'Best regards,\n'
+      'SIYA ONE / SIYA INFOTECH & DIGITAL SOLUTIONS\n'
+      'Betawad, Dist. Dhule | Helpline: 7972143798',
+    );
+    final url = cleanPhone.isNotEmpty
+        ? Uri.parse('https://wa.me/$cleanPhone?text=$msg')
+        : Uri.parse('https://wa.me/?text=$msg');
+    if (await canLaunchUrl(url)) {
+      await launchUrl(url, mode: LaunchMode.externalApplication);
+    }
   }
 
   /// Preview the generated quotation in system PDF viewer

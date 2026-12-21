@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:printing/printing.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../models/consumer_record.dart';
 import '../models/msedcl_change_of_name.dart';
@@ -3784,11 +3785,18 @@ class _ViewMsedclApplicationDialog extends StatelessWidget {
                 _detailColumn('Circle Office:', application.circleOffice),
                 if (application.village.isNotEmpty)
                   _detailColumn('Village / Location:', application.village),
+                if (application.isSubmittedBySubVendor)
+                  _detailColumn(
+                    'Submitted By Sub Vendor:',
+                    application.subVendorName.isNotEmpty ? application.subVendorName : 'Sub Vendor Portal',
+                  ),
                 _detailColumn('Reason for Transfer:', application.reasonForChange),
                 _detailColumn('Assigned Staff:', application.assignedEmployee),
                 _detailColumn('Application Date:', dateFormat.format(application.applicationDate)),
                 if (application.remarks.isNotEmpty)
                   _detailColumn('Remarks:', application.remarks),
+                if (application.officeRemarks.isNotEmpty)
+                  _detailColumn('Office Remarks:', application.officeRemarks),
               ],
             ),
           ],
@@ -4002,6 +4010,20 @@ class _ViewMsedclApplicationDialog extends StatelessWidget {
                             ],
                           ),
                         ),
+                        if (d.fileUrl != null && d.fileUrl!.trim().isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: TextButton.icon(
+                              onPressed: () async {
+                                final uri = Uri.tryParse(d.fileUrl!.trim());
+                                if (uri != null && await canLaunchUrl(uri)) {
+                                  await launchUrl(uri, mode: LaunchMode.externalApplication);
+                                }
+                              },
+                              icon: const Icon(Icons.open_in_new, size: 14),
+                              label: const Text('View', style: TextStyle(fontSize: 11)),
+                            ),
+                          ),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                           decoration: BoxDecoration(

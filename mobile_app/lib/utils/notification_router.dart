@@ -14,6 +14,7 @@ import '../screens/my_tasks_screen.dart';
 import '../screens/payment_dashboard_screen.dart';
 import '../screens/payment_reports_screen.dart';
 import '../screens/pm_surya_ghar_mobile_screen.dart';
+import '../screens/sub_vendor_change_of_name_screen.dart';
 import '../screens/sub_vendor_dashboard_screen.dart';
 import '../screens/tasks_list_screen.dart';
 import '../services/app_notification_service.dart';
@@ -109,6 +110,15 @@ class MobileNotificationRouter {
           ),
         );
         return;
+      }
+      if (module == AppNotificationModules.msedclChangeOfName) {
+        final sv = await SubVendorService.fetchCurrentVendorProfile();
+        if (sv != null && navigator.mounted) {
+          navigator.push(
+            MaterialPageRoute(builder: (_) => SubVendorChangeOfNameScreen(vendor: sv)),
+          );
+          return;
+        }
       }
       final tabIdx = subVendorTabIndexForModule(module);
       navigator.push(

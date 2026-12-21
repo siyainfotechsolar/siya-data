@@ -14,6 +14,7 @@ import 'package:siya_shared/siya_shared.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/app_notification_service.dart';
+import '../services/msedcl_change_of_name_service.dart';
 import '../services/push_notification_service.dart';
 import '../services/sub_vendor_realtime_sync.dart';
 import '../services/sub_vendor_service.dart';
@@ -25,6 +26,8 @@ import '../widgets/material_date_group_header.dart';
 import 'login_screen.dart';
 import 'notification_center_screen.dart';
 import 'pm_surya_ghar_mobile_screen.dart';
+import 'sub_vendor_change_of_name_screen.dart';
+import 'sub_vendor_quotations_margin_screen.dart';
 
 final _currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 2);
 final _dateFormat = DateFormat('dd-MM-yyyy');
@@ -90,6 +93,8 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
   List<SubVendorAccountLedgerEntry> _ledgerEntries = [];
   List<VendorCustomerPayment> _customerPayments = [];
   List<CustomerMarginReceipt> _marginReceipts = [];
+  List<SolarQuotation> _quotations = [];
+  List<MsedclChangeOfNameApplication> _nameChangeApps = [];
   List<VendorGstRecovery> _gstRecoveries = [];
   List<SubVendorNotification> _notifications = [];
   List<AppNotificationItem> _unifiedNotifications = [];
@@ -376,7 +381,15 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
       );
       final marginReceipts = await SubVendorService.fetchMarginReceiptsForSites(
         assignments: assignments,
+        subVendorId: v.id,
       );
+      final quotations = await SubVendorService.fetchQuotationsForSites(
+        assignments: assignments,
+        subVendorId: v.id,
+      );
+      final nameChangeApps = await MobileMsedclChangeOfNameService.fetchApplications(
+        subVendorId: v.id,
+      ).catchError((_) => <MsedclChangeOfNameApplication>[]);
       final outwardsRaw = await SubVendorService.fetchVendorMaterialOutwards(
         v.id,
         rethrowOnError: true,
@@ -415,6 +428,8 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
           _companyBanks = companyBanks;
           _customerPayments = customerPayments;
           _marginReceipts = marginReceipts;
+          _quotations = quotations;
+          _nameChangeApps = nameChangeApps;
           _gstRecoveries = gstRecoveries;
           _outwards = outwards;
           _ledgerEntries = ledgerEntries;
@@ -804,6 +819,8 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
         _buildPmSuryaGharTopCard(),
+        const SizedBox(height: 10),
+        _buildSubVendorQuickServicesRow(),
         const SizedBox(height: 10),
         _buildPendingBalanceHeroCard(s, b, f),
         const SizedBox(height: 12),
@@ -4254,6 +4271,153 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildSubVendorQuickServicesRow() {
+    final v = _vendor;
+    return Row(
+      children: [
+        Expanded(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: v == null
+                ? null
+                : () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => SubVendorQuotationsMarginScreen(
+                          vendor: v,
+                          initialQuotations: _quotations,
+                          initialMarginReceipts: _marginReceipts,
+                          receivables: _customerReceivables,
+                          assignments: _assignments,
+                        ),
+                      ),
+                    );
+                  },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEFF6FF),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFBFDBFE)),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(7),
+                    decoration: BoxDecoration(
+                      color: _navy,
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: const Icon(Icons.description_outlined, color: Colors.white, size: 18),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Quotations & Margin',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.2,
+                            fontWeight: FontWeight.w800,
+                            color: _navy,
+                          ),
+                        ),
+                        Text(
+                          '${_quotations.length} Quotes • ${_marginReceipts.length} Receipts',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF1E40AF),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: v == null
+                ? null
+                : () async {
+                    await Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => SubVendorChangeOfNameScreen(
+                          vendor: v,
+                          initialApplications: _nameChangeApps,
+                        ),
+                      ),
+                    );
+                    if (mounted) {
+                      _loadDashboardData(silent: true);
+                    }
+                  },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFECFDF5),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFA7F3D0)),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(7),
+                    decoration: BoxDecoration(
+                      color: _green,
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: const Icon(Icons.assignment_ind_outlined, color: Colors.white, size: 18),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Change of Name',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.2,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF065F46),
+                          ),
+                        ),
+                        Text(
+                          '${_nameChangeApps.length} Apps • Docs & Status',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w600,
+                            color: _green,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 

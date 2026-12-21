@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:open_filex/open_filex.dart';
+import 'package:printing/printing.dart' as printing;
 import 'package:share_plus/share_plus.dart';
 import 'package:syncfusion_flutter_pdf/pdf.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -13,11 +14,9 @@ import '../models/customer_margin_receipt.dart';
 import 'company_stamp_helper.dart';
 
 class MarginMoneyReceiptService {
-  /// Generate a professional single-page A4 Customer Margin Money Receipt
-  /// formatted for Bank Finance (PM Surya Ghar Muft Bijli Yojana).
-  static Future<File> generateReceiptPdf({
+  /// Generate single-page A4 Customer Margin Money Receipt PDF bytes.
+  static Future<Uint8List> generateReceiptPdfBytes({
     required CustomerMarginReceipt receipt,
-    Directory? outputDirectory,
     bool includeStampAndSignature = false,
     Uint8List? customStampAndSignatureBytes,
   }) async {
@@ -470,9 +469,24 @@ class MarginMoneyReceiptService {
       bounds: Rect.fromLTWH(contentLeft + (contentWidth * 0.4), footerY, contentWidth * 0.6, 11),
     );
 
-    // Save File
+    // Save Bytes
     final List<int> bytes = await document.save();
     document.dispose();
+    return Uint8List.fromList(bytes);
+  }
+
+  /// Generate and persist Customer Margin Money Receipt PDF file.
+  static Future<File> generateReceiptPdf({
+    required CustomerMarginReceipt receipt,
+    Directory? outputDirectory,
+    bool includeStampAndSignature = false,
+    Uint8List? customStampAndSignatureBytes,
+  }) async {
+    final bytes = await generateReceiptPdfBytes(
+      receipt: receipt,
+      includeStampAndSignature: includeStampAndSignature,
+      customStampAndSignatureBytes: customStampAndSignatureBytes,
+    );
 
     Directory dir;
     try {
@@ -485,6 +499,23 @@ class MarginMoneyReceiptService {
     await file.writeAsBytes(bytes, flush: true);
 
     return file;
+  }
+
+  /// Print receipt directly on Android/system print spooler.
+  static Future<void> printReceiptPdf(
+    CustomerMarginReceipt receipt, {
+    bool includeStampAndSignature = false,
+    Uint8List? customStampAndSignatureBytes,
+  }) async {
+    final bytes = await generateReceiptPdfBytes(
+      receipt: receipt,
+      includeStampAndSignature: includeStampAndSignature,
+      customStampAndSignatureBytes: customStampAndSignatureBytes,
+    );
+    await printing.Printing.layoutPdf(
+      onLayout: (_) async => bytes,
+      name: receipt.pdfFileName,
+    );
   }
 
   static void _drawSectionHeader(

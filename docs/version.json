@@ -1,16 +1,16 @@
 {
   "platform": "android",
   "package_name": "com.siyainfotech.mobile_app",
-  "latest_version_name": "1.0.65",
-  "latest_version_code": 66,
-  "minimum_supported_version_code": 66,
+  "latest_version_name": "1.0.66",
+  "latest_version_code": 67,
+  "minimum_supported_version_code": 67,
   "update_enabled": true,
   "update_type": "mandatory",
-  "update_title": "Mandatory SIYA ONE Update (v1.0.65)",
-  "update_message": "Update to SIYA ONE v1.0.65 for the simplified Central Task Manager with clean Pending/Completed tabs and 1-tap Start & Complete buttons for all Staff.",
-  "release_notes": "• Simplified Central Task Manager: Clean Pending vs Completed tabs so finished tasks automatically move out of Pending\n• 1-Tap Start & Complete: Staff can claim & complete tasks directly from cards with short remarks, proof upload, and Staff name tracking\n• Admin Overview: Clear Total Pending, In Progress & Completed counts across all modules",
-  "apk_download_url": "https://raw.githubusercontent.com/siyainfotechsolar/siya-data/main/docs/siya-solar-v1.0.65.apk",
-  "apk_sha256_checksum": "22ccfb4ec1312910f7535094f7dff6bf85024d7d7d1155c1a25f9d3258622a26",
-  "apk_file_size": 89191946,
-  "updated_at": "2026-12-21T16:46:00+05:30"
+  "update_title": "Mandatory SIYA ONE Update (v1.0.66)",
+  "update_message": "Update to SIYA ONE v1.0.66 for Sub Vendor Customer Quotations & Margin Receipts (View, Print, Download & WhatsApp Share) plus MSEDCL Change of Name Module access.",
+  "release_notes": "• Sub Vendor Quotations & Margin Receipts: View, Download PDF, Print & Share via WhatsApp directly from Dashboard (read-only with live Received & Pending margin amounts)\n• Sub Vendor Change of Name Module: Submit new applications, upload multiple PDFs/images, track Pending/In Progress/Completed/Rejected statuses, view Office remarks & upload corrected docs\n• Unified Realtime & Notification Routing across Android & Admin Web Panel",
+  "apk_download_url": "https://raw.githubusercontent.com/siyainfotechsolar/siya-data/main/docs/siya-solar-v1.0.66.apk",
+  "apk_sha256_checksum": "e23b216ca3d3725861e44f6a7fc8d16e00be9457644a3c297e525b12ad7669ab",
+  "apk_file_size": 89454138,
+  "updated_at": "2026-12-21T23:45:00+05:30"
 }

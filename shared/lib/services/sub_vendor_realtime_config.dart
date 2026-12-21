@@ -28,6 +28,7 @@ class SubVendorRealtimeConfig {
     'consumer_records',
     'customer_quotations',
     'customer_documents',
+    'msedcl_name_change_applications',
     'company_bank_accounts',
     'app_notifications',
   ];
@@ -65,6 +66,13 @@ class SubVendorRealtimeConfig {
     if (table == 'app_notifications') {
       final newVid = newRecord['recipient_vendor_id']?.toString();
       final oldVid = oldRecord['recipient_vendor_id']?.toString();
+      if (newVid == null && oldVid == null) return true;
+      return newVid == vendorId || oldVid == vendorId;
+    }
+
+    if (table == 'msedcl_name_change_applications') {
+      final newVid = newRecord['sub_vendor_id']?.toString();
+      final oldVid = oldRecord['sub_vendor_id']?.toString();
       if (newVid == null && oldVid == null) return true;
       return newVid == vendorId || oldVid == vendorId;
     }

@@ -514,6 +514,7 @@ class MsedclChangeOfNameService {
 
     final updatedApp = app.copyWith(
       status: newStatus,
+      officeRemarks: remarks.trim().isNotEmpty ? remarks.trim() : app.officeRemarks,
       statusHistory: updatedHistory,
       updatedAt: DateTime.now(),
     );

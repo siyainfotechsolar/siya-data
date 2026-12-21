@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import '../services/sub_vendor_financial_engine.dart';
+import '../utils/consumer_no_utils.dart';
 import 'customer_margin_receipt.dart';
+import 'solar_quotation.dart';
 import 'vendor_customer_payment.dart';
 import 'vendor_site_assignment.dart';
 
@@ -1104,6 +1106,160 @@ class SubVendorCustomerReceivablesSummary {
     merged.sort((x, y) => y.paymentDate.compareTo(x.paymentDate));
     return SubVendorFinancialEngine.deduplicateById(merged, (e) => e.id);
   }
+
+  /// Builds customer-wise Margin Receipt view records backed by actual payment records
+  /// (read-only view; never creates duplicate receipts or modifies accounting totals).
+  static List<SubVendorMarginReceiptViewItem> buildMarginReceiptViewItems({
+    required List<CustomerMarginReceipt> receipts,
+    required SubVendorCustomerReceivablesSummary receivables,
+    required List<VendorSiteAssignment> assignments,
+  }) {
+    final activeSites = SubVendorFinancialEngine.filterActiveAssignments(assignments);
+    final byCustomerId = <String, CustomerSiteReceivableBreakdown>{};
+    final byConsumerNo = <String, CustomerSiteReceivableBreakdown>{};
+    for (final sb in receivables.siteBreakdowns) {
+      if (sb.assignment.customerId.isNotEmpty) {
+        byCustomerId[sb.assignment.customerId] = sb;
+      }
+      final cons = ConsumerNoNormalizer.normalize(sb.assignment.consumerNo ?? '');
+      if (cons.isNotEmpty) {
+        byConsumerNo[cons] = sb;
+      }
+    }
+
+    final siteByCust = <String, VendorSiteAssignment>{
+      for (final a in activeSites)
+        if (a.customerId.isNotEmpty) a.customerId: a,
+    };
+    final siteByCons = <String, VendorSiteAssignment>{
+      for (final a in activeSites)
+        if (ConsumerNoNormalizer.normalize(a.consumerNo ?? '').isNotEmpty)
+          ConsumerNoNormalizer.normalize(a.consumerNo ?? ''): a,
+    };
+
+    // Deduplicate receipts by receiptNo + customerId/consumerNo
+    final seenKeys = <String>{};
+    final deduped = <CustomerMarginReceipt>[];
+    for (final r in receipts) {
+      final key =
+          '${r.receiptNo.trim().toUpperCase()}_${r.customerId ?? ''}_${ConsumerNoNormalizer.normalize(r.consumerNo)}';
+      if (seenKeys.add(key)) {
+        deduped.add(r);
+      }
+    }
+
+    final results = <SubVendorMarginReceiptViewItem>[];
+    for (final receipt in deduped) {
+      final consKey = ConsumerNoNormalizer.normalize(receipt.consumerNo);
+      final sb = (receipt.customerId != null && receipt.customerId!.isNotEmpty
+              ? byCustomerId[receipt.customerId!]
+              : null) ??
+          (consKey.isNotEmpty ? byConsumerNo[consKey] : null);
+      final site = sb?.assignment ??
+          (receipt.customerId != null && receipt.customerId!.isNotEmpty
+              ? siteByCust[receipt.customerId!]
+              : null) ??
+          (consKey.isNotEmpty ? siteByCons[consKey] : null);
+
+      final actualMarginTotal = sb != null && sb.margin.totalAmount > 0.01
+          ? sb.margin.totalAmount
+          : receipt.marginAmount;
+      final actualReceived = sb != null
+          ? sb.margin.receivedAmount
+          : (receipt.marginAmount > 0 ? receipt.marginAmount : 0.0);
+      final actualPending = sb != null
+          ? sb.margin.pendingAmount
+          : SubVendorFinancialEngine.round2(
+              (actualMarginTotal - actualReceived).clamp(0.0, actualMarginTotal),
+            );
+
+      results.add(
+        SubVendorMarginReceiptViewItem(
+          receipt: receipt,
+          assignment: site,
+          totalMarginAmount: SubVendorFinancialEngine.round2(actualMarginTotal),
+          amountReceived: SubVendorFinancialEngine.round2(actualReceived),
+          pendingAmount: SubVendorFinancialEngine.round2(actualPending),
+        ),
+      );
+    }
+
+    results.sort((a, b) => b.receipt.receiptDate.compareTo(a.receipt.receiptDate));
+    return results;
+  }
+
+  /// Parses a `customer_documents` row (`Bank Loan Quotation` / `Solar Quotation`)
+  /// safely into a [SolarQuotation], returning `null` if unusable.
+  static SolarQuotation? parseQuotationDocumentRow(
+    Map<String, dynamic> row, {
+    String? fallbackCustomerName,
+    String? fallbackConsumerNo,
+    String? fallbackCapacity,
+  }) {
+    final extracted = row['extracted_data'];
+    final Map<String, dynamic> exMap = extracted is Map
+        ? Map<String, dynamic>.from(extracted)
+        : <String, dynamic>{};
+
+    final quoteNo = exMap['quotation_no']?.toString().trim();
+    final custName = (exMap['customer_name']?.toString().trim().isNotEmpty ?? false)
+        ? exMap['customer_name'].toString().trim()
+        : (fallbackCustomerName ?? '');
+    final consNo = (exMap['consumer_no']?.toString().trim().isNotEmpty ?? false)
+        ? exMap['consumer_no'].toString().trim()
+        : (row['consumer_no']?.toString().trim().isNotEmpty ?? false)
+            ? row['consumer_no'].toString().trim()
+            : (fallbackConsumerNo ?? '');
+
+    if ((quoteNo == null || quoteNo.isEmpty) &&
+        custName.isEmpty &&
+        consNo.isEmpty) {
+      return null;
+    }
+
+    final merged = <String, dynamic>{
+      ...exMap,
+      if ((exMap['id']?.toString().isEmpty ?? true) && row['id'] != null)
+        'id': row['id'].toString(),
+      if (row['customer_id'] != null &&
+          (exMap['customer_id']?.toString().isEmpty ?? true))
+        'customer_id': row['customer_id'].toString(),
+      if (consNo.isNotEmpty) 'consumer_no': consNo,
+      if (custName.isNotEmpty) 'customer_name': custName,
+      if ((exMap['system_capacity']?.toString().trim().isEmpty ?? true) &&
+          (fallbackCapacity?.trim().isNotEmpty ?? false))
+        'system_capacity': fallbackCapacity!.trim(),
+      if (row['file_url'] != null &&
+          (exMap['file_url']?.toString().trim().isEmpty ?? true))
+        'file_url': row['file_url'].toString(),
+      if (row['document_name'] != null &&
+          (exMap['pdf_file_name']?.toString().trim().isEmpty ?? true))
+        'pdf_file_name': row['document_name'].toString(),
+      if (row['created_at'] != null && exMap['created_at'] == null)
+        'created_at': row['created_at'].toString(),
+      if (row['created_at'] != null && exMap['quotation_date'] == null)
+        'quotation_date': row['created_at'].toString(),
+    };
+    return SolarQuotation.fromJson(merged);
+  }
+}
+
+/// Combined customer-wise Margin Receipt view model pairing an official
+/// [CustomerMarginReceipt] with real-time payment totals from actual records.
+class SubVendorMarginReceiptViewItem {
+  final CustomerMarginReceipt receipt;
+  final VendorSiteAssignment? assignment;
+  final double totalMarginAmount;
+  final double amountReceived;
+  final double pendingAmount;
+
+  const SubVendorMarginReceiptViewItem({
+    required this.receipt,
+    this.assignment,
+    required this.totalMarginAmount,
+    required this.amountReceived,
+    required this.pendingAmount,
+  });
 }
 
 class _TaggedPayment {

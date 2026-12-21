@@ -84,6 +84,7 @@ class AppNotificationModules {
   static const String tasks = 'tasks';
   static const String leads = 'leads';
   static const String invoices = 'invoices';
+  static const String msedclChangeOfName = 'msedcl_change_of_name';
   static const String systemAnnouncement = 'system_announcement';
 
   static const List<String> all = [
@@ -107,6 +108,7 @@ class AppNotificationModules {
     tasks,
     leads,
     invoices,
+    msedclChangeOfName,
     systemAnnouncement,
   ];
 
@@ -152,6 +154,8 @@ class AppNotificationModules {
         return 'Leads';
       case invoices:
         return 'Invoices';
+      case msedclChangeOfName:
+        return 'MSEDCL Change of Name';
       case systemAnnouncement:
         return 'Announcement';
       default:
@@ -164,6 +168,7 @@ class AppNotificationModules {
     switch (module.toLowerCase()) {
       case customerMaster:
       case newCustomer:
+      case msedclChangeOfName:
         return 'customer';
       case pmSuryaGhar:
         return 'pm_surya_ghar';
@@ -263,6 +268,7 @@ class NotificationPermissionHelper {
         AppNotificationModules.gst,
         AppNotificationModules.ledger,
         AppNotificationModules.reports,
+        AppNotificationModules.msedclChangeOfName,
         AppNotificationModules.systemAnnouncement,
       }.contains(moduleName.toLowerCase());
     }

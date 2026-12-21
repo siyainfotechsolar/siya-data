@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:siya_shared/siya_shared.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'supabase_service.dart';
 
 /// Service managing Configurable GST Slabs, Notifications, Disputes/Queries,
@@ -405,5 +406,243 @@ class SubVendorPortalService {
       debugPrint('Notice: fetchAssignedSiteCustomerPayments fallback ($e)');
       return const [];
     }
+  }
+
+  /// Fetch Customer Quotations scoped strictly to the vendor's active assigned / PM customers.
+  static Future<List<SolarQuotation>> fetchQuotationsForSites({
+    required List<VendorSiteAssignment> assignments,
+    String? subVendorId,
+  }) async {
+    final client = SupabaseService.client;
+    final activeSites = SubVendorFinancialEngine.filterActiveAssignments(assignments);
+    final customerIds = activeSites
+        .map((a) => a.customerId)
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    final consumerNos = activeSites
+        .map((a) => (a.consumerNo ?? '').trim())
+        .where((c) => c.isNotEmpty)
+        .toSet();
+    final custNameMap = <String, String>{
+      for (final a in activeSites)
+        if (a.customerId.isNotEmpty && (a.customerName?.isNotEmpty ?? false))
+          a.customerId: a.customerName!,
+    };
+
+    if (subVendorId != null && subVendorId.isNotEmpty) {
+      try {
+        final pmRows = await client
+            .from('pm_surya_ghar_registrations')
+            .select('customer_id, consumer_no, customer_name')
+            .eq('sub_vendor_id', subVendorId)
+            .eq('is_active', true);
+        for (final raw in (pmRows as List<dynamic>)) {
+          final m = Map<String, dynamic>.from(raw as Map);
+          final cid = m['customer_id']?.toString() ?? '';
+          final cno = m['consumer_no']?.toString().trim() ?? '';
+          final cname = m['customer_name']?.toString().trim() ?? '';
+          if (cid.isNotEmpty) {
+            customerIds.add(cid);
+            if (cname.isNotEmpty) custNameMap.putIfAbsent(cid, () => cname);
+          }
+          if (cno.isNotEmpty) consumerNos.add(cno);
+        }
+      } catch (_) {}
+    }
+
+    if (customerIds.isEmpty && consumerNos.isEmpty) return const [];
+
+    final List<SolarQuotation> results = [];
+    final seen = <String>{};
+
+    void addUnique(SolarQuotation q) {
+      final normCons = ConsumerNoNormalizer.normalize(q.consumerNo);
+      final key = '${q.quotationNo.trim().toUpperCase()}_$normCons';
+      if (seen.add(key)) {
+        results.add(q);
+      }
+    }
+
+    try {
+      if (customerIds.isNotEmpty) {
+        final rows = await client
+            .from('customer_quotations')
+            .select('*')
+            .inFilter('customer_id', customerIds.toList())
+            .order('created_at', ascending: false);
+        for (final raw in (rows as List<dynamic>)) {
+          addUnique(SolarQuotation.fromJson(Map<String, dynamic>.from(raw as Map)));
+        }
+      }
+      if (consumerNos.isNotEmpty) {
+        final rows = await client
+            .from('customer_quotations')
+            .select('*')
+            .inFilter('consumer_no', consumerNos.toList())
+            .order('created_at', ascending: false);
+        for (final raw in (rows as List<dynamic>)) {
+          addUnique(SolarQuotation.fromJson(Map<String, dynamic>.from(raw as Map)));
+        }
+      }
+    } catch (e) {
+      debugPrint('Notice: fetchQuotationsForSites customer_quotations ($e)');
+    }
+
+    try {
+      if (customerIds.isNotEmpty) {
+        final docRows = await client
+            .from('customer_documents')
+            .select('id, customer_id, consumer_no, document_type, document_name, file_url, extracted_data, created_at')
+            .inFilter('document_type', ['Bank Loan Quotation', 'Solar Quotation'])
+            .inFilter('customer_id', customerIds.toList())
+            .order('created_at', ascending: false);
+        for (final raw in (docRows as List<dynamic>)) {
+          final row = Map<String, dynamic>.from(raw as Map);
+          final q = SubVendorCustomerReceivablesSummary.parseQuotationDocumentRow(
+            row,
+            fallbackCustomerName: custNameMap[row['customer_id']?.toString() ?? ''],
+          );
+          if (q != null) addUnique(q);
+        }
+      }
+    } catch (e) {
+      debugPrint('Notice: fetchQuotationsForSites customer_documents ($e)');
+    }
+
+    results.sort((a, b) => b.quotationDate.compareTo(a.quotationDate));
+    return results;
+  }
+
+  /// Fetch Margin Receipts scoped strictly to the vendor's active assigned / PM customers.
+  static Future<List<CustomerMarginReceipt>> fetchMarginReceiptsForSites({
+    required List<VendorSiteAssignment> assignments,
+    String? subVendorId,
+  }) async {
+    final client = SupabaseService.client;
+    final activeSites = SubVendorFinancialEngine.filterActiveAssignments(assignments);
+    final customerIds = activeSites
+        .map((a) => a.customerId)
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    final consumerNos = activeSites
+        .map((a) => (a.consumerNo ?? '').trim())
+        .where((c) => c.isNotEmpty)
+        .toSet();
+    final custNameMap = <String, String>{
+      for (final a in activeSites)
+        if (a.customerId.isNotEmpty && (a.customerName?.isNotEmpty ?? false))
+          a.customerId: a.customerName!,
+    };
+
+    if (subVendorId != null && subVendorId.isNotEmpty) {
+      try {
+        final pmRows = await client
+            .from('pm_surya_ghar_registrations')
+            .select('customer_id, consumer_no, customer_name')
+            .eq('sub_vendor_id', subVendorId)
+            .eq('is_active', true);
+        for (final raw in (pmRows as List<dynamic>)) {
+          final m = Map<String, dynamic>.from(raw as Map);
+          final cid = m['customer_id']?.toString() ?? '';
+          final cno = m['consumer_no']?.toString().trim() ?? '';
+          final cname = m['customer_name']?.toString().trim() ?? '';
+          if (cid.isNotEmpty) {
+            customerIds.add(cid);
+            if (cname.isNotEmpty) custNameMap.putIfAbsent(cid, () => cname);
+          }
+          if (cno.isNotEmpty) consumerNos.add(cno);
+        }
+      } catch (_) {}
+    }
+
+    if (customerIds.isEmpty && consumerNos.isEmpty) return const [];
+
+    final List<CustomerMarginReceipt> receipts = [];
+    final seen = <String>{};
+
+    void addRow(Map<String, dynamic> row) {
+      final parsed = SubVendorCustomerReceivablesSummary.parseMarginReceiptDocumentRow(
+        row,
+        fallbackCustomerName: custNameMap[row['customer_id']?.toString() ?? ''],
+      );
+      if (parsed == null) return;
+      final key = '${parsed.receiptNo.trim().toUpperCase()}_${ConsumerNoNormalizer.normalize(parsed.consumerNo)}';
+      if (seen.add(key)) {
+        receipts.add(parsed);
+      }
+    }
+
+    try {
+      if (customerIds.isNotEmpty) {
+        final rows = await client
+            .from('customer_documents')
+            .select('id, customer_id, consumer_no, document_name, file_url, extracted_data, created_at')
+            .eq('document_type', 'Customer Margin Money Receipt')
+            .inFilter('customer_id', customerIds.toList())
+            .order('created_at', ascending: false);
+        for (final raw in (rows as List<dynamic>)) {
+          addRow(Map<String, dynamic>.from(raw as Map));
+        }
+      }
+      if (consumerNos.isNotEmpty) {
+        final rows = await client
+            .from('customer_documents')
+            .select('id, customer_id, consumer_no, document_name, file_url, extracted_data, created_at')
+            .eq('document_type', 'Customer Margin Money Receipt')
+            .inFilter('consumer_no', consumerNos.toList())
+            .order('created_at', ascending: false);
+        for (final raw in (rows as List<dynamic>)) {
+          addRow(Map<String, dynamic>.from(raw as Map));
+        }
+      }
+    } catch (e) {
+      debugPrint('Notice: fetchMarginReceiptsForSites ($e)');
+    }
+
+    receipts.sort((a, b) => b.receiptDate.compareTo(a.receiptDate));
+    return receipts;
+  }
+
+  /// Fetch MSEDCL Change of Name applications visible to the logged-in Sub Vendor.
+  static Future<List<MsedclChangeOfNameApplication>> fetchSubVendorNameChangeApplications() async {
+    try {
+      final res = await SupabaseService.client
+          .from('msedcl_name_change_applications')
+          .select('*')
+          .order('application_date', ascending: false);
+      return (res as List<dynamic>)
+          .map((raw) => MsedclChangeOfNameApplication.fromJson(Map<String, dynamic>.from(raw as Map)))
+          .toList();
+    } catch (e) {
+      debugPrint('Notice: fetchSubVendorNameChangeApplications ($e)');
+      return const [];
+    }
+  }
+
+  /// Upload supporting PDF/image file for a Change of Name application to `customer-documents` bucket.
+  static Future<MsedclDocumentItem> uploadNameChangeDocument({
+    required String consumerNo,
+    required String docType,
+    required String fileName,
+    required Uint8List bytes,
+    String mimeType = 'application/pdf',
+  }) async {
+    final cleanName = fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+    final cleanCons = ConsumerNoNormalizer.normalize(consumerNo);
+    final path = 'msedcl_change_of_name/${cleanCons.isEmpty ? 'general' : cleanCons}/${DateTime.now().millisecondsSinceEpoch}_$cleanName';
+    final storage = SupabaseService.client.storage.from('customer-documents');
+    await storage.uploadBinary(
+      path,
+      bytes,
+      fileOptions: FileOptions(contentType: mimeType, upsert: true),
+    );
+    final publicUrl = storage.getPublicUrl(path);
+    return MsedclDocumentItem(
+      docType: docType,
+      status: 'Received',
+      fileName: fileName,
+      fileUrl: publicUrl,
+      uploadedAt: DateTime.now(),
+    );
   }
 }
