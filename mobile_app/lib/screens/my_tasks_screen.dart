@@ -214,14 +214,99 @@ class _MyTasksScreenState extends State<MyTasksScreen>
     );
 
     if (updated != null && mounted) {
-      setState(() {
-        final index = _allTasks.indexWhere((t) => t.id == updated.id);
-        if (index >= 0) {
-          _allTasks[index] = updated;
-        } else {
-          _allTasks.insert(0, updated);
-        }
-      });
+      await _loadTasks();
+    }
+  }
+
+  Future<void> _quickClaimAndStart(OfficeTask task) async {
+    try {
+      await MobileOfficeTaskService.claimAndStartTask(
+        task,
+        remarks: 'Started work on task',
+      );
+      await _loadTasks();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Started "${task.title}" (In Progress).'),
+            backgroundColor: const Color(0xFF2563EB),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString().replaceAll('Exception: ', '')),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _quickMarkComplete(OfficeTask task) async {
+    final remarkCtrl = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Complete Task'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(task.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+            const SizedBox(height: 10),
+            TextField(
+              controller: remarkCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Short Remark (optional)',
+                hintText: 'e.g. Done / Verified with customer',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+              maxLines: 2,
+              autofocus: true,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFF059669)),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Mark Complete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    try {
+      final note = remarkCtrl.text.trim();
+      await MobileOfficeTaskService.updateTaskStatus(
+        task: task,
+        newStatus: OfficeTaskStatus.completed,
+        completionNote: note.isNotEmpty ? note : null,
+        staffName: _currentStaffName ?? 'Staff',
+        staffId: _currentUserId,
+        remarks: note.isNotEmpty ? 'Completed: $note' : 'Marked completed',
+      );
+      await _loadTasks();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Task marked Completed & moved to Completed tab.'),
+            backgroundColor: Color(0xFF059669),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
+        );
+      }
     }
   }
 
@@ -256,119 +341,15 @@ class _MyTasksScreenState extends State<MyTasksScreen>
           ),
         ],
         bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(186),
+          preferredSize: const Size.fromHeight(102),
           child: Column(
             children: [
-              // Dashboard KPI strip
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      _buildMiniStatChip(
-                        _filterOnlyMine ? 'My Total' : 'All Total',
-                        _summary.totalTasks,
-                        const Color(0xFF1E293B),
-                        selected: _selectedStatusFilter == 'ALL',
-                        onTap: () => setState(() => _selectedStatusFilter = 'ALL'),
-                      ),
-                      _buildMiniStatChip(
-                        'Pending',
-                        _summary.pendingTasks,
-                        const Color(0xFFD97706),
-                        selected: _selectedStatusFilter == OfficeTaskStatus.pending,
-                        onTap: () {
-                          _tabController.animateTo(0);
-                          setState(() => _selectedStatusFilter = OfficeTaskStatus.pending);
-                        },
-                      ),
-                      _buildMiniStatChip(
-                        'In Progress',
-                        _summary.inProgressTasks,
-                        const Color(0xFF2563EB),
-                        selected: _selectedStatusFilter == OfficeTaskStatus.inProgress,
-                        onTap: () {
-                          _tabController.animateTo(0);
-                          setState(() => _selectedStatusFilter = OfficeTaskStatus.inProgress);
-                        },
-                      ),
-                      _buildMiniStatChip(
-                        'Overdue',
-                        _summary.overdueTasks,
-                        const Color(0xFFDC2626),
-                        selected: _selectedStatusFilter == OfficeTaskStatus.overdue,
-                        onTap: () {
-                          _tabController.animateTo(0);
-                          setState(() => _selectedStatusFilter = OfficeTaskStatus.overdue);
-                        },
-                      ),
-                      _buildMiniStatChip(
-                        'Completed',
-                        _summary.completedTasks,
-                        const Color(0xFF059669),
-                        selected: false,
-                        onTap: () {
-                          setState(() => _selectedStatusFilter = 'ALL');
-                          _tabController.animateTo(1);
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 4),
-              // Module Filter Strip (all 10 modules)
-              SizedBox(
-                height: 34,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: ChoiceChip(
-                        label: const Text('All Modules', style: TextStyle(fontSize: 11)),
-                        selected: _selectedModule == 'ALL',
-                        visualDensity: VisualDensity.compact,
-                        onSelected: (_) {
-                          setState(() => _selectedModule = 'ALL');
-                          if (!_filterOnlyMine) _loadTasks();
-                        },
-                      ),
-                    ),
-                    ...CentralTaskModule.all.map((mod) {
-                      final modStat = _summary.moduleSummary
-                          .where((m) => m.sourceModule == mod)
-                          .firstOrNull;
-                      final cnt = modStat?.openCount ?? 0;
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: ChoiceChip(
-                          label: Text(
-                            cnt > 0 ? '$mod ($cnt)' : mod,
-                            style: const TextStyle(fontSize: 11),
-                          ),
-                          selected: _selectedModule == mod,
-                          visualDensity: VisualDensity.compact,
-                          onSelected: (_) {
-                            setState(() => _selectedModule = _selectedModule == mod ? 'ALL' : mod);
-                            if (!_filterOnlyMine) _loadTasks();
-                          },
-                        ),
-                      );
-                    }),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 4),
-              // Search & Staff Filter Row
+              // Search & All Tasks / My Tasks Toggle Row
               Padding(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
                 child: Row(
                   children: [
-                    // Search bar
                     Expanded(
                       child: Container(
                         height: 38,
@@ -381,7 +362,7 @@ class _MyTasksScreenState extends State<MyTasksScreen>
                           controller: _searchController,
                           style: const TextStyle(fontSize: 13),
                           decoration: InputDecoration(
-                            hintText: 'Search customer, task, module, village...',
+                            hintText: 'Search customer, task, module...',
                             hintStyle: TextStyle(
                                 fontSize: 12, color: Colors.grey.shade500),
                             prefixIcon: const Icon(Icons.search, size: 18),
@@ -403,7 +384,6 @@ class _MyTasksScreenState extends State<MyTasksScreen>
                       ),
                     ),
                     const SizedBox(width: 8),
-                    // Office Staff / Admin toggle: All Modules vs My Tasks
                     FilterChip(
                       selected: !_filterOnlyMine,
                       label: Text(
@@ -563,6 +543,104 @@ class _MyTasksScreenState extends State<MyTasksScreen>
     );
   }
 
+  // Scrollable Dashboard Header inside Pending/Completed Lists
+  Widget _buildListSummaryHeader() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              _buildMiniStatChip(
+                'Pending',
+                _summary.openTasks,
+                const Color(0xFFD97706),
+                selected: _selectedStatusFilter == 'ALL',
+                onTap: () => setState(() => _selectedStatusFilter = 'ALL'),
+              ),
+              _buildMiniStatChip(
+                'In Progress',
+                _summary.inProgressTasks,
+                const Color(0xFF2563EB),
+                selected: _selectedStatusFilter == OfficeTaskStatus.inProgress,
+                onTap: () => setState(() {
+                  _selectedStatusFilter = _selectedStatusFilter == OfficeTaskStatus.inProgress
+                      ? 'ALL'
+                      : OfficeTaskStatus.inProgress;
+                }),
+              ),
+              _buildMiniStatChip(
+                'Overdue',
+                _summary.overdueTasks,
+                const Color(0xFFDC2626),
+                selected: _selectedStatusFilter == OfficeTaskStatus.overdue,
+                onTap: () => setState(() {
+                  _selectedStatusFilter = _selectedStatusFilter == OfficeTaskStatus.overdue
+                      ? 'ALL'
+                      : OfficeTaskStatus.overdue;
+                }),
+              ),
+              _buildMiniStatChip(
+                'Completed',
+                _summary.completedTasks,
+                const Color(0xFF059669),
+                selected: false,
+                onTap: () {
+                  setState(() => _selectedStatusFilter = 'ALL');
+                  _tabController.animateTo(1);
+                },
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 34,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: ChoiceChip(
+                  label: const Text('All Modules', style: TextStyle(fontSize: 11)),
+                  selected: _selectedModule == 'ALL',
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (_) {
+                    setState(() => _selectedModule = 'ALL');
+                    if (!_filterOnlyMine) _loadTasks();
+                  },
+                ),
+              ),
+              ...CentralTaskModule.all.map((mod) {
+                final modStat = _summary.moduleSummary
+                    .where((m) => m.sourceModule == mod)
+                    .firstOrNull;
+                final cnt = modStat?.openCount ?? 0;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    label: Text(
+                      cnt > 0 ? '$mod ($cnt)' : mod,
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                    selected: _selectedModule == mod,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (_) {
+                      setState(() => _selectedModule = _selectedModule == mod ? 'ALL' : mod);
+                      if (!_filterOnlyMine) _loadTasks();
+                    },
+                  ),
+                );
+              }),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+      ],
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // Pending Tasks List
   // ---------------------------------------------------------------------------
@@ -571,9 +649,11 @@ class _MyTasksScreenState extends State<MyTasksScreen>
       return RefreshIndicator(
         onRefresh: _loadTasks,
         child: ListView(
+          padding: const EdgeInsets.all(14),
           physics: const AlwaysScrollableScrollPhysics(),
           children: [
-            SizedBox(height: MediaQuery.of(context).size.height * 0.25),
+            _buildListSummaryHeader(),
+            SizedBox(height: MediaQuery.of(context).size.height * 0.14),
             Center(
               child: Column(
                 children: [
@@ -605,12 +685,12 @@ class _MyTasksScreenState extends State<MyTasksScreen>
       onRefresh: _loadTasks,
       child: ListView.separated(
         padding: const EdgeInsets.only(
-            left: 14, right: 14, top: 14, bottom: 84),
-        itemCount: tasks.length,
-        separatorBuilder: (context, index) => const SizedBox(height: 10),
+            left: 14, right: 14, top: 12, bottom: 84),
+        itemCount: tasks.length + 1,
+        separatorBuilder: (context, index) => SizedBox(height: index == 0 ? 4 : 10),
         itemBuilder: (context, index) {
-          final task = tasks[index];
-          return _buildPendingTaskCard(task);
+          if (index == 0) return _buildListSummaryHeader();
+          return _buildPendingTaskCard(tasks[index - 1]);
         },
       ),
     );
@@ -818,7 +898,7 @@ class _MyTasksScreenState extends State<MyTasksScreen>
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: Text(
-                      task.status,
+                      task.displayStatus,
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.bold,
@@ -828,6 +908,39 @@ class _MyTasksScreenState extends State<MyTasksScreen>
                   ),
                 ],
               ),
+              if (!task.isTakenByOther(_currentUserId, _currentStaffName, isAdmin: _isAdmin)) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    if (!task.isInProgress) ...[
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          icon: const Icon(Icons.play_arrow_rounded, size: 16),
+                          label: const Text('Start', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFF1D4ED8),
+                            side: const BorderSide(color: Color(0xFF93C5FD)),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          onPressed: () => _quickClaimAndStart(task),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    Expanded(
+                      child: FilledButton.icon(
+                        icon: const Icon(Icons.check_rounded, size: 16),
+                        label: const Text('Complete', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF059669),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        onPressed: () => _quickMarkComplete(task),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),

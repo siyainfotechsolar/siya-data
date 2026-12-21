@@ -33,6 +33,7 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
   String _selectedStaff = 'ALL';
   String _selectedVillage = 'ALL';
   String _searchQuery = '';
+  bool _showCompletedTab = false;
   final TextEditingController _searchController = TextEditingController();
 
   @override
@@ -71,11 +72,15 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
 
   Future<void> _loadData() async {
     if (mounted) setState(() => _isLoading = true);
+    final effectiveStatus = _showCompletedTab
+        ? OfficeTaskStatus.completed
+        : (_selectedStatus == OfficeTaskStatus.completed ? 'ALL' : _selectedStatus);
     final results = await Future.wait([
       OfficeTaskService.fetchDashboardSummary(),
       OfficeTaskService.fetchTasks(
         sourceModule: _selectedModule,
-        status: _selectedStatus,
+        status: effectiveStatus,
+        excludeCompleted: !_showCompletedTab,
         taskType: _selectedTaskType,
         staffName: _selectedStaff,
         village: _selectedVillage,
@@ -453,6 +458,7 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
       _selectedTaskType = 'ALL';
       _selectedStaff = 'ALL';
       _selectedVillage = 'ALL';
+      _showCompletedTab = false;
       _searchQuery = '';
       _searchController.clear();
     });
@@ -525,84 +531,98 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
           Expanded(
             child: CustomScrollView(
               slivers: [
-                // 1. KPI Summary Strip
+                // 1. Clean KPI Summary + Pending / Completed Tab Switcher
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: EdgeInsets.fromLTRB(isMobile ? 8 : 16, isMobile ? 8 : 14, isMobile ? 8 : 16, 8),
-                    child: Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _buildKpiTile(
-                          _isAdmin ? 'Total Pending' : 'My Pending',
-                          '${_summary.openTasks}',
-                          const Color(0xFFD97706),
-                          Icons.pending_actions_rounded,
-                          selected: _selectedStatus == OfficeTaskStatus.pending,
-                          onTap: () {
-                            setState(() => _selectedStatus = OfficeTaskStatus.pending);
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          children: [
+                            _buildKpiTile(
+                              'Total Pending',
+                              '${_summary.openTasks}',
+                              const Color(0xFFD97706),
+                              Icons.pending_actions_rounded,
+                              selected: !_showCompletedTab && _selectedStatus == 'ALL',
+                              onTap: () {
+                                setState(() {
+                                  _showCompletedTab = false;
+                                  _selectedStatus = 'ALL';
+                                });
+                                _loadData();
+                              },
+                            ),
+                            _buildKpiTile(
+                              'In Progress',
+                              '${_summary.inProgressTasks}',
+                              const Color(0xFF2563EB),
+                              Icons.autorenew_rounded,
+                              selected: !_showCompletedTab && _selectedStatus == OfficeTaskStatus.inProgress,
+                              onTap: () {
+                                setState(() {
+                                  _showCompletedTab = false;
+                                  _selectedStatus = OfficeTaskStatus.inProgress;
+                                });
+                                _loadData();
+                              },
+                            ),
+                            _buildKpiTile(
+                              'Completed',
+                              '${_summary.completedTasks}',
+                              const Color(0xFF059669),
+                              Icons.task_alt_rounded,
+                              selected: _showCompletedTab,
+                              onTap: () {
+                                setState(() {
+                                  _showCompletedTab = true;
+                                  _selectedStatus = 'ALL';
+                                });
+                                _loadData();
+                              },
+                            ),
+                            _buildKpiTile(
+                              'Overdue',
+                              '${_summary.overdueTasks}',
+                              const Color(0xFFDC2626),
+                              Icons.warning_rounded,
+                              selected: !_showCompletedTab && _selectedStatus == OfficeTaskStatus.overdue,
+                              onTap: () {
+                                setState(() {
+                                  _showCompletedTab = false;
+                                  _selectedStatus = OfficeTaskStatus.overdue;
+                                });
+                                _loadData();
+                              },
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        SegmentedButton<bool>(
+                          segments: [
+                            ButtonSegment<bool>(
+                              value: false,
+                              icon: const Icon(Icons.pending_actions_rounded, size: 17),
+                              label: Text('Pending Tasks (${_summary.openTasks})'),
+                            ),
+                            ButtonSegment<bool>(
+                              value: true,
+                              icon: const Icon(Icons.check_circle_outline_rounded, size: 17),
+                              label: Text('Completed Tasks (${_summary.completedTasks})'),
+                            ),
+                          ],
+                          selected: {_showCompletedTab},
+                          onSelectionChanged: (sel) {
+                            setState(() {
+                              _showCompletedTab = sel.first;
+                              _selectedStatus = 'ALL';
+                            });
                             _loadData();
                           },
                         ),
-                        _buildKpiTile(
-                          'In Progress',
-                          '${_summary.inProgressTasks}',
-                          const Color(0xFF2563EB),
-                          Icons.autorenew_rounded,
-                          selected: _selectedStatus == OfficeTaskStatus.inProgress,
-                          onTap: () {
-                            setState(() => _selectedStatus = OfficeTaskStatus.inProgress);
-                            _loadData();
-                          },
-                        ),
-                        _buildKpiTile(
-                          'Overdue',
-                          '${_summary.overdueTasks}',
-                          const Color(0xFFDC2626),
-                          Icons.warning_rounded,
-                          selected: _selectedStatus == OfficeTaskStatus.overdue,
-                          onTap: () {
-                            setState(() => _selectedStatus = OfficeTaskStatus.overdue);
-                            _loadData();
-                          },
-                        ),
-                        _buildKpiTile(
-                          'On Hold',
-                          '${_summary.onHoldTasks}',
-                          const Color(0xFFB45309),
-                          Icons.pause_circle_outline_rounded,
-                          selected: _selectedStatus == OfficeTaskStatus.onHold,
-                          onTap: () {
-                            setState(() => _selectedStatus = OfficeTaskStatus.onHold);
-                            _loadData();
-                          },
-                        ),
-                        _buildKpiTile(
-                          'Completed',
-                          '${_summary.completedTasks}',
-                          const Color(0xFF059669),
-                          Icons.task_alt_rounded,
-                          selected: _selectedStatus == OfficeTaskStatus.completed,
-                          onTap: () {
-                            setState(() => _selectedStatus = OfficeTaskStatus.completed);
-                            _loadData();
-                          },
-                        ),
-                        if (_isAdmin)
-                          _buildKpiTile(
-                            'Unassigned',
-                            '${_summary.unassignedTasks}',
-                            const Color(0xFF7C3AED),
-                            Icons.person_off_rounded,
-                            selected: _selectedStaff == 'Unassigned',
-                            onTap: () {
-                              setState(() {
-                                _selectedStaff = 'Unassigned';
-                                _selectedStatus = 'ALL';
-                              });
-                              _loadData();
-                            },
-                          ),
                       ],
                     ),
                   ),

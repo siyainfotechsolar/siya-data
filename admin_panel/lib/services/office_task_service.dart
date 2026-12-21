@@ -186,6 +186,7 @@ class OfficeTaskService {
     String? staffId,
     String? sourceModule,
     String? status,
+    bool excludeCompleted = false,
     String? taskType,
     String? searchQuery,
     String? village,
@@ -208,6 +209,8 @@ class OfficeTaskService {
         } else {
           query = query.eq('status', status);
         }
+      } else if (excludeCompleted) {
+        query = query.neq('status', OfficeTaskStatus.completed);
       }
       if (taskType != null && taskType != 'ALL' && taskType.isNotEmpty) {
         query = query.eq('task_type', taskType);

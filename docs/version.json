@@ -1,16 +1,16 @@
 {
   "platform": "android",
   "package_name": "com.siyainfotech.mobile_app",
-  "latest_version_name": "1.0.64",
-  "latest_version_code": 65,
-  "minimum_supported_version_code": 65,
+  "latest_version_name": "1.0.65",
+  "latest_version_code": 66,
+  "minimum_supported_version_code": 66,
   "update_enabled": true,
   "update_type": "mandatory",
-  "update_title": "Mandatory SIYA ONE Update (v1.0.64)",
-  "update_message": "Update to SIYA ONE v1.0.64 for the shared Central Task Manager across all modules, atomic task claim & start tracking, proof upload, and automatic completion.",
-  "release_notes": "• Central Task Manager for All Staff: View pending tasks across all 10 SIYA ONE modules (PM Surya Ghar, Documents, Loan, MSEDCL, Net Meter, Follow-up, Payment, Material, Installation & Other Office Work)\n• Exclusive Atomic Claim & Start Lock: Clicking Start marks the task In Progress with Task Taken By & Start Time so two staff never work on the same task\n• Proof Upload & History: Upload Photo/PDF proof on completion with full timestamped work remarks",
-  "apk_download_url": "https://raw.githubusercontent.com/siyainfotechsolar/siya-data/main/docs/siya-solar-v1.0.64.apk",
-  "apk_sha256_checksum": "072b0d166802068dcc1a0c0f3026a7c01a25bd0b308f3c6dd1b29f784625bf30",
-  "apk_file_size": 89126414,
-  "updated_at": "2026-12-20T22:53:00+05:30"
+  "update_title": "Mandatory SIYA ONE Update (v1.0.65)",
+  "update_message": "Update to SIYA ONE v1.0.65 for the simplified Central Task Manager with clean Pending/Completed tabs and 1-tap Start & Complete buttons for all Staff.",
+  "release_notes": "• Simplified Central Task Manager: Clean Pending vs Completed tabs so finished tasks automatically move out of Pending\n• 1-Tap Start & Complete: Staff can claim & complete tasks directly from cards with short remarks, proof upload, and Staff name tracking\n• Admin Overview: Clear Total Pending, In Progress & Completed counts across all modules",
+  "apk_download_url": "https://raw.githubusercontent.com/siyainfotechsolar/siya-data/main/docs/siya-solar-v1.0.65.apk",
+  "apk_sha256_checksum": "22ccfb4ec1312910f7535094f7dff6bf85024d7d7d1155c1a25f9d3258622a26",
+  "apk_file_size": 89191946,
+  "updated_at": "2026-12-21T16:46:00+05:30"
 }
