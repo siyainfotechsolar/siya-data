@@ -282,6 +282,8 @@ class VendorSiteAssignment {
             (rawLoanReq?.toString().trim().toLowerCase() == 'yes') ||
             (rawLoanReq?.toString().trim().toLowerCase() == 'true') ||
             (rawLoanReq?.toString().trim() == '1');
+        final rawLoanReqStr = rawLoanReq?.toString().trim().toLowerCase() ?? '';
+        final explicitNoLoan = rawLoanReq == false || rawLoanReqStr == 'no' || rawLoanReqStr == 'false' || rawLoanReqStr == '0';
         final custLoanStatus = (customer?['loan_status'] as String?)?.trim().toLowerCase() ?? '';
         final rawLoanStatus = (json['loan_status'] as String?)?.trim().toLowerCase() ?? '';
         final hasLoanAmounts =
@@ -290,7 +292,7 @@ class VendorSiteAssignment {
             totLoanCredit > 0 ||
             ((json['loan_bank_name'] as String?)?.trim().isNotEmpty ?? false);
         final hasLoanStatus =
-            (custLoanStatus.isNotEmpty && custLoanStatus != 'not required' && custLoanStatus != 'not applicable') ||
+            (!explicitNoLoan && custLoanStatus.isNotEmpty && custLoanStatus != 'not required' && custLoanStatus != 'not applicable') ||
             (rawLoanStatus.isNotEmpty && rawLoanStatus != 'not required' && rawLoanStatus != 'not applicable');
         final isLoanSite = custLoanReq || hasLoanAmounts || hasLoanStatus;
 
