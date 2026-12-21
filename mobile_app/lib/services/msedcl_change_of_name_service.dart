@@ -106,8 +106,13 @@ class MobileMsedclChangeOfNameService {
     final cleanCustomer = customerName.trim();
     final parts = cleanCustomer.split(RegExp(r'\s+')).where((e) => e.isNotEmpty).toList();
     final newFirst = parts.isNotEmpty ? parts.first : cleanCustomer;
-    final newSurname = parts.length > 1 ? parts.last : '';
+    final newFather = parts.length >= 3 ? parts.sublist(1, parts.length - 1).join(' ') : '';
+    final newSurname = parts.length >= 2 ? parts.last : '';
     final cleanOld = oldConsumerName.trim().isNotEmpty ? oldConsumerName.trim() : cleanCustomer;
+    final oldParts = cleanOld.split(RegExp(r'\s+')).where((e) => e.isNotEmpty).toList();
+    final oldFirst = oldParts.isNotEmpty ? oldParts.first : cleanOld;
+    final oldFather = oldParts.length >= 3 ? oldParts.sublist(1, oldParts.length - 1).join(' ') : '';
+    final oldSurname = oldParts.length >= 2 ? oldParts.last : '';
     final uid = client.auth.currentUser?.id;
 
     final payload = MsedclChangeOfNameApplication(
@@ -131,10 +136,13 @@ class MobileMsedclChangeOfNameService {
       subVendorName: subVendorName,
       submittedBy: uid,
       submittedRole: 'sub_vendor',
-      oldFirstName: cleanOld,
+      oldFirstName: oldFirst,
+      oldFatherOrHusbandName: oldFather,
+      oldSurname: oldSurname,
       oldConsumerFullName: cleanOld,
       consumerNo: consumerNo.trim(),
       newFirstName: newFirst,
+      newFatherOrHusbandName: newFather,
       newSurname: newSurname,
       newConsumerFullName: cleanCustomer,
       newMobileNo: mobileNo.trim(),

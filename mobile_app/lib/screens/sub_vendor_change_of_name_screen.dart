@@ -3,11 +3,16 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:open_filex/open_filex.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:printing/printing.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:siya_shared/siya_shared.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/msedcl_change_of_name_service.dart';
+import '../services/msedcl_pdf_service.dart';
 import '../services/supabase_service.dart';
 
 /// MSEDCL Change of Name Screen for Sub Vendor Login on Android.
@@ -38,8 +43,147 @@ class _SubVendorChangeOfNameScreenState
   String? _error;
   String _statusFilter = 'All';
   String _search = '';
+  bool _busyPdf = false;
   RealtimeChannel? _rtChannel;
   final _dateFmt = DateFormat('dd-MM-yyyy');
+
+  bool _isFinalizedStatus(MsedclChangeOfNameApplication app) {
+    final s = app.simplifiedStatus;
+    return s == MsedclSimplifiedStatus.completed || s == MsedclSimplifiedStatus.rejected;
+  }
+
+  Future<File> _savePdfTemp(MsedclChangeOfNameApplication app, Uint8List bytes) async {
+    final dir = await getTemporaryDirectory();
+    final safeNo = app.applicationNo.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    final file = File('${dir.path}/SIYA_ONE_ChangeOfName_$safeNo.pdf');
+    await file.writeAsBytes(bytes, flush: true);
+    return file;
+  }
+
+  Future<void> _downloadPdfToDevice(MsedclChangeOfNameApplication app, {Uint8List? prebuiltBytes}) async {
+    if (_busyPdf) return;
+    setState(() => _busyPdf = true);
+    try {
+      final bytes = prebuiltBytes ?? await MsedclPdfService.generateCompleteApplicationPdf(app);
+      final safeNo = app.applicationNo.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+      final fileName = 'SIYA_ONE_ChangeOfName_$safeNo.pdf';
+      File? savedFile;
+      final publicDownloadDir = Directory('/storage/emulated/0/Download');
+      if (await publicDownloadDir.exists()) {
+        try {
+          savedFile = File('${publicDownloadDir.path}/$fileName');
+          await savedFile.writeAsBytes(bytes, flush: true);
+        } catch (_) {
+          savedFile = null;
+        }
+      }
+      if (savedFile == null) {
+        final dir = await getDownloadsDirectory() ?? await getApplicationDocumentsDirectory();
+        savedFile = File('${dir.path}/$fileName');
+        await savedFile.writeAsBytes(bytes, flush: true);
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('PDF saved: ${savedFile.path}'), backgroundColor: _green),
+        );
+      }
+      await OpenFilex.open(savedFile.path);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Download failed: $e'), backgroundColor: _red),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busyPdf = false);
+    }
+  }
+
+  Future<void> _printPdf(MsedclChangeOfNameApplication app, {Uint8List? prebuiltBytes}) async {
+    if (_busyPdf) return;
+    setState(() => _busyPdf = true);
+    try {
+      final bytes = prebuiltBytes ?? await MsedclPdfService.generateCompleteApplicationPdf(app);
+      await Printing.layoutPdf(
+        onLayout: (_) async => bytes,
+        name: 'SIYA_ONE_ChangeOfName_${app.applicationNo}.pdf',
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Print failed: $e'), backgroundColor: _red),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busyPdf = false);
+    }
+  }
+
+  Future<void> _sharePdfWhatsApp(MsedclChangeOfNameApplication app, {Uint8List? prebuiltBytes}) async {
+    if (_busyPdf) return;
+    setState(() => _busyPdf = true);
+    try {
+      final bytes = prebuiltBytes ?? await MsedclPdfService.generateCompleteApplicationPdf(app);
+      final file = await _savePdfTemp(app, bytes);
+      await Share.shareXFiles(
+        [XFile(file.path, mimeType: 'application/pdf', name: 'ChangeOfName_${app.applicationNo}.pdf')],
+        subject: 'SIYA ONE MSEDCL Change of Name — ${app.computedNewFullName}',
+        text: 'SIYA ONE — MSEDCL Change of Name Application (${app.applicationNo})\nCustomer: ${app.computedNewFullName}\nConsumer No: ${app.consumerNo}\nVillage: ${app.village}',
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Share failed: $e'), backgroundColor: _red),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busyPdf = false);
+    }
+  }
+
+  Future<void> _previewPdf(MsedclChangeOfNameApplication app) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(
+            backgroundColor: _navy,
+            foregroundColor: Colors.white,
+            title: Text(
+              'PDF Preview • ${app.applicationNo}',
+              style: const TextStyle(fontSize: 15),
+            ),
+            actions: [
+              IconButton(
+                icon: const Icon(Icons.download),
+                tooltip: 'Download PDF',
+                onPressed: () => _downloadPdfToDevice(app),
+              ),
+              IconButton(
+                icon: const Icon(Icons.print),
+                tooltip: 'Print',
+                onPressed: () => _printPdf(app),
+              ),
+              IconButton(
+                icon: const Icon(Icons.share),
+                tooltip: 'Share PDF (WhatsApp)',
+                onPressed: () => _sharePdfWhatsApp(app),
+              ),
+            ],
+          ),
+          body: PdfPreview(
+            build: (_) => MsedclPdfService.generateCompleteApplicationPdf(app),
+            canChangeOrientation: false,
+            canChangePageFormat: false,
+            canDebug: false,
+            allowSharing: false,
+            allowPrinting: false,
+            pdfFileName: 'SIYA_ONE_ChangeOfName_${app.applicationNo}.pdf',
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -142,6 +286,7 @@ class _SubVendorChangeOfNameScreenState
 
   Future<void> _openNewApplicationSheet() async {
     final custCtrl = TextEditingController();
+    final oldCustCtrl = TextEditingController();
     final consCtrl = TextEditingController();
     final mobileCtrl = TextEditingController();
     final villageCtrl = TextEditingController();
@@ -180,7 +325,16 @@ class _SubVendorChangeOfNameScreenState
                 TextField(
                   controller: custCtrl,
                   decoration: const InputDecoration(
-                    labelText: 'Customer Name *',
+                    labelText: 'New Consumer / Customer Name *',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: oldCustCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Old Consumer Name (Optional, if different)',
                     border: OutlineInputBorder(),
                     isDense: true,
                   ),
@@ -300,6 +454,7 @@ class _SubVendorChangeOfNameScreenState
                               subVendorId: widget.vendor.id,
                               subVendorName: widget.vendor.name,
                               customerName: custCtrl.text.trim(),
+                              oldConsumerName: oldCustCtrl.text.trim(),
                               consumerNo: consCtrl.text.trim(),
                               mobileNo: mobileCtrl.text.trim(),
                               village: villageCtrl.text.trim(),
@@ -623,13 +778,62 @@ class _SubVendorChangeOfNameScreenState
                                         runSpacing: 6,
                                         children: [
                                           OutlinedButton.icon(
-                                            onPressed: () =>
-                                                _uploadCorrectedDocuments(app),
-                                            icon: const Icon(Icons.upload_file,
-                                                size: 15),
-                                            label: const Text(
-                                                'Upload Corrected Docs'),
+                                            onPressed: _busyPdf ? null : () => _previewPdf(app),
+                                            style: OutlinedButton.styleFrom(
+                                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                              minimumSize: Size.zero,
+                                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                            ),
+                                            icon: const Icon(Icons.visibility, size: 15),
+                                            label: const Text('Preview PDF', style: TextStyle(fontSize: 12)),
                                           ),
+                                          OutlinedButton.icon(
+                                            onPressed: _busyPdf ? null : () => _downloadPdfToDevice(app),
+                                            style: OutlinedButton.styleFrom(
+                                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                              minimumSize: Size.zero,
+                                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                            ),
+                                            icon: const Icon(Icons.download, size: 15),
+                                            label: const Text('Download', style: TextStyle(fontSize: 12)),
+                                          ),
+                                          OutlinedButton.icon(
+                                            onPressed: _busyPdf ? null : () => _printPdf(app),
+                                            style: OutlinedButton.styleFrom(
+                                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                              minimumSize: Size.zero,
+                                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                            ),
+                                            icon: const Icon(Icons.print, size: 15),
+                                            label: const Text('Print', style: TextStyle(fontSize: 12)),
+                                          ),
+                                          FilledButton.icon(
+                                            onPressed: _busyPdf ? null : () => _sharePdfWhatsApp(app),
+                                            style: FilledButton.styleFrom(
+                                              backgroundColor: const Color(0xFF16A34A),
+                                              foregroundColor: Colors.white,
+                                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                              minimumSize: Size.zero,
+                                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                            ),
+                                            icon: const Icon(Icons.share, size: 15),
+                                            label: const Text('WhatsApp PDF', style: TextStyle(fontSize: 12)),
+                                          ),
+                                          if (!_isFinalizedStatus(app))
+                                            OutlinedButton.icon(
+                                              onPressed: () =>
+                                                  _uploadCorrectedDocuments(app),
+                                              style: OutlinedButton.styleFrom(
+                                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                                minimumSize: Size.zero,
+                                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                              ),
+                                              icon: const Icon(Icons.upload_file,
+                                                  size: 15),
+                                              label: const Text(
+                                                  'Upload Corrected Docs',
+                                                  style: TextStyle(fontSize: 12)),
+                                            ),
                                           ...files.take(4).map(
                                                 (d) => ActionChip(
                                                   avatar: const Icon(

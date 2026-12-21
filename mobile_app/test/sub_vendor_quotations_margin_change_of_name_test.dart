@@ -4,6 +4,7 @@ import 'package:mobile_app/screens/sub_vendor_change_of_name_screen.dart';
 import 'package:mobile_app/screens/sub_vendor_quotations_margin_screen.dart';
 import 'package:mobile_app/services/bank_loan_quotation_service.dart';
 import 'package:mobile_app/services/margin_money_receipt_service.dart';
+import 'package:mobile_app/services/msedcl_pdf_service.dart';
 import 'package:siya_shared/siya_shared.dart';
 
 void main() {
@@ -125,9 +126,9 @@ void main() {
     expect(find.text('Pending'), findsOneWidget);
   });
 
-  testWidgets('SubVendorChangeOfNameScreen renders filters, remarks, and upload action',
+  testWidgets('SubVendorChangeOfNameScreen renders PDF actions, remarks, and locks completed apps',
       (tester) async {
-    final app = MsedclChangeOfNameApplication(
+    final pendingApp = MsedclChangeOfNameApplication(
       id: 'cn-1',
       applicationNo: 'MSEDCL-CN-202612-001',
       applicationDate: DateTime(2026, 12, 10),
@@ -148,19 +149,36 @@ void main() {
       updatedAt: DateTime(2026, 12, 10),
     );
 
+    final completedApp = pendingApp.copyWith(
+      id: 'cn-2',
+      applicationNo: 'MSEDCL-CN-202612-002',
+      newConsumerFullName: 'Approved Customer',
+      status: MsedclApplicationStatus.approved,
+      officeRemarks: '',
+    );
+
     await tester.pumpWidget(
       MaterialApp(
         home: SubVendorChangeOfNameScreen(
           vendor: vendor,
-          initialApplications: [app],
+          initialApplications: [pendingApp, completedApp],
         ),
       ),
     );
     await tester.pump();
 
     expect(find.text('Kiran Deshmukh'), findsOneWidget);
+    expect(find.text('Approved Customer'), findsOneWidget);
     expect(find.text('Office Remarks: Please upload clear 7/12 extract'), findsOneWidget);
+    expect(find.text('Preview PDF'), findsNWidgets(2));
+    expect(find.text('Download'), findsNWidgets(2));
+    expect(find.text('Print'), findsNWidgets(2));
+    expect(find.text('WhatsApp PDF'), findsNWidgets(2));
+    // Only pending/correction app allows uploading corrected docs; completed app is locked
     expect(find.text('Upload Corrected Docs'), findsOneWidget);
     expect(find.text('New Application'), findsOneWidget);
+
+    final msedclPdf = await MsedclPdfService.generateCompleteApplicationPdf(pendingApp);
+    expect(String.fromCharCodes(msedclPdf.take(5)), '%PDF-');
   });
 }

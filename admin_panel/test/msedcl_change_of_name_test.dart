@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import 'package:syncfusion_flutter_pdf/pdf.dart' as sf;
 import 'package:admin_panel/models/msedcl_change_of_name.dart';
 import 'package:admin_panel/services/msedcl_change_of_name_service.dart';
 import 'package:admin_panel/services/msedcl_pdf_service.dart';
@@ -420,6 +421,44 @@ void main() {
 
       // Verify portal size limit constant
       expect(MsedclPdfService.maxPortalPdfSizeBytes, 1024 * 1024);
+    });
+
+    test('14. Two-word Sub Vendor Name & Single-Page Stamp Paper Self Undertaking', () async {
+      final subApp = MsedclChangeOfNameApplication(
+        id: 'sv-test-1',
+        applicationNo: 'MSEDCL-CN-202612-007',
+        applicationDate: DateTime(2026, 12, 21),
+        village: 'betawad',
+        subVendorId: 'sv-1',
+        subVendorName: 'Shree Solar',
+        submittedRole: 'sub_vendor',
+        oldFirstName: 'manoj kshirsagar',
+        oldConsumerFullName: 'manoj kshirsagar',
+        consumerNo: '7588003220',
+        newFirstName: 'manoj',
+        newSurname: 'kshirsagar',
+        newConsumerFullName: 'manoj kshirsagar',
+        newMobileNo: '9488488484',
+        propertyAddress: 'betawad',
+        createdAt: DateTime(2026, 12, 21),
+        updatedAt: DateTime(2026, 12, 21),
+      );
+
+      final affidavitBytes = await MsedclPdfService.generateAffidavitPdf(subApp);
+      final doc = sf.PdfDocument(inputBytes: affidavitBytes);
+      expect(doc.pages.count, 1, reason: 'English Self Undertaking on Rs.100 Stamp Paper must fit on 1 page');
+      final rawText = sf.PdfTextExtractor(doc).extractText();
+      final compactText = rawText.replaceAll(RegExp(r'\s+'), '');
+      expect(compactText, contains('SELFUNDERTAKING'));
+      expect(compactText, contains('DECLARATION'));
+      expect(compactText, contains('SIGNATUREOFAPPLICANT'));
+      doc.dispose();
+
+      final uFormBytes = await MsedclPdfService.generateUFormPdf(subApp);
+      final uDoc = sf.PdfDocument(inputBytes: uFormBytes);
+      final uText = sf.PdfTextExtractor(uDoc).extractText(startPageIndex: 0, endPageIndex: 0).replaceAll(RegExp(r'\s+'), '');
+      expect('KSHIRSAGAR'.allMatches(uText).length, lessThanOrEqualTo(2));
+      uDoc.dispose();
     });
   });
 }

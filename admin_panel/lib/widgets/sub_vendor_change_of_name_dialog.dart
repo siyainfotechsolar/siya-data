@@ -1,10 +1,12 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:printing/printing.dart';
 import 'package:siya_shared/siya_shared.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/msedcl_change_of_name_service.dart';
+import '../services/msedcl_pdf_service.dart';
 import '../services/sub_vendor_portal_service.dart';
 import '../services/supabase_service.dart';
 
@@ -32,7 +34,111 @@ class _SubVendorChangeOfNameDialogState
   String _statusFilter = 'All';
   String _search = '';
   bool _loading = false;
+  bool _busyPdf = false;
   final _dateFmt = DateFormat('dd-MM-yyyy');
+
+  bool _isFinalizedStatus(MsedclChangeOfNameApplication app) {
+    final s = app.simplifiedStatus;
+    return s == MsedclSimplifiedStatus.completed || s == MsedclSimplifiedStatus.rejected;
+  }
+
+  Future<void> _downloadPdf(MsedclChangeOfNameApplication app) async {
+    if (_busyPdf) return;
+    setState(() => _busyPdf = true);
+    try {
+      final bytes = await MsedclPdfService.generateCompleteApplicationPdf(app);
+      await Printing.sharePdf(
+        bytes: bytes,
+        filename: 'SIYA_ONE_ChangeOfName_${app.applicationNo}.pdf',
+      );
+    } finally {
+      if (mounted) setState(() => _busyPdf = false);
+    }
+  }
+
+  Future<void> _printPdf(MsedclChangeOfNameApplication app) async {
+    if (_busyPdf) return;
+    setState(() => _busyPdf = true);
+    try {
+      final bytes = await MsedclPdfService.generateCompleteApplicationPdf(app);
+      await Printing.layoutPdf(
+        onLayout: (_) async => bytes,
+        name: 'SIYA_ONE_ChangeOfName_${app.applicationNo}.pdf',
+      );
+    } finally {
+      if (mounted) setState(() => _busyPdf = false);
+    }
+  }
+
+  Future<void> _shareWhatsApp(MsedclChangeOfNameApplication app) async {
+    final cleanPhone = app.newMobileNo.replaceAll(RegExp(r'\D'), '');
+    final target = cleanPhone.length == 10 ? '91$cleanPhone' : cleanPhone;
+    final firstDocUrl = app.uploadedDocuments.isNotEmpty
+        ? (app.uploadedDocuments.first.fileUrl ?? '')
+        : '';
+    final msg = Uri.encodeComponent(
+      'SIYA ONE — MSEDCL Change of Name\n'
+      'App No: ${app.applicationNo}\n'
+      'Customer: ${app.computedNewFullName}\n'
+      'Consumer No: ${app.consumerNo}\n'
+      'Village: ${app.village}\n'
+      'Status: ${app.simplifiedStatus} (${app.status})'
+      '${firstDocUrl.isNotEmpty ? '\nDocument: $firstDocUrl' : ''}',
+    );
+    final url = Uri.parse(
+      target.isNotEmpty ? 'https://wa.me/$target?text=$msg' : 'https://wa.me/?text=$msg',
+    );
+    if (await canLaunchUrl(url)) {
+      await launchUrl(url, mode: LaunchMode.externalApplication);
+    }
+  }
+
+  Future<void> _previewPdf(MsedclChangeOfNameApplication app) async {
+    await showDialog(
+      context: context,
+      builder: (ctx) => Dialog(
+        child: SizedBox(
+          width: 840,
+          height: 680,
+          child: Column(
+            children: [
+              AppBar(
+                backgroundColor: const Color(0xFF0D2B6F),
+                foregroundColor: Colors.white,
+                title: Text('Change of Name PDF • ${app.applicationNo}'),
+                automaticallyImplyLeading: false,
+                actions: [
+                  IconButton(
+                    icon: const Icon(Icons.print),
+                    tooltip: 'Print',
+                    onPressed: () => _printPdf(app),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.download),
+                    tooltip: 'Download PDF',
+                    onPressed: () => _downloadPdf(app),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
+              Expanded(
+                child: PdfPreview(
+                  build: (_) => MsedclPdfService.generateCompleteApplicationPdf(app),
+                  canChangeOrientation: false,
+                  canChangePageFormat: false,
+                  canDebug: false,
+                  pdfFileName: 'SIYA_ONE_ChangeOfName_${app.applicationNo}.pdf',
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -71,6 +177,7 @@ class _SubVendorChangeOfNameDialogState
 
   Future<void> _openNewApplicationForm() async {
     final custCtrl = TextEditingController();
+    final oldCustCtrl = TextEditingController();
     final consCtrl = TextEditingController();
     final mobileCtrl = TextEditingController();
     final villageCtrl = TextEditingController();
@@ -93,7 +200,15 @@ class _SubVendorChangeOfNameDialogState
                   TextField(
                     controller: custCtrl,
                     decoration: const InputDecoration(
-                      labelText: 'Customer Name *',
+                      labelText: 'New Consumer / Customer Name *',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: oldCustCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Old Consumer Name (Optional, if different)',
                       border: OutlineInputBorder(),
                     ),
                   ),
@@ -211,7 +326,15 @@ class _SubVendorChangeOfNameDialogState
                         }
                         final now = DateTime.now();
                         final custName = custCtrl.text.trim();
-                        final parts = custName.split(RegExp(r'\s+'));
+                        final parts = custName.split(RegExp(r'\s+')).where((e) => e.isNotEmpty).toList();
+                        final newFirst = parts.isNotEmpty ? parts.first : custName;
+                        final newFather = parts.length >= 3 ? parts.sublist(1, parts.length - 1).join(' ') : '';
+                        final newSurname = parts.length >= 2 ? parts.last : '';
+                        final oldName = oldCustCtrl.text.trim().isNotEmpty ? oldCustCtrl.text.trim() : custName;
+                        final oldParts = oldName.split(RegExp(r'\s+')).where((e) => e.isNotEmpty).toList();
+                        final oldFirst = oldParts.isNotEmpty ? oldParts.first : oldName;
+                        final oldFather = oldParts.length >= 3 ? oldParts.sublist(1, oldParts.length - 1).join(' ') : '';
+                        final oldSurname = oldParts.length >= 2 ? oldParts.last : '';
                         final app = MsedclChangeOfNameApplication(
                           id: '',
                           applicationNo:
@@ -224,11 +347,14 @@ class _SubVendorChangeOfNameDialogState
                           subVendorName: widget.vendor.name,
                           submittedBy: SupabaseService.currentUser?.id,
                           submittedRole: 'sub_vendor',
-                          oldFirstName: custName,
-                          oldConsumerFullName: custName,
+                          oldFirstName: oldFirst,
+                          oldFatherOrHusbandName: oldFather,
+                          oldSurname: oldSurname,
+                          oldConsumerFullName: oldName,
                           consumerNo: consCtrl.text.trim(),
-                          newFirstName: parts.isNotEmpty ? parts.first : custName,
-                          newSurname: parts.length > 1 ? parts.last : '',
+                          newFirstName: newFirst,
+                          newFatherOrHusbandName: newFather,
+                          newSurname: newSurname,
                           newConsumerFullName: custName,
                           newMobileNo: mobileCtrl.text.trim(),
                           propertyAddress: villageCtrl.text.trim(),
@@ -529,10 +655,34 @@ class _SubVendorChangeOfNameDialogState
                                   runSpacing: 6,
                                   children: [
                                     OutlinedButton.icon(
-                                      onPressed: () => _uploadCorrectedDocs(app),
-                                      icon: const Icon(Icons.upload_file, size: 15),
-                                      label: const Text('Upload Corrected Docs'),
+                                      onPressed: _busyPdf ? null : () => _previewPdf(app),
+                                      icon: const Icon(Icons.visibility, size: 15),
+                                      label: const Text('Preview PDF'),
                                     ),
+                                    OutlinedButton.icon(
+                                      onPressed: _busyPdf ? null : () => _downloadPdf(app),
+                                      icon: const Icon(Icons.download, size: 15),
+                                      label: const Text('Download PDF'),
+                                    ),
+                                    OutlinedButton.icon(
+                                      onPressed: _busyPdf ? null : () => _printPdf(app),
+                                      icon: const Icon(Icons.print, size: 15),
+                                      label: const Text('Print'),
+                                    ),
+                                    FilledButton.icon(
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: const Color(0xFF16A34A),
+                                      ),
+                                      onPressed: () => _shareWhatsApp(app),
+                                      icon: const Icon(Icons.share, size: 15),
+                                      label: const Text('WhatsApp'),
+                                    ),
+                                    if (!_isFinalizedStatus(app))
+                                      OutlinedButton.icon(
+                                        onPressed: () => _uploadCorrectedDocs(app),
+                                        icon: const Icon(Icons.upload_file, size: 15),
+                                        label: const Text('Upload Corrected Docs'),
+                                      ),
                                     ...docsWithFiles.take(3).map(
                                           (d) => ActionChip(
                                             avatar: const Icon(Icons.attach_file, size: 14),

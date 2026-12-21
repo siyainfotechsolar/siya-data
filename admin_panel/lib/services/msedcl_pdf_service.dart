@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/services.dart' show rootBundle;
+import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as img;
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
@@ -152,13 +153,16 @@ class MsedclPdfService {
 
     // 3. Old Consumer Details (First, Father, Surname)
     // Centered vertically and horizontally inside the designated table cells
-    final oldFirst = app.oldFirstName.isNotEmpty ? app.oldFirstName : (app.oldConsumerFullName.split(' ').isNotEmpty ? app.oldConsumerFullName.split(' ').first : '');
-    final oldFather = app.oldFatherOrHusbandName.isNotEmpty ? app.oldFatherOrHusbandName : (app.oldConsumerFullName.split(' ').length > 1 ? app.oldConsumerFullName.split(' ')[1] : '');
-    final oldLast = app.oldSurname.isNotEmpty ? app.oldSurname : (app.oldConsumerFullName.split(' ').length > 2 ? app.oldConsumerFullName.split(' ').last : '');
+    final oldParts = _resolveNameParts(
+      first: app.oldFirstName,
+      father: app.oldFatherOrHusbandName,
+      surname: app.oldSurname,
+      fullName: app.computedOldFullName,
+    );
 
-    g0.drawString(oldFirst.toUpperCase(), fontBold, brush: textBrush, bounds: ui.Rect.fromLTWH(176, 280, 118, 30), format: centerFormat);
-    g0.drawString(oldFather.toUpperCase(), fontBold, brush: textBrush, bounds: ui.Rect.fromLTWH(296, 280, 123, 30), format: centerFormat);
-    g0.drawString(oldLast.toUpperCase(), fontBold, brush: textBrush, bounds: ui.Rect.fromLTWH(421, 280, 116, 30), format: centerFormat);
+    g0.drawString(oldParts.$1.toUpperCase(), fontBold, brush: textBrush, bounds: ui.Rect.fromLTWH(176, 280, 118, 30), format: centerFormat);
+    g0.drawString(oldParts.$2.toUpperCase(), fontBold, brush: textBrush, bounds: ui.Rect.fromLTWH(296, 280, 123, 30), format: centerFormat);
+    g0.drawString(oldParts.$3.toUpperCase(), fontBold, brush: textBrush, bounds: ui.Rect.fromLTWH(421, 280, 116, 30), format: centerFormat);
 
     // Old Consumer No & Mobile
     g0.drawString(app.consumerNo, fontBold, brush: textBrush, bounds: ui.Rect.fromLTWH(180, 311, 115, 23), format: centerFormat);
@@ -168,13 +172,16 @@ class MsedclPdfService {
 
     // 4. New Consumer Details (First, Father, Surname)
     // Centered vertically and horizontally inside the designated table cells
-    final newFirst = app.newFirstName.isNotEmpty ? app.newFirstName : (app.computedNewFullName.split(' ').isNotEmpty ? app.computedNewFullName.split(' ').first : '');
-    final newFather = app.newFatherOrHusbandName.isNotEmpty ? app.newFatherOrHusbandName : (app.computedNewFullName.split(' ').length > 1 ? app.computedNewFullName.split(' ')[1] : '');
-    final newLast = app.newSurname.isNotEmpty ? app.newSurname : (app.computedNewFullName.split(' ').length > 2 ? app.computedNewFullName.split(' ').last : '');
+    final newParts = _resolveNameParts(
+      first: app.newFirstName,
+      father: app.newFatherOrHusbandName,
+      surname: app.newSurname,
+      fullName: app.computedNewFullName,
+    );
 
-    g0.drawString(newFirst.toUpperCase(), fontBold, brush: textBrush, bounds: ui.Rect.fromLTWH(176, 390, 118, 30), format: centerFormat);
-    g0.drawString(newFather.toUpperCase(), fontBold, brush: textBrush, bounds: ui.Rect.fromLTWH(296, 390, 123, 30), format: centerFormat);
-    g0.drawString(newLast.toUpperCase(), fontBold, brush: textBrush, bounds: ui.Rect.fromLTWH(421, 390, 116, 30), format: centerFormat);
+    g0.drawString(newParts.$1.toUpperCase(), fontBold, brush: textBrush, bounds: ui.Rect.fromLTWH(176, 390, 118, 30), format: centerFormat);
+    g0.drawString(newParts.$2.toUpperCase(), fontBold, brush: textBrush, bounds: ui.Rect.fromLTWH(296, 390, 123, 30), format: centerFormat);
+    g0.drawString(newParts.$3.toUpperCase(), fontBold, brush: textBrush, bounds: ui.Rect.fromLTWH(421, 390, 116, 30), format: centerFormat);
 
     // New Consumer Contact: Email, Phone, Mobile
     // Carefully sized to fit into official template boxes without colliding
@@ -422,7 +429,10 @@ class MsedclPdfService {
                           crossAxisAlignment: pw.CrossAxisAlignment.start,
                           children: [
                             pw.Text('First name', style: const pw.TextStyle(fontSize: 6.5, color: mutedText)),
-                            pw.Text(app.oldFirstName.toUpperCase(), style: pw.TextStyle(fontSize: 7.5, fontWeight: pw.FontWeight.bold)),
+                            pw.Text(
+                              _resolveNameParts(first: app.oldFirstName, father: app.oldFatherOrHusbandName, surname: app.oldSurname, fullName: app.computedOldFullName).$1.toUpperCase(),
+                              style: pw.TextStyle(fontSize: 7.5, fontWeight: pw.FontWeight.bold),
+                            ),
                           ],
                         ),
                       ),
@@ -432,7 +442,10 @@ class MsedclPdfService {
                           crossAxisAlignment: pw.CrossAxisAlignment.start,
                           children: [
                             pw.Text('Name of Father/Husband', style: const pw.TextStyle(fontSize: 6.5, color: mutedText)),
-                            pw.Text(app.oldFatherOrHusbandName.toUpperCase(), style: pw.TextStyle(fontSize: 7.5, fontWeight: pw.FontWeight.bold)),
+                            pw.Text(
+                              _resolveNameParts(first: app.oldFirstName, father: app.oldFatherOrHusbandName, surname: app.oldSurname, fullName: app.computedOldFullName).$2.toUpperCase(),
+                              style: pw.TextStyle(fontSize: 7.5, fontWeight: pw.FontWeight.bold),
+                            ),
                           ],
                         ),
                       ),
@@ -442,7 +455,10 @@ class MsedclPdfService {
                           crossAxisAlignment: pw.CrossAxisAlignment.start,
                           children: [
                             pw.Text('Surname', style: const pw.TextStyle(fontSize: 6.5, color: mutedText)),
-                            pw.Text(app.oldSurname.toUpperCase(), style: pw.TextStyle(fontSize: 7.5, fontWeight: pw.FontWeight.bold)),
+                            pw.Text(
+                              _resolveNameParts(first: app.oldFirstName, father: app.oldFatherOrHusbandName, surname: app.oldSurname, fullName: app.computedOldFullName).$3.toUpperCase(),
+                              style: pw.TextStyle(fontSize: 7.5, fontWeight: pw.FontWeight.bold),
+                            ),
                           ],
                         ),
                       ),
@@ -499,7 +515,10 @@ class MsedclPdfService {
                           crossAxisAlignment: pw.CrossAxisAlignment.start,
                           children: [
                             pw.Text('First name', style: const pw.TextStyle(fontSize: 6.5, color: mutedText)),
-                            pw.Text(app.newFirstName.toUpperCase(), style: pw.TextStyle(fontSize: 7.5, fontWeight: pw.FontWeight.bold)),
+                            pw.Text(
+                              _resolveNameParts(first: app.newFirstName, father: app.newFatherOrHusbandName, surname: app.newSurname, fullName: app.computedNewFullName).$1.toUpperCase(),
+                              style: pw.TextStyle(fontSize: 7.5, fontWeight: pw.FontWeight.bold),
+                            ),
                           ],
                         ),
                       ),
@@ -509,7 +528,10 @@ class MsedclPdfService {
                           crossAxisAlignment: pw.CrossAxisAlignment.start,
                           children: [
                             pw.Text('Name of Father/Husband', style: const pw.TextStyle(fontSize: 6.5, color: mutedText)),
-                            pw.Text(app.newFatherOrHusbandName.toUpperCase(), style: pw.TextStyle(fontSize: 7.5, fontWeight: pw.FontWeight.bold)),
+                            pw.Text(
+                              _resolveNameParts(first: app.newFirstName, father: app.newFatherOrHusbandName, surname: app.newSurname, fullName: app.computedNewFullName).$2.toUpperCase(),
+                              style: pw.TextStyle(fontSize: 7.5, fontWeight: pw.FontWeight.bold),
+                            ),
                           ],
                         ),
                       ),
@@ -519,7 +541,10 @@ class MsedclPdfService {
                           crossAxisAlignment: pw.CrossAxisAlignment.start,
                           children: [
                             pw.Text('Surname', style: const pw.TextStyle(fontSize: 6.5, color: mutedText)),
-                            pw.Text(app.newSurname.toUpperCase(), style: pw.TextStyle(fontSize: 7.5, fontWeight: pw.FontWeight.bold)),
+                            pw.Text(
+                              _resolveNameParts(first: app.newFirstName, father: app.newFatherOrHusbandName, surname: app.newSurname, fullName: app.computedNewFullName).$3.toUpperCase(),
+                              style: pw.TextStyle(fontSize: 7.5, fontWeight: pw.FontWeight.bold),
+                            ),
                           ],
                         ),
                       ),
@@ -1013,13 +1038,13 @@ class MsedclPdfService {
     final isPhysicalStamp = !forceStampPaperBackground && app.isPhysicalStampPaper;
     final topMarginPt = isPhysicalStamp
         ? ((app.stampTopMarginMm > 0 ? app.stampTopMarginMm : 80.0) * 2.83465)
-        : 415.0; // Generous margin below "महाराष्ट्र MAHARASHTRA 2024" stamp line
+        : 365.0; // Positioned neatly below "महाराष्ट्र MAHARASHTRA 2024" so complete Self Undertaking fits on 1 page
 
     pdf.addPage(
       pw.MultiPage(
         pageTheme: pw.PageTheme(
           pageFormat: PdfPageFormat.a4,
-          margin: const pw.EdgeInsets.fromLTRB(72, 20, 36, 25), // 72pt left margin clears the left vertical decorative line
+          margin: const pw.EdgeInsets.fromLTRB(68, 16, 32, 18), // 68pt left margin clears the left vertical decorative line
           theme: pdfTheme,
           buildBackground: (context) {
             // Render the official Rs. 100 Stamp Paper as full background on Page 1 (unless physical stamp feed is selected)
@@ -1070,24 +1095,24 @@ class MsedclPdfService {
                   children: [
                     pw.Text(
                       'SELF UNDERTAKING',
-                      style: pw.TextStyle(fontSize: 14.0, fontWeight: pw.FontWeight.bold, color: PdfColors.black),
+                      style: pw.TextStyle(fontSize: 11.5, fontWeight: pw.FontWeight.bold, color: PdfColors.black),
                       textAlign: pw.TextAlign.center,
                     ),
-                    pw.SizedBox(height: 4),
+                    pw.SizedBox(height: 1.5),
                     pw.Text(
                       'FOR CHANGE OF NAME OF ELECTRICITY CONNECTION',
-                      style: pw.TextStyle(fontSize: 11.0, fontWeight: pw.FontWeight.bold, color: PdfColors.black),
+                      style: pw.TextStyle(fontSize: 9.2, fontWeight: pw.FontWeight.bold, color: PdfColors.black),
                       textAlign: pw.TextAlign.center,
                     ),
                   ],
                 ),
               ),
-              pw.SizedBox(height: 14),
+              pw.SizedBox(height: 5),
 
-              // Preamble (Clean legal paragraph - no box, no background)
+              // Preamble (Left-aligned to prevent broken mid-word wraps)
               pw.RichText(
                 text: pw.TextSpan(
-                  style: const pw.TextStyle(fontSize: 10.5, color: PdfColors.black, lineSpacing: 1.4),
+                  style: const pw.TextStyle(fontSize: 8.6, color: PdfColors.black, lineSpacing: 1.2),
                   children: [
                     const pw.TextSpan(text: 'I, '),
                     pw.TextSpan(text: app.computedNewFullName, style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
@@ -1096,62 +1121,62 @@ class MsedclPdfService {
                     const pw.TextSpan(text: ', do hereby solemnly declare and undertake as follows:'),
                   ],
                 ),
-                textAlign: pw.TextAlign.justify,
+                textAlign: pw.TextAlign.left,
               ),
-              pw.SizedBox(height: 12),
+              pw.SizedBox(height: 4),
 
               // Clauses
               if (app.affidavitCustomText != null && app.affidavitCustomText!.trim().isNotEmpty)
                 pw.Padding(
-                  padding: const pw.EdgeInsets.symmetric(vertical: 4),
+                  padding: const pw.EdgeInsets.symmetric(vertical: 3),
                   child: pw.Text(
                     app.affidavitCustomText!,
-                    style: const pw.TextStyle(fontSize: 10.0, height: 1.4, color: PdfColors.black),
-                    textAlign: pw.TextAlign.justify,
+                    style: const pw.TextStyle(fontSize: 8.6, height: 1.25, color: PdfColors.black),
+                    textAlign: pw.TextAlign.left,
                   ),
                 )
               else ...[
-                _buildClauseText('1.', 'That I am applying for the change of name of the electricity connection in respect of the premises mentioned below.', fontSize: 10.5, bottomPadding: 14.0),
+                _buildClauseText('1.', 'That I am applying for the change of name of the electricity connection in respect of the premises mentioned below.', fontSize: 8.5, bottomPadding: 3.0),
                 pw.Padding(
-                  padding: const pw.EdgeInsets.only(bottom: 14.0),
+                  padding: const pw.EdgeInsets.only(bottom: 3.0),
                   child: pw.Column(
                     crossAxisAlignment: pw.CrossAxisAlignment.start,
                     children: [
-                      _buildClauseText('2.', 'That the details of the electricity connection are as follows:', fontSize: 10.5, bottomPadding: 8.0),
+                      _buildClauseText('2.', 'That the details of the electricity connection are as follows:', fontSize: 8.5, bottomPadding: 1.5),
                       pw.Padding(
-                        padding: const pw.EdgeInsets.only(left: 20, top: 4, bottom: 8),
+                        padding: const pw.EdgeInsets.only(left: 16, top: 1, bottom: 1),
                         child: pw.Column(
                           crossAxisAlignment: pw.CrossAxisAlignment.start,
                           children: [
-                            _buildBulletItem('Consumer Number', app.consumerNo, fontSize: 10.0),
-                            _buildBulletItem('Existing Consumer Name', app.computedOldFullName, fontSize: 10.0),
-                            _buildBulletItem('New Consumer Name', app.computedNewFullName, fontSize: 10.0),
-                            _buildBulletItem('Premises Address', app.propertyAddress, fontSize: 10.0),
+                            _buildBulletItem('Consumer Number', app.consumerNo, fontSize: 8.3),
+                            _buildBulletItem('Existing Consumer Name', app.computedOldFullName, fontSize: 8.3),
+                            _buildBulletItem('New Consumer Name', app.computedNewFullName, fontSize: 8.3),
+                            _buildBulletItem('Premises Address', app.propertyAddress, fontSize: 8.3),
                           ],
                         ),
                       ),
                     ],
                   ),
                 ),
-                _buildClauseText('3.', 'That I am the lawful owner / occupier / possessor of the above-mentioned premises and I am submitting relevant supporting documents as proof.', fontSize: 10.5, bottomPadding: 14.0),
-                _buildClauseText('4.', 'That I request Maharashtra State Electricity Distribution Company Limited (MSEDCL) to transfer the electricity connection into my name, subject to applicable rules and regulations.', fontSize: 10.5, bottomPadding: 14.0),
-                _buildClauseText('5.', 'That all information and documents submitted by me are true and correct to the best of my knowledge and belief.', fontSize: 10.5, bottomPadding: 14.0),
-                _buildClauseText('6.', 'That I undertake to pay all applicable electricity bills and comply with the terms and conditions of MSEDCL.', fontSize: 10.5, bottomPadding: 14.0),
-                _buildClauseText('7.', 'That I shall be responsible for any false information or incorrect documents submitted by me.', fontSize: 10.5, bottomPadding: 14.0),
-                _buildClauseText('8.', 'I hereby undertake that I will comply with the applicable rules and requirements of MSEDCL regarding the change of name.', fontSize: 10.5, bottomPadding: 16.0),
+                _buildClauseText('3.', 'That I am the lawful owner / occupier / possessor of the above-mentioned premises and I am submitting relevant supporting documents as proof.', fontSize: 8.5, bottomPadding: 3.0),
+                _buildClauseText('4.', 'That I request Maharashtra State Electricity Distribution Company Limited (MSEDCL) to transfer the electricity connection into my name, subject to applicable rules and regulations.', fontSize: 8.5, bottomPadding: 3.0),
+                _buildClauseText('5.', 'That all information and documents submitted by me are true and correct to the best of my knowledge and belief.', fontSize: 8.5, bottomPadding: 3.0),
+                _buildClauseText('6.', 'That I undertake to pay all applicable electricity bills and comply with the terms and conditions of MSEDCL.', fontSize: 8.5, bottomPadding: 3.0),
+                _buildClauseText('7.', 'That I shall be responsible for any false information or incorrect documents submitted by me.', fontSize: 8.5, bottomPadding: 3.0),
+                _buildClauseText('8.', 'I hereby undertake that I will comply with the applicable rules and requirements of MSEDCL regarding the change of name.', fontSize: 8.5, bottomPadding: 4.0),
               ],
 
-              pw.SizedBox(height: 10),
+              pw.SizedBox(height: 3),
 
-              // DECLARATION (No box, pure clean black heading and paragraph)
-              pw.Text('DECLARATION', style: pw.TextStyle(fontSize: 11.0, fontWeight: pw.FontWeight.bold, color: PdfColors.black)),
-              pw.SizedBox(height: 4),
+              // DECLARATION
+              pw.Text('DECLARATION', style: pw.TextStyle(fontSize: 9.0, fontWeight: pw.FontWeight.bold, color: PdfColors.black)),
+              pw.SizedBox(height: 1.5),
               pw.Text(
                 'I declare that the above information is true and correct to the best of my knowledge and belief.',
-                style: const pw.TextStyle(fontSize: 10.0, height: 1.4, color: PdfColors.black),
+                style: const pw.TextStyle(fontSize: 8.5, height: 1.25, color: PdfColors.black),
               ),
 
-              pw.SizedBox(height: 22),
+              pw.SizedBox(height: 8),
 
               // Signatures & Place / Date
               pw.Row(
@@ -1829,9 +1854,9 @@ class MsedclPdfService {
 
         if (includeAttachments) {
           for (final doc in app.documents) {
-            if (doc.isReceived && doc.fileBytes != null) {
+            final raw = await _resolveDocumentBytes(doc);
+            if (doc.isReceived && raw != null && raw.isNotEmpty) {
               try {
-                final raw = doc.fileBytes!;
                 if (isPdfBytes(raw)) {
                   // Sub-PDF enclosure: import pages directly
                   final subDoc = sf.PdfDocument(inputBytes: raw);
@@ -1969,10 +1994,10 @@ class MsedclPdfService {
     // 5. Attached Document Pages (if image bytes are present)
     if (includeAttachments) {
       for (final doc in app.documents) {
-        if (doc.isReceived && doc.fileBytes != null) {
+        final raw = await _resolveDocumentBytes(doc);
+        if (doc.isReceived && raw != null && raw.isNotEmpty && !isPdfBytes(raw)) {
           try {
-            final raw = doc.fileBytes!;
-            final compressed = isPdfBytes(raw) ? raw : compressImageForA4(raw, maxDimension: imageMaxDimension, quality: imageQuality);
+            final compressed = compressImageForA4(raw, maxDimension: imageMaxDimension, quality: imageQuality);
             final image = pw.MemoryImage(compressed);
             pdf.addPage(
               pw.Page(
@@ -2061,6 +2086,45 @@ class MsedclPdfService {
     );
   }
 
+  /// Fetches bytes from inline base64 or remote storage URL safely.
+  static Future<Uint8List?> _resolveDocumentBytes(MsedclDocumentItem doc) async {
+    final inline = doc.fileBytes;
+    if (inline != null && inline.isNotEmpty) return inline;
+    final url = doc.fileUrl?.trim();
+    if (url == null || url.isEmpty) return null;
+    try {
+      final res = await http.get(Uri.parse(url));
+      if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
+        return res.bodyBytes;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Resolves (first, fatherOrHusband, surname) cleanly without duplicating Surname into Father/Husband.
+  static (String, String, String) _resolveNameParts({
+    required String first,
+    required String father,
+    required String surname,
+    required String fullName,
+  }) {
+    final cleanFirst = first.trim();
+    final cleanFather = father.trim();
+    final cleanSurname = surname.trim();
+    final cleanFull = fullName.trim();
+
+    if (cleanFirst.isNotEmpty && !cleanFirst.contains(' ') && (cleanFather.isNotEmpty || cleanSurname.isNotEmpty)) {
+      return (cleanFirst, cleanFather, cleanSurname);
+    }
+
+    final source = cleanFull.isNotEmpty ? cleanFull : cleanFirst;
+    final parts = source.split(RegExp(r'\s+')).where((e) => e.isNotEmpty).toList();
+    if (parts.isEmpty) return ('', '', '');
+    if (parts.length == 1) return (parts.first, '', '');
+    if (parts.length == 2) return (parts.first, '', parts.last);
+    return (parts.first, parts.sublist(1, parts.length - 1).join(' '), parts.last);
+  }
+
   static pw.Widget _buildClauseText(String num, String text, {double fontSize = 6.8, double bottomPadding = 3.5}) {
     return pw.Padding(
       padding: pw.EdgeInsets.only(bottom: bottomPadding),
@@ -2072,7 +2136,7 @@ class MsedclPdfService {
             child: pw.Text('$num ', style: pw.TextStyle(fontSize: fontSize, fontWeight: pw.FontWeight.bold, color: PdfColors.black)),
           ),
           pw.Expanded(
-            child: pw.Text(text, style: pw.TextStyle(fontSize: fontSize, height: 1.35, color: PdfColors.black), textAlign: pw.TextAlign.justify),
+            child: pw.Text(text, style: pw.TextStyle(fontSize: fontSize, height: 1.28, color: PdfColors.black), textAlign: pw.TextAlign.left),
           ),
         ],
       ),

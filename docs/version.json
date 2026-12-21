@@ -1,16 +1,16 @@
 {
   "platform": "android",
   "package_name": "com.siyainfotech.mobile_app",
-  "latest_version_name": "1.0.66",
-  "latest_version_code": 67,
-  "minimum_supported_version_code": 67,
+  "latest_version_name": "1.0.67",
+  "latest_version_code": 68,
+  "minimum_supported_version_code": 68,
   "update_enabled": true,
   "update_type": "mandatory",
-  "update_title": "Mandatory SIYA ONE Update (v1.0.66)",
-  "update_message": "Update to SIYA ONE v1.0.66 for Sub Vendor Customer Quotations & Margin Receipts (View, Print, Download & WhatsApp Share) plus MSEDCL Change of Name Module access.",
-  "release_notes": "• Sub Vendor Quotations & Margin Receipts: View, Download PDF, Print & Share via WhatsApp directly from Dashboard (read-only with live Received & Pending margin amounts)\n• Sub Vendor Change of Name Module: Submit new applications, upload multiple PDFs/images, track Pending/In Progress/Completed/Rejected statuses, view Office remarks & upload corrected docs\n• Unified Realtime & Notification Routing across Android & Admin Web Panel",
-  "apk_download_url": "https://raw.githubusercontent.com/siyainfotechsolar/siya-data/main/docs/siya-solar-v1.0.66.apk",
-  "apk_sha256_checksum": "e23b216ca3d3725861e44f6a7fc8d16e00be9457644a3c297e525b12ad7669ab",
-  "apk_file_size": 89454138,
-  "updated_at": "2026-12-21T23:45:00+05:30"
+  "update_title": "Mandatory SIYA ONE Update (v1.0.67)",
+  "update_message": "Update to SIYA ONE v1.0.67 for Sub Vendor Change of Name PDF Preview, Download PDF, Print & WhatsApp PDF Share plus clean single-page Stamp Paper Self Undertaking.",
+  "release_notes": "• Sub Vendor Change of Name PDF: Preview complete Form U + Annexure A + Form X + Stamp Paper PDF before downloading or printing\n• Download, Print & WhatsApp Share: Direct PDF download, Android/Web print, and WhatsApp PDF file sharing\n• Clean Stamp Paper Layout & Read-Only Completed Lock: Proper First/Father/Surname columns, single-page Stamp Paper undertaking without broken words, and read-only lock on finalized applications",
+  "apk_download_url": "https://raw.githubusercontent.com/siyainfotechsolar/siya-data/main/docs/siya-solar-v1.0.67.apk",
+  "apk_sha256_checksum": "ca3452889e1ff19bef30b176c9796a683d6511cd68cec21b4ce2bee5b4630631",
+  "apk_file_size": 90766781,
+  "updated_at": "2026-12-22T00:08:00+05:30"
 }
