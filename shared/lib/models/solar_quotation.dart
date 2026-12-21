@@ -735,8 +735,8 @@ class SolarQuotation {
       district: json['district']?.toString() ?? '',
       mobileNo: json['mobile_no']?.toString() ?? '',
       quotationNo: json['quotation_no']?.toString() ?? '',
-      quotationDate: json['quotation_date'] != null
-          ? DateTime.tryParse(json['quotation_date'].toString()) ??
+      quotationDate: (json['quotation_date'] ?? meta['quotation_date'] ?? json['created_at']) != null
+          ? DateTime.tryParse((json['quotation_date'] ?? meta['quotation_date'] ?? json['created_at']).toString()) ??
                 DateTime.now()
           : DateTime.now(),
       systemCapacity: capacity,

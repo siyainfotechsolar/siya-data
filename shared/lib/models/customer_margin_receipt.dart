@@ -93,6 +93,13 @@ class CustomerMarginReceipt {
         paymentDate = paymentDate ?? receiptDate,
         createdAt = createdAt ?? DateTime.now();
 
+  /// Whether this receipt reflects a pending/unpaid 10% margin contribution.
+  bool get isPendingConfirmation {
+    final refLower = transactionRef.trim().toLowerCase();
+    final modeLower = paymentMode.trim().toLowerCase();
+    return refLower == 'pending' || refLower == 'unpaid' || modeLower == 'pending';
+  }
+
   /// Create helper with auto-calculated margin words & standard naming
   factory CustomerMarginReceipt.create({
     String? id,
@@ -312,7 +319,11 @@ class CustomerMarginReceipt {
       totalSystemCost: (map['total_system_cost'] as num?)?.toDouble() ?? 160000.0,
       bankLoanAmount: (map['bank_loan_amount'] as num?)?.toDouble() ?? 144000.0,
       marginAmount: (map['margin_amount'] as num?)?.toDouble() ?? 16000.0,
-      marginAmountInWords: map['margin_amount_in_words']?.toString() ?? '',
+      marginAmountInWords: (map['margin_amount_in_words']?.toString().trim().isNotEmpty ?? false)
+          ? map['margin_amount_in_words'].toString()
+          : NumberToWordsUtils.convertToIndianRupees(
+              (map['margin_amount'] as num?)?.toDouble() ?? 16000.0,
+            ),
       paymentMode: map['payment_mode']?.toString() ?? 'Online / UPI',
       transactionRef: map['transaction_ref']?.toString() ?? 'Self / Bank Transfer',
       paymentDate: map['payment_date'] != null

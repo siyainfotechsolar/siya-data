@@ -344,13 +344,15 @@ class MarginMoneyReceiptService {
     _drawInlineMeta(
       graphics,
       'Deposit Status',
-      receipt.paymentMode.toLowerCase().contains('cash') ? 'RECEIVED IN CASH' : 'RECEIVED & REALIZED',
+      receipt.isPendingConfirmation
+          ? 'PENDING / PAYABLE'
+          : (receipt.paymentMode.toLowerCase().contains('cash') ? 'RECEIVED IN CASH' : 'RECEIVED & REALIZED'),
       contentLeft + 6,
       payY,
       80,
       cellLabelFont,
       cellValFont,
-      emeraldBrush,
+      receipt.isPendingConfirmation ? amberTextBrush : emeraldBrush,
     );
 
     // Right: Vendor Bank (For 90% Loan Disbursement)
@@ -375,7 +377,9 @@ class MarginMoneyReceiptService {
     const double decBoxH = 56;
     graphics.drawRectangle(brush: whiteBrush, pen: tableGridPen, bounds: Rect.fromLTWH(contentLeft, y, contentWidth, decBoxH));
     graphics.drawString(
-      '1. We hereby confirm receipt of 10% customer margin money of ${currencyFormatter.format(receipt.marginAmount)} from borrower towards ${receipt.systemCapacity} Grid-Connected Solar Rooftop Power Plant.',
+      receipt.isPendingConfirmation
+          ? '1. 10% customer margin contribution of ${currencyFormatter.format(receipt.marginAmount)} towards ${receipt.systemCapacity} Grid-Connected Solar Rooftop Power Plant is payable / pending confirmation.'
+          : '1. We hereby confirm receipt of 10% customer margin money of ${currencyFormatter.format(receipt.marginAmount)} from borrower towards ${receipt.systemCapacity} Grid-Connected Solar Rooftop Power Plant.',
       noteFont,
       brush: slateBodyBrush,
       bounds: Rect.fromLTWH(contentLeft + 6, y + 3, contentWidth - 12, 10),

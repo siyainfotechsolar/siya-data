@@ -1,16 +1,16 @@
 {
   "platform": "android",
   "package_name": "com.siyainfotech.mobile_app",
-  "latest_version_name": "1.0.68",
-  "latest_version_code": 69,
-  "minimum_supported_version_code": 69,
+  "latest_version_name": "1.0.69",
+  "latest_version_code": 70,
+  "minimum_supported_version_code": 70,
   "update_enabled": true,
   "update_type": "mandatory",
-  "update_title": "Mandatory SIYA ONE Update (v1.0.68)",
-  "update_message": "Update to SIYA ONE v1.0.68 for Change of Name Age, Property Address & Customer Signature uploads plus 2-page Stamp Paper PDF & Admin/Staff document viewer.",
-  "release_notes": "• Change of Name Form Upgrades: Added Age, Full Property Address, and Applicant / Old Consumer Signature upload columns with automatic background cleanup\n• 2-Page Stamp Paper Self Undertaking PDF: Restored legible 10.5pt layout across 2 pages without broken mid-word wraps\n• Reliable Admin/Staff Document Viewer: View, preview & download all uploaded PDFs and images without status updates overwriting links",
-  "apk_download_url": "https://raw.githubusercontent.com/siyainfotechsolar/siya-data/main/docs/siya-solar-v1.0.68.apk",
-  "apk_sha256_checksum": "2fdd0d39a4a205461a012533ec0d75628fcaaf5ad1203e0a273faf10f2857c44",
-  "apk_file_size": 90766797,
-  "updated_at": "2026-12-22T00:31:00+05:30"
+  "update_title": "Mandatory SIYA ONE Update (v1.0.69)",
+  "update_message": "Update to SIYA ONE v1.0.69 to view Customer Quotation & Margin Money Receipt directly inside My Sites customer details (View, Download, Print & WhatsApp PDF).",
+  "release_notes": "• My Sites Customer Details Upgrade: Tap any customer in My Sites to view Customer Quotation & Margin Money Receipt with View, Download PDF, Print & WhatsApp Share\n• Synced Existing Customer Quotations & Loan Margin Receipts with live Total, Received & Pending figures\n• Accurate Pending Confirmation wording on Margin Receipt PDFs when margin money is not yet received",
+  "apk_download_url": "https://raw.githubusercontent.com/siyainfotechsolar/siya-data/main/docs/siya-solar-v1.0.69.apk",
+  "apk_sha256_checksum": "de78e21a6e1a1bd591bdbdc16d851359a88252c8311675daec24a30e637532df",
+  "apk_file_size": 90881485,
+  "updated_at": "2026-12-22T01:25:00+05:30"
 }

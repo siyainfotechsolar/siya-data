@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:printing/printing.dart';
@@ -6,6 +7,8 @@ import 'package:siya_shared/siya_shared.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/app_notification_service.dart';
+import '../services/bank_loan_quotation_service.dart';
+import '../services/margin_money_receipt_service.dart';
 import '../services/settings_service.dart';
 import '../services/solar_quotation_font_helper.dart';
 import '../services/sub_vendor_account_ledger_pdf_service.dart';
@@ -919,100 +922,117 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
                         borderRadius: BorderRadius.circular(10),
                         side: BorderSide(color: isLoan ? _navy.withValues(alpha: 0.25) : const Color(0xFFE2E8F0)),
                       ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    s.customerName ?? 'Customer Site',
-                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: _navy),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () => _showWebSiteDetailsDialog(s),
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      s.customerName ?? 'Customer Site',
+                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: _navy),
+                                    ),
                                   ),
-                                ),
-                                if (!hasMat) ...[
+                                  if (!hasMat) ...[
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: Colors.amber.shade50,
+                                        borderRadius: BorderRadius.circular(4),
+                                        border: Border.all(color: Colors.amber.shade300),
+                                      ),
+                                      child: Text(
+                                        'No Material',
+                                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 10.5, color: Colors.amber.shade900),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                  ],
                                   Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                     decoration: BoxDecoration(
-                                      color: Colors.amber.shade50,
+                                      color: typeColor.withValues(alpha: 0.1),
                                       borderRadius: BorderRadius.circular(4),
-                                      border: Border.all(color: Colors.amber.shade300),
+                                      border: Border.all(color: typeColor.withValues(alpha: 0.3)),
                                     ),
                                     child: Text(
-                                      'No Material',
-                                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 10.5, color: Colors.amber.shade900),
+                                      _siteTypeBadgeLabel(s),
+                                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5, color: typeColor),
                                     ),
                                   ),
-                                  const SizedBox(width: 6),
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: _green.withValues(alpha: 0.1),
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      '${s.siteCapacityKw} kW',
+                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: _green),
+                                    ),
+                                  ),
                                 ],
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                  decoration: BoxDecoration(
-                                    color: typeColor.withValues(alpha: 0.1),
-                                    borderRadius: BorderRadius.circular(4),
-                                    border: Border.all(color: typeColor.withValues(alpha: 0.3)),
-                                  ),
-                                  child: Text(
-                                    _siteTypeBadgeLabel(s),
-                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5, color: typeColor),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                  decoration: BoxDecoration(
-                                    color: _green.withValues(alpha: 0.1),
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                  child: Text(
-                                    '${s.siteCapacityKw} kW',
-                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: _green),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            Wrap(
-                              spacing: 16,
-                              runSpacing: 4,
-                              children: [
-                                Text('Site ID: ${s.id.length > 8 ? s.id.substring(0, 8).toUpperCase() : s.id}',
-                                    style: const TextStyle(fontSize: 12, color: Color(0xFF475569))),
-                                Text('Consumer No: ${s.consumerNo ?? 'N/A'}',
-                                    style: const TextStyle(fontSize: 12, color: Color(0xFF475569))),
-                                Text('Payment Type: ${s.paymentType}',
-                                    style: const TextStyle(fontSize: 12, color: Color(0xFF475569))),
-                                Text('Assigned: ${_dateFormat.format(s.assignedDate)}',
-                                    style: const TextStyle(fontSize: 12, color: Color(0xFF475569))),
-                              ],
-                            ),
-                            if (isLoan) ...[
+                              ),
                               const SizedBox(height: 6),
-                              Text(
-                                'Bank: ${s.loanBankName?.trim().isNotEmpty == true ? s.loanBankName : 'Bank Loan'} • Status: ${s.loanStatus}'
-                                '${s.loanSanctionedAmount > 0 ? ' • Sanctioned: ${_currency.format(s.loanSanctionedAmount)} • Credited: ${_currency.format(s.totalLoanCredited)}' : ''}',
-                                style: const TextStyle(fontSize: 12, color: _navy, fontWeight: FontWeight.w500),
+                              Wrap(
+                                spacing: 16,
+                                runSpacing: 4,
+                                children: [
+                                  Text('Site ID: ${s.id.length > 8 ? s.id.substring(0, 8).toUpperCase() : s.id}',
+                                      style: const TextStyle(fontSize: 12, color: Color(0xFF475569))),
+                                  Text('Consumer No: ${s.consumerNo ?? 'N/A'}',
+                                      style: const TextStyle(fontSize: 12, color: Color(0xFF475569))),
+                                  Text('Payment Type: ${s.paymentType}',
+                                      style: const TextStyle(fontSize: 12, color: Color(0xFF475569))),
+                                  Text('Assigned: ${_dateFormat.format(s.assignedDate)}',
+                                      style: const TextStyle(fontSize: 12, color: Color(0xFF475569))),
+                                ],
+                              ),
+                              if (isLoan) ...[
+                                const SizedBox(height: 6),
+                                Text(
+                                  'Bank: ${s.loanBankName?.trim().isNotEmpty == true ? s.loanBankName : 'Bank Loan'} • Status: ${s.loanStatus}'
+                                  '${s.loanSanctionedAmount > 0 ? ' • Sanctioned: ${_currency.format(s.loanSanctionedAmount)} • Credited: ${_currency.format(s.totalLoanCredited)}' : ''}',
+                                  style: const TextStyle(fontSize: 12, color: _navy, fontWeight: FontWeight.w500),
+                                ),
+                              ],
+                              if (s.effectiveSiteAmount > 0) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  '${s.refQuotationNo != null && s.refQuotationNo!.trim().isNotEmpty ? 'Quote ${s.refQuotationNo} • ' : ''}Site Amt: ${_currency.format(s.effectiveSiteAmount)} • Received: ${_currency.format(s.effectiveReceivedAmount)} • Balance: ${_currency.format(s.effectiveCustomerOutstanding)}',
+                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF334155)),
+                                ),
+                                Text(
+                                  'Taxable (70:30): ${_currency.format(s.gstBreakdown.totalTaxableValue)} • GST: ${_currency.format(s.gstBreakdown.totalGstIncluded)}',
+                                  style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                                ),
+                              ],
+                              if (s.customerAddress != null && s.customerAddress!.isNotEmpty) ...[
+                                const SizedBox(height: 4),
+                                Text('Address: ${s.customerAddress}',
+                                    style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
+                              ],
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  const Icon(Icons.description_outlined, size: 14, color: _navy),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    isLoan
+                                        ? 'Click to view Details, Quotation & Margin Receipt'
+                                        : 'Click to view Details & Customer Quotation',
+                                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: _navy),
+                                  ),
+                                ],
                               ),
                             ],
-                            if (s.effectiveSiteAmount > 0) ...[
-                              const SizedBox(height: 4),
-                              Text(
-                                '${s.refQuotationNo != null && s.refQuotationNo!.trim().isNotEmpty ? 'Quote ${s.refQuotationNo} • ' : ''}Site Amt: ${_currency.format(s.effectiveSiteAmount)} • Received: ${_currency.format(s.effectiveReceivedAmount)} • Balance: ${_currency.format(s.effectiveCustomerOutstanding)}',
-                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF334155)),
-                              ),
-                              Text(
-                                'Taxable (70:30): ${_currency.format(s.gstBreakdown.totalTaxableValue)} • GST: ${_currency.format(s.gstBreakdown.totalGstIncluded)}',
-                                style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
-                              ),
-                            ],
-                            if (s.customerAddress != null && s.customerAddress!.isNotEmpty) ...[
-                              const SizedBox(height: 4),
-                              Text('Address: ${s.customerAddress}',
-                                  style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
-                            ],
-                          ],
+                          ),
                         ),
                       ),
                     );
@@ -1020,6 +1040,233 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
                 ),
         ),
       ],
+    );
+  }
+
+  void _showWebSiteDetailsDialog(VendorSiteAssignment site) {
+    final isLoan = site.isBankLoan;
+    final siteQuote = SubVendorCustomerReceivablesSummary.findOrSynthesizeQuotationForSite(
+      site: site,
+      quotations: _quotations,
+    );
+    final siteMarginItem = SubVendorCustomerReceivablesSummary.findOrSynthesizeMarginReceiptForSite(
+      site: site,
+      marginReceipts: _marginReceipts,
+      receivables: _customerReceivables,
+    );
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        bool busy = false;
+        return StatefulBuilder(
+          builder: (dCtx, setDlgState) {
+            Future<void> previewPdf(String title, Future<Uint8List> Function() buildBytes, String fileName, VoidCallback onPrint, VoidCallback onDownload) async {
+              if (busy) return;
+              setDlgState(() => busy = true);
+              try {
+                final bytes = await buildBytes();
+                if (!dCtx.mounted) return;
+                await showDialog(
+                  context: dCtx,
+                  builder: (pCtx) => Dialog(
+                    child: SizedBox(
+                      width: 820,
+                      height: 680,
+                      child: Column(
+                        children: [
+                          AppBar(
+                            backgroundColor: _navy,
+                            foregroundColor: Colors.white,
+                            title: Text(title),
+                            automaticallyImplyLeading: false,
+                            actions: [
+                              IconButton(icon: const Icon(Icons.print), onPressed: onPrint),
+                              IconButton(icon: const Icon(Icons.download), onPressed: onDownload),
+                              IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(pCtx)),
+                            ],
+                          ),
+                          Expanded(
+                            child: PdfPreview(
+                              build: (_) async => bytes,
+                              canChangeOrientation: false,
+                              canChangePageFormat: false,
+                              canDebug: false,
+                              pdfFileName: fileName,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              } finally {
+                if (dCtx.mounted) setDlgState(() => busy = false);
+              }
+            }
+
+            Widget kv(String k, String v, {Color? vc, bool bold = false}) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(k, style: const TextStyle(fontSize: 12.5, color: Color(0xFF64748B))),
+                      const SizedBox(width: 12),
+                      Flexible(
+                        child: Text(
+                          v,
+                          textAlign: TextAlign.right,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: bold ? FontWeight.bold : FontWeight.w600,
+                            color: vc ?? const Color(0xFF0F172A),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+
+            return AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              titlePadding: const EdgeInsets.fromLTRB(18, 16, 12, 8),
+              title: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          site.customerName ?? 'Assigned Site Details',
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: _navy),
+                        ),
+                        Text(
+                          'Consumer: ${site.consumerNo ?? 'N/A'} • ${_siteTypeBadgeLabel(site)}',
+                          style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(ctx)),
+                ],
+              ),
+              content: SizedBox(
+                width: 540,
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (busy) const LinearProgressIndicator(minHeight: 2),
+                      kv('Payment Type', site.paymentType, bold: true, vc: isLoan ? _navy : _green),
+                      kv('Capacity', '${site.siteCapacityKw} kW'),
+                      if (site.customerAddress != null && site.customerAddress!.isNotEmpty)
+                        kv('Address', site.customerAddress!),
+                      kv('Assigned Date', _dateFormat.format(site.assignedDate)),
+                      if (site.effectiveSiteAmount > 0) ...[
+                        const Divider(),
+                        kv('Total Site Quotation', _currency.format(site.effectiveSiteAmount), bold: true),
+                        kv('Customer Received', _currency.format(site.effectiveReceivedAmount), vc: _green),
+                        kv('Balance Receivable', _currency.format(site.effectiveCustomerOutstanding),
+                            vc: site.effectiveCustomerOutstanding > 0.01 ? _amber : _green, bold: true),
+                      ],
+                      if (siteQuote != null) ...[
+                        const Divider(),
+                        Text('Customer Quotation (${siteQuote.quotationNo})',
+                            style: const TextStyle(fontWeight: FontWeight.bold, color: _navy)),
+                        const SizedBox(height: 4),
+                        kv('Date / Capacity', '${_dateFormat.format(siteQuote.quotationDate)} • ${siteQuote.systemCapacity}'),
+                        kv('Total Quotation', _currency.format(siteQuote.grandTotal), bold: true, vc: _green),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            OutlinedButton.icon(
+                              icon: const Icon(Icons.visibility, size: 15),
+                              label: const Text('View'),
+                              onPressed: busy
+                                  ? null
+                                  : () => previewPdf(
+                                        'Quotation • ${siteQuote.quotationNo}',
+                                        () => BankLoanQuotationService.generateQuotationPdfBytes(siteQuote),
+                                        siteQuote.pdfFileName,
+                                        () => BankLoanQuotationService.printQuotationPdf(siteQuote),
+                                        () => BankLoanQuotationService.downloadQuotationPdf(dCtx, siteQuote),
+                                      ),
+                            ),
+                            OutlinedButton.icon(
+                              icon: const Icon(Icons.download, size: 15),
+                              label: const Text('Download'),
+                              onPressed: busy ? null : () => BankLoanQuotationService.downloadQuotationPdf(dCtx, siteQuote),
+                            ),
+                            OutlinedButton.icon(
+                              icon: const Icon(Icons.print, size: 15),
+                              label: const Text('Print'),
+                              onPressed: busy ? null : () => BankLoanQuotationService.printQuotationPdf(siteQuote),
+                            ),
+                            FilledButton.icon(
+                              style: FilledButton.styleFrom(backgroundColor: const Color(0xFF16A34A)),
+                              icon: const Icon(Icons.share, size: 15),
+                              label: const Text('WhatsApp'),
+                              onPressed: busy ? null : () => BankLoanQuotationService.shareViaWhatsApp(siteQuote),
+                            ),
+                          ],
+                        ),
+                      ],
+                      if (siteMarginItem != null) ...[
+                        const Divider(),
+                        Text('Margin Money Receipt (${siteMarginItem.receipt.receiptNo})',
+                            style: const TextStyle(fontWeight: FontWeight.bold, color: _green)),
+                        const SizedBox(height: 4),
+                        kv('Total Margin', _currency.format(siteMarginItem.totalMarginAmount), bold: true, vc: _navy),
+                        kv('Margin Received', _currency.format(siteMarginItem.amountReceived), vc: _green),
+                        kv('Margin Pending', _currency.format(siteMarginItem.pendingAmount),
+                            bold: true, vc: siteMarginItem.pendingAmount > 0.01 ? _red : _green),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            OutlinedButton.icon(
+                              icon: const Icon(Icons.visibility, size: 15),
+                              label: const Text('View'),
+                              onPressed: busy
+                                  ? null
+                                  : () => previewPdf(
+                                        'Margin Receipt • ${siteMarginItem.receipt.receiptNo}',
+                                        () => MarginMoneyReceiptService.generateReceiptPdfBytes(siteMarginItem.receipt),
+                                        siteMarginItem.receipt.pdfFileName,
+                                        () => MarginMoneyReceiptService.printReceipt(siteMarginItem.receipt),
+                                        () => MarginMoneyReceiptService.downloadPdf(siteMarginItem.receipt),
+                                      ),
+                            ),
+                            OutlinedButton.icon(
+                              icon: const Icon(Icons.download, size: 15),
+                              label: const Text('Download'),
+                              onPressed: busy ? null : () => MarginMoneyReceiptService.downloadPdf(siteMarginItem.receipt),
+                            ),
+                            OutlinedButton.icon(
+                              icon: const Icon(Icons.print, size: 15),
+                              label: const Text('Print'),
+                              onPressed: busy ? null : () => MarginMoneyReceiptService.printReceipt(siteMarginItem.receipt),
+                            ),
+                            FilledButton.icon(
+                              style: FilledButton.styleFrom(backgroundColor: const Color(0xFF16A34A)),
+                              icon: const Icon(Icons.share, size: 15),
+                              label: const Text('WhatsApp'),
+                              onPressed: busy ? null : () => MarginMoneyReceiptService.shareViaWhatsApp(receipt: siteMarginItem.receipt),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 

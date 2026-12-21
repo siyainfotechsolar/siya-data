@@ -103,6 +103,76 @@ void main() {
       expect(items.first.amountReceived, closeTo(15000.0, 0.01));
       expect(items.first.pendingAmount, closeTo(5500.0, 0.01));
     });
+
+    test('findOrSynthesize helpers resolve quotations & pending-safe margin receipts for My Sites', () {
+      final loanSite = VendorSiteAssignment(
+        id: 'assign-loan',
+        vendorId: 'v-1',
+        customerId: 'cust-loan',
+        customerName: 'Gulab Suka Wadile',
+        consumerNo: '097040022370',
+        paymentType: 'Bank Loan Customer',
+        siteCapacityKw: 3.3,
+        customerTotalAmount: 200000.0,
+        totalLoanCredited: 126000.0,
+        assignedDate: DateTime(2026, 12, 12),
+      );
+      final cashSite = VendorSiteAssignment(
+        id: 'assign-cash',
+        vendorId: 'v-1',
+        customerId: 'cust-cash',
+        customerName: 'Vipula Khairnar',
+        consumerNo: '096601042638',
+        paymentType: 'Cash Customer',
+        siteCapacityKw: 3.3,
+        customerTotalAmount: 190000.0,
+        assignedDate: DateTime(2026, 12, 10),
+      );
+
+      final synthQuote = SubVendorCustomerReceivablesSummary.findOrSynthesizeQuotationForSite(
+        site: loanSite,
+        quotations: const [],
+      );
+      expect(synthQuote, isNotNull);
+      expect(synthQuote!.grandTotal, 200000.0);
+      expect(synthQuote.quotationNo, contains('2370'));
+
+      final summary = SubVendorCustomerReceivablesSummary.compute(
+        vendorId: 'v-1',
+        assignments: [loanSite, cashSite],
+        customerPayments: const [],
+      );
+      final loanMargin = SubVendorCustomerReceivablesSummary.findOrSynthesizeMarginReceiptForSite(
+        site: loanSite,
+        marginReceipts: const [],
+        receivables: summary,
+      );
+      expect(loanMargin, isNotNull);
+      expect(loanMargin!.totalMarginAmount, closeTo(20000.0, 0.01));
+      expect(loanMargin.amountReceived, closeTo(0.0, 0.01));
+      expect(loanMargin.pendingAmount, closeTo(20000.0, 0.01));
+      expect(loanMargin.receipt.isPendingConfirmation, isTrue);
+
+      final cashMargin = SubVendorCustomerReceivablesSummary.findOrSynthesizeMarginReceiptForSite(
+        site: cashSite,
+        marginReceipts: const [],
+        receivables: summary,
+      );
+      expect(cashMargin, isNull);
+
+      final parsedQuote = SolarQuotation.fromJson({
+        'id': 'q-1',
+        'consumer_no': '097040022370',
+        'quotation_no': 'SIYA-Q-2026-2370',
+        'customer_name': 'Gulab Suka Wadile',
+        'grand_total': 200000,
+        'created_at': '2026-12-12T00:00:00.000Z',
+        'metadata': {'quotation_date': '2026-12-12T00:00:00.000Z'},
+      });
+      expect(parsedQuote.quotationDate.year, 2026);
+      expect(parsedQuote.quotationDate.month, 12);
+      expect(parsedQuote.quotationDate.day, 12);
+    });
   });
 
   group('MSEDCL Change of Name Sub Vendor model & permissions', () {

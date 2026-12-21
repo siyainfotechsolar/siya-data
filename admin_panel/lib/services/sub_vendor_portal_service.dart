@@ -510,8 +510,12 @@ class SubVendorPortalService {
       debugPrint('Notice: fetchQuotationsForSites customer_documents ($e)');
     }
 
-    results.sort((a, b) => b.quotationDate.compareTo(a.quotationDate));
-    return results;
+    final merged = SubVendorCustomerReceivablesSummary.withMissingSiteQuotations(
+      existing: results,
+      assignments: activeSites,
+    );
+    merged.sort((a, b) => b.quotationDate.compareTo(a.quotationDate));
+    return merged;
   }
 
   /// Fetch Margin Receipts scoped strictly to the vendor's active assigned / PM customers.
@@ -601,8 +605,12 @@ class SubVendorPortalService {
       debugPrint('Notice: fetchMarginReceiptsForSites ($e)');
     }
 
-    receipts.sort((a, b) => b.receiptDate.compareTo(a.receiptDate));
-    return receipts;
+    final merged = SubVendorCustomerReceivablesSummary.withMissingSiteMarginReceipts(
+      existing: receipts,
+      assignments: activeSites,
+    );
+    merged.sort((a, b) => b.receiptDate.compareTo(a.receiptDate));
+    return merged;
   }
 
   /// Fetch MSEDCL Change of Name applications visible to the logged-in Sub Vendor.

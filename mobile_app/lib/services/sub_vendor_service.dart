@@ -777,8 +777,12 @@ class SubVendorService {
         }
       }
 
-      results.sort((a, b) => b.quotationDate.compareTo(a.quotationDate));
-      return results;
+      final merged = SubVendorCustomerReceivablesSummary.withMissingSiteQuotations(
+        existing: results,
+        assignments: activeSites,
+      );
+      merged.sort((a, b) => b.quotationDate.compareTo(a.quotationDate));
+      return merged;
     } catch (e, stack) {
       debugPrint('Notice: fetchQuotationsForSites ($e)\n$stack');
       if (rethrowOnError) rethrow;
@@ -891,8 +895,12 @@ class SubVendorService {
         }
       }
 
-      receipts.sort((a, b) => b.receiptDate.compareTo(a.receiptDate));
-      return receipts;
+      final merged = SubVendorCustomerReceivablesSummary.withMissingSiteMarginReceipts(
+        existing: receipts,
+        assignments: activeSites,
+      );
+      merged.sort((a, b) => b.receiptDate.compareTo(a.receiptDate));
+      return merged;
     } catch (e, stack) {
       debugPrint('Notice: fetchMarginReceiptsForSites ($e)\n$stack');
       if (rethrowOnError) rethrow;

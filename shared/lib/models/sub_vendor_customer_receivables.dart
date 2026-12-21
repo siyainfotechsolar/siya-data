@@ -1166,7 +1166,9 @@ class SubVendorCustomerReceivablesSummary {
           : receipt.marginAmount;
       final actualReceived = sb != null
           ? sb.margin.receivedAmount
-          : (receipt.marginAmount > 0 ? receipt.marginAmount : 0.0);
+          : (receipt.isPendingConfirmation
+              ? 0.0
+              : (receipt.marginAmount > 0 ? receipt.marginAmount : 0.0));
       final actualPending = sb != null
           ? sb.margin.pendingAmount
           : SubVendorFinancialEngine.round2(
@@ -1241,6 +1243,242 @@ class SubVendorCustomerReceivablesSummary {
         'quotation_date': row['created_at'].toString(),
     };
     return SolarQuotation.fromJson(merged);
+  }
+
+  /// Finds the saved quotation for [site], or builds a deterministic read-only
+  /// [SolarQuotation] from [site] when `effectiveSiteAmount > 0`.
+  static SolarQuotation? findOrSynthesizeQuotationForSite({
+    required VendorSiteAssignment site,
+    required List<SolarQuotation> quotations,
+  }) {
+    final normCons = ConsumerNoNormalizer.normalize(site.consumerNo ?? '');
+    for (final q in quotations) {
+      if (site.customerId.isNotEmpty && q.customerId == site.customerId) {
+        return q;
+      }
+      if (normCons.isNotEmpty &&
+          ConsumerNoNormalizer.normalize(q.consumerNo) == normCons) {
+        return q;
+      }
+    }
+    if (site.effectiveSiteAmount <= 0.0) return null;
+
+    final total = site.effectiveSiteAmount;
+    final taxable = site.quotationTaxableAmount != null && site.quotationTaxableAmount! > 0
+        ? site.quotationTaxableAmount!
+        : SubVendorFinancialEngine.round2(total / 1.089);
+    final gst = site.quotationGstAmount != null && site.quotationGstAmount! >= 0 && site.quotationTaxableAmount != null && site.quotationTaxableAmount! > 0
+        ? site.quotationGstAmount!
+        : SubVendorFinancialEngine.round2(total - taxable);
+    final isLoan = site.isBankLoan;
+    final loanAmt = isLoan
+        ? (site.expectedLoan > 0
+            ? site.expectedLoan
+            : SubVendorFinancialEngine.round2(total * 0.90))
+        : 0.0;
+    final marginOrCash = isLoan
+        ? SubVendorFinancialEngine.round2((total - loanAmt).clamp(0.0, total))
+        : total;
+    final qDate = site.quotationDate ?? site.assignedDate;
+    final capStr = site.siteCapacityKw > 0
+        ? '${site.siteCapacityKw.toStringAsFixed(site.siteCapacityKw % 1 == 0 ? 0 : 1)} kW'
+        : '3 kW';
+
+    return SolarQuotation.create(
+      id: 'site_q_${site.id}',
+      customerId: site.customerId.isNotEmpty ? site.customerId : null,
+      consumerNo: site.consumerNo?.trim() ?? '',
+      customerName: site.customerName?.trim().isNotEmpty == true
+          ? site.customerName!.trim()
+          : 'Customer Site',
+      address: site.customerAddress?.trim() ?? '',
+      villageCity: site.customerVillageCity?.trim() ?? '',
+      district: 'Dhule',
+      mobileNo: site.customerMobile?.trim() ?? '',
+      quotationNo: site.refQuotationNo?.trim().isNotEmpty == true
+          ? site.refQuotationNo!.trim()
+          : null,
+      quotationDate: qDate,
+      systemCapacity: capStr,
+      totalSystemCost: taxable,
+      gstAmount: gst,
+      grandTotal: total,
+      bankLoanAmount: loanAmt,
+      customerContribution: marginOrCash,
+      bankName: site.loanBankName?.trim().isNotEmpty == true
+          ? site.loanBankName!.trim()
+          : null,
+      paymentMode: isLoan ? 'Bank Loan' : 'Cash',
+    );
+  }
+
+  /// Finds the saved Margin Receipt (paired with live payment figures) for [site],
+  /// or builds a deterministic read-only [SubVendorMarginReceiptViewItem] when
+  /// `site.isBankLoan && site.effectiveSiteAmount > 0`.
+  static SubVendorMarginReceiptViewItem? findOrSynthesizeMarginReceiptForSite({
+    required VendorSiteAssignment site,
+    required List<CustomerMarginReceipt> marginReceipts,
+    SubVendorCustomerReceivablesSummary? receivables,
+  }) {
+    final normCons = ConsumerNoNormalizer.normalize(site.consumerNo ?? '');
+    CustomerMarginReceipt? matched;
+    for (final r in marginReceipts) {
+      if (site.customerId.isNotEmpty && r.customerId == site.customerId) {
+        matched = r;
+        break;
+      }
+      if (normCons.isNotEmpty &&
+          ConsumerNoNormalizer.normalize(r.consumerNo) == normCons) {
+        matched = r;
+        break;
+      }
+    }
+
+    final siteBreakdown = receivables?.siteBreakdowns
+        .cast<CustomerSiteReceivableBreakdown?>()
+        .firstWhere(
+          (sb) =>
+              sb != null &&
+              (sb.assignment.id == site.id ||
+                  (site.customerId.isNotEmpty &&
+                      sb.assignment.customerId == site.customerId) ||
+                  (normCons.isNotEmpty &&
+                      ConsumerNoNormalizer.normalize(
+                            sb.assignment.consumerNo ?? '',
+                          ) ==
+                          normCons)),
+          orElse: () => null,
+        );
+
+    if (matched != null) {
+      final totalM = siteBreakdown != null && siteBreakdown.margin.totalAmount > 0.01
+          ? siteBreakdown.margin.totalAmount
+          : matched.marginAmount;
+      final recvM = siteBreakdown != null
+          ? siteBreakdown.margin.receivedAmount
+          : (matched.isPendingConfirmation ? 0.0 : matched.marginAmount);
+      final pendM = siteBreakdown != null
+          ? siteBreakdown.margin.pendingAmount
+          : SubVendorFinancialEngine.round2((totalM - recvM).clamp(0.0, totalM));
+      return SubVendorMarginReceiptViewItem(
+        receipt: matched,
+        assignment: site,
+        totalMarginAmount: SubVendorFinancialEngine.round2(totalM),
+        amountReceived: SubVendorFinancialEngine.round2(recvM),
+        pendingAmount: SubVendorFinancialEngine.round2(pendM),
+      );
+    }
+
+    if (!site.isBankLoan || site.effectiveSiteAmount <= 0.0) return null;
+
+    final totalCost = site.effectiveSiteAmount;
+    final totalMargin = siteBreakdown != null && siteBreakdown.margin.totalAmount > 0.01
+        ? siteBreakdown.margin.totalAmount
+        : site.remaining10;
+    final recvMargin = siteBreakdown != null
+        ? siteBreakdown.margin.receivedAmount
+        : site.totalCashReceived;
+    final pendMargin = siteBreakdown != null
+        ? siteBreakdown.margin.pendingAmount
+        : SubVendorFinancialEngine.round2((totalMargin - recvMargin).clamp(0.0, totalMargin));
+    final loanAmt = SubVendorFinancialEngine.round2((totalCost - totalMargin).clamp(0.0, totalCost));
+    final qDate = site.quotationDate ?? site.assignedDate;
+    final capStr = site.siteCapacityKw > 0
+        ? '${site.siteCapacityKw.toStringAsFixed(site.siteCapacityKw % 1 == 0 ? 0 : 1)} kW'
+        : '3 kW';
+
+    final receipt = CustomerMarginReceipt.create(
+      id: 'site_mmr_${site.id}',
+      customerId: site.customerId.isNotEmpty ? site.customerId : null,
+      consumerNo: site.consumerNo?.trim() ?? '',
+      customerName: site.customerName?.trim().isNotEmpty == true
+          ? site.customerName!.trim()
+          : 'Customer Site',
+      address: site.customerAddress?.trim() ?? '',
+      villageCity: site.customerVillageCity?.trim() ?? '',
+      district: 'Dhule',
+      mobileNo: site.customerMobile?.trim() ?? '',
+      receiptDate: qDate,
+      quotationNo: site.refQuotationNo?.trim().isNotEmpty == true
+          ? site.refQuotationNo!.trim()
+          : null,
+      quotationDate: qDate,
+      systemCapacity: capStr,
+      totalSystemCost: totalCost,
+      bankLoanAmount: loanAmt,
+      marginAmount: totalMargin,
+      paymentMode: recvMargin > 0.01 ? 'Cash' : 'Pending',
+      transactionRef: recvMargin > 0.01 ? 'Paid in Cash' : 'Pending',
+      paymentDate: qDate,
+      bankName: site.loanBankName?.trim().isNotEmpty == true
+          ? site.loanBankName!.trim()
+          : null,
+      loanApplicationNo: site.loanApplicationId?.trim() ?? '',
+    );
+
+    return SubVendorMarginReceiptViewItem(
+      receipt: receipt,
+      assignment: site,
+      totalMarginAmount: SubVendorFinancialEngine.round2(totalMargin),
+      amountReceived: SubVendorFinancialEngine.round2(recvMargin),
+      pendingAmount: SubVendorFinancialEngine.round2(pendMargin),
+    );
+  }
+
+  /// Appends read-only fallback [SolarQuotation] entries for active [assignments]
+  /// that have `effectiveSiteAmount > 0` and no saved quotation yet.
+  static List<SolarQuotation> withMissingSiteQuotations({
+    required List<SolarQuotation> existing,
+    required List<VendorSiteAssignment> assignments,
+  }) {
+    final result = List<SolarQuotation>.from(existing);
+    for (final site in SubVendorFinancialEngine.filterActiveAssignments(assignments)) {
+      if (site.effectiveSiteAmount <= 0.0) continue;
+      final normCons = ConsumerNoNormalizer.normalize(site.consumerNo ?? '');
+      final alreadyPresent = result.any(
+        (q) =>
+            (site.customerId.isNotEmpty && q.customerId == site.customerId) ||
+            (normCons.isNotEmpty &&
+                ConsumerNoNormalizer.normalize(q.consumerNo) == normCons),
+      );
+      if (!alreadyPresent) {
+        final synth = findOrSynthesizeQuotationForSite(
+          site: site,
+          quotations: result,
+        );
+        if (synth != null) result.add(synth);
+      }
+    }
+    return result;
+  }
+
+  /// Appends read-only fallback [CustomerMarginReceipt] entries for active Loan
+  /// [assignments] that have `effectiveSiteAmount > 0` and no saved receipt yet.
+  static List<CustomerMarginReceipt> withMissingSiteMarginReceipts({
+    required List<CustomerMarginReceipt> existing,
+    required List<VendorSiteAssignment> assignments,
+  }) {
+    final result = List<CustomerMarginReceipt>.from(existing);
+    for (final site in SubVendorFinancialEngine.filterActiveAssignments(assignments)) {
+      if (!site.isBankLoan || site.effectiveSiteAmount <= 0.0) continue;
+      final normCons = ConsumerNoNormalizer.normalize(site.consumerNo ?? '');
+      final alreadyPresent = result.any(
+        (r) =>
+            (site.customerId.isNotEmpty && r.customerId == site.customerId) ||
+            (normCons.isNotEmpty &&
+                ConsumerNoNormalizer.normalize(r.consumerNo) == normCons),
+      );
+      if (!alreadyPresent) {
+        final fallback = findOrSynthesizeMarginReceiptForSite(
+          site: site,
+          marginReceipts: result,
+        );
+        if (fallback != null && fallback.receipt.marginAmount > 0) {
+          result.add(fallback.receipt);
+        }
+      }
+    }
+    return result;
   }
 }
 

@@ -428,9 +428,11 @@ class MarginMoneyReceiptService {
                                     pw.SizedBox(height: 2),
                                     _buildInlineField(
                                       'Deposit Status',
-                                      receipt.paymentMode.toLowerCase().contains('cash') ? 'RECEIVED IN CASH' : 'RECEIVED & REALIZED',
+                                      receipt.isPendingConfirmation
+                                          ? 'PENDING / PAYABLE'
+                                          : (receipt.paymentMode.toLowerCase().contains('cash') ? 'RECEIVED IN CASH' : 'RECEIVED & REALIZED'),
                                       isBold: true,
-                                      valueColor: emeraldColor,
+                                      valueColor: receipt.isPendingConfirmation ? const PdfColor.fromInt(0xFFB45309) : emeraldColor,
                                     ),
                                   ],
                                 ),
@@ -487,7 +489,9 @@ class MarginMoneyReceiptService {
                         crossAxisAlignment: pw.CrossAxisAlignment.start,
                         children: [
                           pw.Text(
-                            '1. We hereby acknowledge and confirm that the customer (borrower) has deposited the required 10% margin money of ${currencyFormatter.format(receipt.marginAmount)} with us towards the complete installation of ${receipt.systemCapacity} Grid-Tied Solar Rooftop Power Plant under PM Surya Ghar Muft Bijli Yojana.',
+                            receipt.isPendingConfirmation
+                                ? '1. 10% customer margin contribution of ${currencyFormatter.format(receipt.marginAmount)} towards the ${receipt.systemCapacity} Grid-Tied Solar Rooftop Power Plant under PM Surya Ghar Muft Bijli Yojana is pending / payable prior to bank loan disbursement.'
+                                : '1. We hereby acknowledge and confirm that the customer (borrower) has deposited the required 10% margin money of ${currencyFormatter.format(receipt.marginAmount)} with us towards the complete installation of ${receipt.systemCapacity} Grid-Tied Solar Rooftop Power Plant under PM Surya Ghar Muft Bijli Yojana.',
                             style: const pw.TextStyle(fontSize: 7.2, color: slateBodyColor, height: 1.25),
                           ),
                           pw.SizedBox(height: 3),

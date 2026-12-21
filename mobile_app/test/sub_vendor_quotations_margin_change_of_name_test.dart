@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile_app/screens/sub_vendor_change_of_name_screen.dart';
+import 'package:mobile_app/screens/sub_vendor_dashboard_screen.dart';
 import 'package:mobile_app/screens/sub_vendor_quotations_margin_screen.dart';
 import 'package:mobile_app/services/bank_loan_quotation_service.dart';
 import 'package:mobile_app/services/margin_money_receipt_service.dart';
@@ -180,5 +181,41 @@ void main() {
 
     final msedclPdf = await MsedclPdfService.generateCompleteApplicationPdf(pendingApp);
     expect(String.fromCharCodes(msedclPdf.take(5)), '%PDF-');
+  });
+
+  testWidgets('Tapping customer in My Sites opens Customer Details with Quotation & Margin Receipt',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SubVendorMobileDashboardScreen(
+          preloadedVendor: vendor,
+          preloadedAssignments: [site],
+          preloadedMaterials: const [],
+          preloadedOutwards: const [],
+          preloadedPayouts: const [],
+          preloadedCustomerPayments: const [],
+          preloadedMarginReceipts: [receipt],
+          preloadedLedgerEntries: const [],
+          preloadedNotifications: const [],
+          preloadedQueries: const [],
+          preloadedAudits: const [],
+          initialTabIndex: 1,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Tap for Details, Quotation & Margin Receipt'), findsOneWidget);
+    await tester.tap(find.text('Suresh Patil'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Quotation & Margin Receipt'), findsOneWidget);
+    expect(find.text('Customer Quotation'), findsOneWidget);
+    expect(find.text('Margin Money Receipt'), findsOneWidget);
+    expect(find.text('SIYA-MMR-2026-001'), findsOneWidget);
+    expect(find.text('View'), findsNWidgets(2));
+    expect(find.text('Download'), findsNWidgets(2));
+    expect(find.text('Print'), findsNWidgets(2));
+    expect(find.text('WhatsApp PDF'), findsNWidgets(2));
   });
 }
