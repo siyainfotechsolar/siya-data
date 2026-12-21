@@ -1,16 +1,16 @@
 {
   "platform": "android",
   "package_name": "com.siyainfotech.mobile_app",
-  "latest_version_name": "1.0.67",
-  "latest_version_code": 68,
-  "minimum_supported_version_code": 68,
+  "latest_version_name": "1.0.68",
+  "latest_version_code": 69,
+  "minimum_supported_version_code": 69,
   "update_enabled": true,
   "update_type": "mandatory",
-  "update_title": "Mandatory SIYA ONE Update (v1.0.67)",
-  "update_message": "Update to SIYA ONE v1.0.67 for Sub Vendor Change of Name PDF Preview, Download PDF, Print & WhatsApp PDF Share plus clean single-page Stamp Paper Self Undertaking.",
-  "release_notes": "• Sub Vendor Change of Name PDF: Preview complete Form U + Annexure A + Form X + Stamp Paper PDF before downloading or printing\n• Download, Print & WhatsApp Share: Direct PDF download, Android/Web print, and WhatsApp PDF file sharing\n• Clean Stamp Paper Layout & Read-Only Completed Lock: Proper First/Father/Surname columns, single-page Stamp Paper undertaking without broken words, and read-only lock on finalized applications",
-  "apk_download_url": "https://raw.githubusercontent.com/siyainfotechsolar/siya-data/main/docs/siya-solar-v1.0.67.apk",
-  "apk_sha256_checksum": "ca3452889e1ff19bef30b176c9796a683d6511cd68cec21b4ce2bee5b4630631",
-  "apk_file_size": 90766781,
-  "updated_at": "2026-12-22T00:08:00+05:30"
+  "update_title": "Mandatory SIYA ONE Update (v1.0.68)",
+  "update_message": "Update to SIYA ONE v1.0.68 for Change of Name Age, Property Address & Customer Signature uploads plus 2-page Stamp Paper PDF & Admin/Staff document viewer.",
+  "release_notes": "• Change of Name Form Upgrades: Added Age, Full Property Address, and Applicant / Old Consumer Signature upload columns with automatic background cleanup\n• 2-Page Stamp Paper Self Undertaking PDF: Restored legible 10.5pt layout across 2 pages without broken mid-word wraps\n• Reliable Admin/Staff Document Viewer: View, preview & download all uploaded PDFs and images without status updates overwriting links",
+  "apk_download_url": "https://raw.githubusercontent.com/siyainfotechsolar/siya-data/main/docs/siya-solar-v1.0.68.apk",
+  "apk_sha256_checksum": "2fdd0d39a4a205461a012533ec0d75628fcaaf5ad1203e0a273faf10f2857c44",
+  "apk_file_size": 90766797,
+  "updated_at": "2026-12-22T00:31:00+05:30"
 }

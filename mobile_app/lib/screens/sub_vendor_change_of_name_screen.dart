@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
@@ -11,6 +12,7 @@ import 'package:siya_shared/siya_shared.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../services/customer_signature_helper.dart';
 import '../services/msedcl_change_of_name_service.dart';
 import '../services/msedcl_pdf_service.dart';
 import '../services/supabase_service.dart';
@@ -289,9 +291,13 @@ class _SubVendorChangeOfNameScreenState
     final oldCustCtrl = TextEditingController();
     final consCtrl = TextEditingController();
     final mobileCtrl = TextEditingController();
+    final ageCtrl = TextEditingController(text: '35');
     final villageCtrl = TextEditingController();
+    final addressCtrl = TextEditingController();
     final remarksCtrl = TextEditingController();
     final List<PlatformFile> pickedFiles = [];
+    Uint8List? newSigBytes;
+    Uint8List? oldSigBytes;
     bool submitting = false;
 
     await showModalBottomSheet(
@@ -349,20 +355,49 @@ class _SubVendorChangeOfNameScreenState
                   ),
                 ),
                 const SizedBox(height: 10),
-                TextField(
-                  controller: mobileCtrl,
-                  keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(
-                    labelText: 'Mobile Number *',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 2,
+                      child: TextField(
+                        controller: mobileCtrl,
+                        keyboardType: TextInputType.phone,
+                        decoration: const InputDecoration(
+                          labelText: 'Mobile Number *',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: ageCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Age *',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: villageCtrl,
                   decoration: const InputDecoration(
                     labelText: 'Village *',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: addressCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Full Property Address *',
                     border: OutlineInputBorder(),
                     isDense: true,
                   ),
@@ -378,6 +413,139 @@ class _SubVendorChangeOfNameScreenState
                   ),
                 ),
                 const SizedBox(height: 12),
+                // Signatures Upload Section
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Customer Signatures (Optional — embedded in PDF)',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: _navy),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                OutlinedButton.icon(
+                                  onPressed: submitting
+                                      ? null
+                                      : () async {
+                                          final res = await FilePicker.platform.pickFiles(
+                                            type: FileType.custom,
+                                            allowedExtensions: ['png', 'jpg', 'jpeg', 'webp'],
+                                            withData: true,
+                                          );
+                                          if (res != null && res.files.isNotEmpty) {
+                                            final raw = await _readFileBytes(res.files.first);
+                                            if (raw != null && raw.isNotEmpty) {
+                                              final cleaned = CustomerSignatureHelper.removeSignatureBackground(raw);
+                                              setSheetState(() => newSigBytes = cleaned);
+                                            }
+                                          }
+                                        },
+                                  icon: Icon(newSigBytes != null ? Icons.check_circle : Icons.draw, size: 15),
+                                  label: Text(
+                                    newSigBytes != null ? 'Applicant Sig ✓' : 'Applicant Signature',
+                                    style: const TextStyle(fontSize: 11.5),
+                                  ),
+                                ),
+                                if (newSigBytes != null)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 4),
+                                    child: Stack(
+                                      alignment: Alignment.topRight,
+                                      children: [
+                                        Container(
+                                          height: 44,
+                                          width: double.infinity,
+                                          padding: const EdgeInsets.all(4),
+                                          decoration: BoxDecoration(
+                                            color: Colors.white,
+                                            borderRadius: BorderRadius.circular(6),
+                                            border: Border.all(color: Colors.blue.shade200),
+                                          ),
+                                          child: Image.memory(newSigBytes!, fit: BoxFit.contain),
+                                        ),
+                                        InkWell(
+                                          onTap: () => setSheetState(() => newSigBytes = null),
+                                          child: const Icon(Icons.close, size: 16, color: _red),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                OutlinedButton.icon(
+                                  onPressed: submitting
+                                      ? null
+                                      : () async {
+                                          final res = await FilePicker.platform.pickFiles(
+                                            type: FileType.custom,
+                                            allowedExtensions: ['png', 'jpg', 'jpeg', 'webp'],
+                                            withData: true,
+                                          );
+                                          if (res != null && res.files.isNotEmpty) {
+                                            final raw = await _readFileBytes(res.files.first);
+                                            if (raw != null && raw.isNotEmpty) {
+                                              final cleaned = CustomerSignatureHelper.removeSignatureBackground(raw);
+                                              setSheetState(() => oldSigBytes = cleaned);
+                                            }
+                                          }
+                                        },
+                                  icon: Icon(oldSigBytes != null ? Icons.check_circle : Icons.draw_outlined, size: 15),
+                                  label: Text(
+                                    oldSigBytes != null ? 'Old Consumer Sig ✓' : 'Old Signature',
+                                    style: const TextStyle(fontSize: 11.5),
+                                  ),
+                                ),
+                                if (oldSigBytes != null)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 4),
+                                    child: Stack(
+                                      alignment: Alignment.topRight,
+                                      children: [
+                                        Container(
+                                          height: 44,
+                                          width: double.infinity,
+                                          padding: const EdgeInsets.all(4),
+                                          decoration: BoxDecoration(
+                                            color: Colors.white,
+                                            borderRadius: BorderRadius.circular(6),
+                                            border: Border.all(color: Colors.blue.shade200),
+                                          ),
+                                          child: Image.memory(oldSigBytes!, fit: BoxFit.contain),
+                                        ),
+                                        InkWell(
+                                          onTap: () => setSheetState(() => oldSigBytes = null),
+                                          child: const Icon(Icons.close, size: 16, color: _red),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
                 OutlinedButton.icon(
                   onPressed: submitting
                       ? null
@@ -457,8 +625,16 @@ class _SubVendorChangeOfNameScreenState
                               oldConsumerName: oldCustCtrl.text.trim(),
                               consumerNo: consCtrl.text.trim(),
                               mobileNo: mobileCtrl.text.trim(),
+                              newAge: int.tryParse(ageCtrl.text.trim()) ?? 35,
+                              propertyAddress: addressCtrl.text.trim().isNotEmpty
+                                  ? addressCtrl.text.trim()
+                                  : villageCtrl.text.trim(),
                               village: villageCtrl.text.trim(),
                               remarks: remarksCtrl.text.trim(),
+                              newConsumerSignatureBase64:
+                                  newSigBytes != null ? base64Encode(newSigBytes!) : null,
+                              oldConsumerSignatureBase64:
+                                  oldSigBytes != null ? base64Encode(oldSigBytes!) : null,
                               documents: docs,
                             );
                             if (ctx.mounted) Navigator.pop(ctx);

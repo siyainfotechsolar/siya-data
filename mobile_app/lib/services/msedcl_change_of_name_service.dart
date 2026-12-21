@@ -93,9 +93,12 @@ class MobileMsedclChangeOfNameService {
     required String mobileNo,
     required String village,
     String oldConsumerName = '',
+    int newAge = 35,
     String propertyAddress = '',
     String reasonForChange = MsedclReasonForChange.purchaseOfProperty,
     String remarks = '',
+    String? newConsumerSignatureBase64,
+    String? oldConsumerSignatureBase64,
     required List<MsedclDocumentItem> documents,
   }) async {
     final client = _client;
@@ -145,9 +148,12 @@ class MobileMsedclChangeOfNameService {
       newFatherOrHusbandName: newFather,
       newSurname: newSurname,
       newConsumerFullName: cleanCustomer,
+      newAge: newAge > 0 ? newAge : 35,
       newMobileNo: mobileNo.trim(),
       propertyAddress: propertyAddress.trim().isNotEmpty ? propertyAddress.trim() : village.trim(),
       documents: documents,
+      newConsumerSignatureBase64: newConsumerSignatureBase64,
+      oldConsumerSignatureBase64: oldConsumerSignatureBase64,
       createdAt: now,
       updatedAt: now,
     ).toJson();

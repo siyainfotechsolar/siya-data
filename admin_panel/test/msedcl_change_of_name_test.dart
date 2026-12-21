@@ -446,7 +446,7 @@ void main() {
 
       final affidavitBytes = await MsedclPdfService.generateAffidavitPdf(subApp);
       final doc = sf.PdfDocument(inputBytes: affidavitBytes);
-      expect(doc.pages.count, 1, reason: 'English Self Undertaking on Rs.100 Stamp Paper must fit on 1 page');
+      expect(doc.pages.count, 2, reason: 'English Self Undertaking on Rs.100 Stamp Paper must render on 2 clean readable pages');
       final rawText = sf.PdfTextExtractor(doc).extractText();
       final compactText = rawText.replaceAll(RegExp(r'\s+'), '');
       expect(compactText, contains('SELFUNDERTAKING'));

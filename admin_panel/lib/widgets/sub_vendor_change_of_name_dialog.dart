@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -5,6 +7,7 @@ import 'package:printing/printing.dart';
 import 'package:siya_shared/siya_shared.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../services/customer_signature_helper.dart';
 import '../services/msedcl_change_of_name_service.dart';
 import '../services/msedcl_pdf_service.dart';
 import '../services/sub_vendor_portal_service.dart';
@@ -180,9 +183,13 @@ class _SubVendorChangeOfNameDialogState
     final oldCustCtrl = TextEditingController();
     final consCtrl = TextEditingController();
     final mobileCtrl = TextEditingController();
+    final ageCtrl = TextEditingController(text: '35');
     final villageCtrl = TextEditingController();
+    final addressCtrl = TextEditingController();
     final remarksCtrl = TextEditingController();
     final List<PlatformFile> pickedFiles = [];
+    Uint8List? newSigBytes;
+    Uint8List? oldSigBytes;
     bool submitting = false;
 
     await showDialog(
@@ -221,19 +228,46 @@ class _SubVendorChangeOfNameDialogState
                     ),
                   ),
                   const SizedBox(height: 10),
-                  TextField(
-                    controller: mobileCtrl,
-                    keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(
-                      labelText: 'Mobile Number *',
-                      border: OutlineInputBorder(),
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: mobileCtrl,
+                          keyboardType: TextInputType.phone,
+                          decoration: const InputDecoration(
+                            labelText: 'Mobile Number *',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: ageCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Age *',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 10),
                   TextField(
                     controller: villageCtrl,
                     decoration: const InputDecoration(
                       labelText: 'Village *',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: addressCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Full Property Address *',
                       border: OutlineInputBorder(),
                     ),
                   ),
@@ -247,6 +281,50 @@ class _SubVendorChangeOfNameDialogState
                     ),
                   ),
                   const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: submitting
+                              ? null
+                              : () async {
+                                  final res = await FilePicker.platform.pickFiles(
+                                    type: FileType.custom,
+                                    allowedExtensions: ['png', 'jpg', 'jpeg', 'webp'],
+                                    withData: true,
+                                  );
+                                  if (res != null && res.files.isNotEmpty && res.files.first.bytes != null) {
+                                    final cleaned = CustomerSignatureHelper.removeSignatureBackground(res.files.first.bytes!);
+                                    setModalState(() => newSigBytes = cleaned);
+                                  }
+                                },
+                          icon: Icon(newSigBytes != null ? Icons.check_circle : Icons.draw, size: 15),
+                          label: Text(newSigBytes != null ? 'Applicant Sig ✓' : 'Applicant Signature'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: submitting
+                              ? null
+                              : () async {
+                                  final res = await FilePicker.platform.pickFiles(
+                                    type: FileType.custom,
+                                    allowedExtensions: ['png', 'jpg', 'jpeg', 'webp'],
+                                    withData: true,
+                                  );
+                                  if (res != null && res.files.isNotEmpty && res.files.first.bytes != null) {
+                                    final cleaned = CustomerSignatureHelper.removeSignatureBackground(res.files.first.bytes!);
+                                    setModalState(() => oldSigBytes = cleaned);
+                                  }
+                                },
+                          icon: Icon(oldSigBytes != null ? Icons.check_circle : Icons.draw_outlined, size: 15),
+                          label: Text(oldSigBytes != null ? 'Old Sig ✓' : 'Old Consumer Sig'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
                   OutlinedButton.icon(
                     onPressed: submitting
                         ? null
@@ -356,9 +434,16 @@ class _SubVendorChangeOfNameDialogState
                           newFatherOrHusbandName: newFather,
                           newSurname: newSurname,
                           newConsumerFullName: custName,
+                          newAge: int.tryParse(ageCtrl.text.trim()) ?? 35,
                           newMobileNo: mobileCtrl.text.trim(),
-                          propertyAddress: villageCtrl.text.trim(),
+                          propertyAddress: addressCtrl.text.trim().isNotEmpty
+                              ? addressCtrl.text.trim()
+                              : villageCtrl.text.trim(),
                           documents: uploaded,
+                          newConsumerSignatureBase64:
+                              newSigBytes != null ? base64Encode(newSigBytes!) : null,
+                          oldConsumerSignatureBase64:
+                              oldSigBytes != null ? base64Encode(oldSigBytes!) : null,
                           createdAt: now,
                           updatedAt: now,
                         );

@@ -2727,6 +2727,16 @@ class _MsedclApplicationFormDialogState extends State<_MsedclApplicationFormDial
                       },
                     ),
                     const SizedBox(width: 6),
+                    if (doc.hasFile || (doc.fileName?.trim().isNotEmpty ?? false))
+                      IconButton(
+                        icon: const Icon(Icons.visibility_outlined, size: 18, color: Color(0xFF0F3B7A)),
+                        tooltip: 'View / Open Document',
+                        onPressed: () => _openMsedclUploadedDocumentDialog(
+                          context,
+                          doc,
+                          consumerNo: _consumerNoCtrl.text.trim(),
+                        ),
+                      ),
                     // Attachment button
                     IconButton(
                       icon: Icon(doc.fileName != null ? Icons.check_circle : Icons.upload_file_outlined,
@@ -4010,18 +4020,17 @@ class _ViewMsedclApplicationDialog extends StatelessWidget {
                             ],
                           ),
                         ),
-                        if (d.fileUrl != null && d.fileUrl!.trim().isNotEmpty)
+                        if (d.hasFile || (d.fileName?.trim().isNotEmpty ?? false))
                           Padding(
                             padding: const EdgeInsets.only(right: 6),
                             child: TextButton.icon(
-                              onPressed: () async {
-                                final uri = Uri.tryParse(d.fileUrl!.trim());
-                                if (uri != null && await canLaunchUrl(uri)) {
-                                  await launchUrl(uri, mode: LaunchMode.externalApplication);
-                                }
-                              },
+                              onPressed: () => _openMsedclUploadedDocumentDialog(
+                                ctx,
+                                d,
+                                consumerNo: application.consumerNo,
+                              ),
                               icon: const Icon(Icons.open_in_new, size: 14),
-                              label: const Text('View', style: TextStyle(fontSize: 11)),
+                              label: const Text('View / Open', style: TextStyle(fontSize: 11)),
                             ),
                           ),
                         Container(
@@ -4133,6 +4142,173 @@ class _ViewMsedclApplicationDialog extends StatelessWidget {
         const SizedBox(height: 2),
         Text(value, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black87)),
       ],
+    );
+  }
+}
+
+Future<void> _openMsedclUploadedDocumentDialog(
+  BuildContext context,
+  MsedclDocumentItem doc, {
+  String consumerNo = '',
+}) async {
+  showDialog(
+    context: context,
+    barrierDismissible: true,
+    builder: (ctx) => _MsedclDocumentViewerDialog(doc: doc, consumerNo: consumerNo),
+  );
+}
+
+class _MsedclDocumentViewerDialog extends StatefulWidget {
+  final MsedclDocumentItem doc;
+  final String consumerNo;
+
+  const _MsedclDocumentViewerDialog({
+    required this.doc,
+    required this.consumerNo,
+  });
+
+  @override
+  State<_MsedclDocumentViewerDialog> createState() => _MsedclDocumentViewerDialogState();
+}
+
+class _MsedclDocumentViewerDialogState extends State<_MsedclDocumentViewerDialog> {
+  bool _loading = true;
+  Uint8List? _bytes;
+  String? _url;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final res = await MsedclChangeOfNameService.loadDocumentBytesAndUrl(
+      widget.doc,
+      consumerNo: widget.consumerNo,
+    );
+    if (mounted) {
+      setState(() {
+        _bytes = res.bytes;
+        _url = res.url;
+        _loading = false;
+      });
+    }
+  }
+
+  bool get _isPdf {
+    if (_bytes != null && MsedclPdfService.isPdfBytes(_bytes!)) return true;
+    final name = (widget.doc.fileName ?? _url ?? '').toLowerCase();
+    return name.endsWith('.pdf');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final title = widget.doc.fileName?.trim().isNotEmpty == true
+        ? widget.doc.fileName!.trim()
+        : widget.doc.docType;
+
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      child: SizedBox(
+        width: 820,
+        height: 640,
+        child: Column(
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: const BoxDecoration(
+                color: Color(0xFF0F3B7A),
+                borderRadius: BorderRadius.vertical(top: Radius.circular(14)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.description_outlined, color: Colors.white),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  if (_url != null && _url!.isNotEmpty)
+                    IconButton(
+                      icon: const Icon(Icons.open_in_new, color: Colors.white),
+                      tooltip: 'Open in Browser',
+                      onPressed: () async {
+                        final u = Uri.tryParse(_url!);
+                        if (u != null) {
+                          await launchUrl(u, mode: LaunchMode.externalApplication);
+                        }
+                      },
+                    ),
+                  if (_bytes != null)
+                    IconButton(
+                      icon: const Icon(Icons.download, color: Colors.white),
+                      tooltip: 'Download',
+                      onPressed: () => saveFileUniversal(
+                        bytes: _bytes!,
+                        fileName: title,
+                        dialogTitle: 'Download Document',
+                      ),
+                    ),
+                  IconButton(
+                    icon: const Icon(Icons.close, color: Colors.white),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _bytes != null
+                      ? (_isPdf
+                          ? PdfPreview(
+                              build: (_) => _bytes!,
+                              canChangeOrientation: false,
+                              canChangePageFormat: false,
+                              canDebug: false,
+                              pdfFileName: title,
+                            )
+                          : InteractiveViewer(
+                              child: Center(
+                                child: Image.memory(_bytes!, fit: BoxFit.contain),
+                              ),
+                            ))
+                      : _url != null
+                          ? Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.link, size: 42, color: Color(0xFF0F3B7A)),
+                                  const SizedBox(height: 10),
+                                  const Text('Document stored online'),
+                                  const SizedBox(height: 10),
+                                  FilledButton.icon(
+                                    onPressed: () async {
+                                      final u = Uri.tryParse(_url!);
+                                      if (u != null) {
+                                        await launchUrl(u, mode: LaunchMode.externalApplication);
+                                      }
+                                    },
+                                    icon: const Icon(Icons.open_in_new),
+                                    label: const Text('Open Document Link'),
+                                  ),
+                                ],
+                              ),
+                            )
+                          : const Center(
+                              child: Text(
+                                'Document file bytes/URL not available for this record.',
+                                style: TextStyle(color: Colors.grey),
+                              ),
+                            ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

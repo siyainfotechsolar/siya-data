@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/msedcl_change_of_name.dart';
 import '../models/consumer_record.dart';
@@ -493,7 +495,7 @@ class MsedclChangeOfNameService {
     }
   }
 
-  /// Update application status with audit log
+  /// Update application status with audit log (preserves documents & signatures untouched)
   static Future<MsedclChangeOfNameApplication?> updateStatus({
     required String id,
     required String newStatus,
@@ -519,7 +521,68 @@ class MsedclChangeOfNameService {
       updatedAt: DateTime.now(),
     );
 
-    return await saveApplication(updatedApp, updatedBy: updatedBy);
+    try {
+      final res = await _client
+          .from('msedcl_name_change_applications')
+          .update({
+            'status': updatedApp.status,
+            'office_remarks': updatedApp.officeRemarks,
+            'status_history': updatedApp.statusHistory.map((h) => h.toJson()).toList(),
+            'updated_at': updatedApp.updatedAt.toUtc().toIso8601String(),
+          })
+          .eq('id', updatedApp.id)
+          .select()
+          .single();
+      final saved = MsedclChangeOfNameApplication.fromJson(res);
+      _applicationCache[idx] = saved;
+      return saved;
+    } catch (e) {
+      // ignore: avoid_print
+      print('MsedclChangeOfNameService.updateStatus fallback: $e');
+      _applicationCache[idx] = updatedApp;
+      return updatedApp;
+    }
+  }
+
+  /// Resolves document bytes & public URL from inline base64, stored fileUrl, or `customer-documents` storage lookup.
+  static Future<({Uint8List? bytes, String? url})> loadDocumentBytesAndUrl(
+    MsedclDocumentItem doc, {
+    String consumerNo = '',
+  }) async {
+    final inline = doc.fileBytes;
+    String? resolvedUrl = doc.fileUrl?.trim();
+    if (resolvedUrl != null && resolvedUrl.isEmpty) resolvedUrl = null;
+
+    if (inline != null && inline.isNotEmpty) {
+      return (bytes: inline, url: resolvedUrl);
+    }
+
+    if (resolvedUrl == null && (doc.fileName?.trim().isNotEmpty ?? false)) {
+      try {
+        final norm = ConsumerNoNormalizer.normalize(consumerNo);
+        final folder = 'msedcl_change_of_name/${norm.isEmpty ? 'general' : norm}';
+        final storage = _client.storage.from('customer-documents');
+        final files = await storage.list(path: folder);
+        final cleanName = doc.fileName!.trim().replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+        for (final f in files) {
+          if (f.name == doc.fileName!.trim() || f.name.endsWith('_$cleanName') || f.name.contains(cleanName)) {
+            resolvedUrl = storage.getPublicUrl('$folder/${f.name}');
+            break;
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (resolvedUrl != null) {
+      try {
+        final resp = await http.get(Uri.parse(resolvedUrl));
+        if (resp.statusCode == 200 && resp.bodyBytes.isNotEmpty) {
+          return (bytes: resp.bodyBytes, url: resolvedUrl);
+        }
+      } catch (_) {}
+    }
+
+    return (bytes: null, url: resolvedUrl);
   }
 
   /// Delete application
