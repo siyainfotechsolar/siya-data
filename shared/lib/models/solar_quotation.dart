@@ -414,12 +414,12 @@ class SolarQuotation {
         0.0,
         double.infinity,
       );
+    } else if (!isLoanPayment) {
+      effectiveLoan = 0.0;
+      effectiveContribution = effectiveGrandTotal.roundToDouble();
     } else if (effectiveGrandTotal == 222222.0) {
       effectiveLoan = 200000.0;
       effectiveContribution = 22222.0;
-    } else if (!isLoanPayment) {
-      effectiveLoan = 0.0;
-      effectiveContribution = netFinancingBase.roundToDouble();
     } else {
       // Default loan: 200,000 as requested
       effectiveLoan = 200000.0;

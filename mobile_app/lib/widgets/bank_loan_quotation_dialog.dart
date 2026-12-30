@@ -137,7 +137,7 @@ class _BankLoanQuotationDialogState extends State<BankLoanQuotationDialog> {
       _bankLoanAmount = init.bankLoanAmount;
       _customerContribution = init.customerContribution;
     } else {
-      final isCashCustomer = cust.isNonSubsidy;
+      final isCashCustomer = !cust.isLoanCustomer || cust.isNonSubsidy;
       final baseCost = cust.totalAmount > 0
           ? cust.totalAmount
           : (isCashCustomer ? 200000.0 : 222222.0);
@@ -240,8 +240,10 @@ class _BankLoanQuotationDialogState extends State<BankLoanQuotationDialog> {
     try {
       final quotation = _buildCurrentQuotation();
       await QuotationStorageService.saveQuotation(quotation);
-      final receipt = _buildCurrentReceipt();
-      await QuotationStorageService.saveMarginReceipt(receipt);
+      if (_bankLoanAmount > 0) {
+        final receipt = _buildCurrentReceipt();
+        await QuotationStorageService.saveMarginReceipt(receipt);
+      }
       _loadHistory();
     } catch (e) {
       debugPrint('Error auto-saving quotation: $e');
@@ -266,6 +268,7 @@ class _BankLoanQuotationDialogState extends State<BankLoanQuotationDialog> {
       grandTotal: _grandTotal,
       bankLoanAmount: _bankLoanAmount,
       customerContribution: _customerContribution,
+      paymentMode: _bankLoanAmount > 0 ? 'Bank Loan' : 'Cash',
       bankName: _bankName,
       branch: _branch,
       accountNo: _accountNo,
@@ -869,10 +872,11 @@ class _BankLoanQuotationDialogState extends State<BankLoanQuotationDialog> {
   Future<void> _openEditAmountModal() async {
     final capacityCtrl = TextEditingController(text: _systemCapacity);
     final grandTotalCtrl = TextEditingController(text: _grandTotal > 0 ? _grandTotal.toStringAsFixed(0) : '');
-    final loanCtrl = TextEditingController(text: _bankLoanAmount > 0 ? _bankLoanAmount.toStringAsFixed(0) : '');
+    final loanCtrl = TextEditingController(text: _bankLoanAmount > 0 ? _bankLoanAmount.toStringAsFixed(0) : '0');
     final contribCtrl = TextEditingController(text: _customerContribution > 0 ? _customerContribution.toStringAsFixed(0) : '');
     DateTime selectedDate = _quotationDate;
     bool isReverseCalcMode = false;
+    bool isCashMode = _bankLoanAmount <= 0 || !widget.customer.isLoanCustomer;
 
     await showModalBottomSheet<void>(
       context: context,
@@ -884,8 +888,8 @@ class _BankLoanQuotationDialogState extends State<BankLoanQuotationDialog> {
         return StatefulBuilder(
           builder: (context, setSheetState) {
             final currentGrand = double.tryParse(grandTotalCtrl.text.trim()) ?? 0.0;
-            final currentLoan = double.tryParse(loanCtrl.text.trim()) ?? (currentGrand * 0.9);
-            final currentContrib = double.tryParse(contribCtrl.text.trim()) ?? (currentGrand - currentLoan).clamp(0.0, double.infinity);
+            final currentLoan = isCashMode ? 0.0 : (double.tryParse(loanCtrl.text.trim()) ?? (currentGrand * 0.9));
+            final currentContrib = isCashMode ? currentGrand : (double.tryParse(contribCtrl.text.trim()) ?? (currentGrand - currentLoan).clamp(0.0, double.infinity));
             final isLoanExceeded = currentLoan > currentGrand;
             final isContribExceeded = currentContrib > currentGrand;
             final hasValidationError = isLoanExceeded || isContribExceeded || currentGrand <= 0;
@@ -982,7 +986,7 @@ class _BankLoanQuotationDialogState extends State<BankLoanQuotationDialog> {
                               isReverseCalcMode = false;
                               capacityCtrl.text = pCap;
                               grandTotalCtrl.text = pCost.toString();
-                              final loan = (pCost * 0.9).roundToDouble();
+                              final loan = isCashMode ? 0.0 : (pCost * 0.9).roundToDouble();
                               final contrib = (pCost - loan).clamp(0.0, double.infinity);
                               loanCtrl.text = loan.toStringAsFixed(0);
                               contribCtrl.text = contrib.toStringAsFixed(0);
@@ -990,6 +994,41 @@ class _BankLoanQuotationDialogState extends State<BankLoanQuotationDialog> {
                           },
                         );
                       }).toList(),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        const Text('Mode:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5, color: Color(0xFF0F2D69))),
+                        const SizedBox(width: 8),
+                        ChoiceChip(
+                          label: const Text('Cash (100%)', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                          selected: isCashMode,
+                          selectedColor: const Color(0xFFD1FAE5),
+                          onSelected: (_) {
+                            setSheetState(() {
+                              isCashMode = true;
+                              final gt = double.tryParse(grandTotalCtrl.text.trim()) ?? 0.0;
+                              loanCtrl.text = '0';
+                              contribCtrl.text = gt.toStringAsFixed(0);
+                            });
+                          },
+                        ),
+                        const SizedBox(width: 8),
+                        ChoiceChip(
+                          label: const Text('Bank Loan (90:10)', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                          selected: !isCashMode,
+                          selectedColor: const Color(0xFFDBEAFE),
+                          onSelected: (_) {
+                            setSheetState(() {
+                              isCashMode = false;
+                              final gt = double.tryParse(grandTotalCtrl.text.trim()) ?? 0.0;
+                              final loan = (gt * 0.9).roundToDouble();
+                              loanCtrl.text = loan.toStringAsFixed(0);
+                              contribCtrl.text = (gt - loan).clamp(0.0, double.infinity).toStringAsFixed(0);
+                            });
+                          },
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 16),
 
@@ -1056,7 +1095,7 @@ class _BankLoanQuotationDialogState extends State<BankLoanQuotationDialog> {
                       onChanged: (val) => setSheetState(() {
                         isReverseCalcMode = false;
                         final gt = double.tryParse(val.trim()) ?? 0.0;
-                        final loan = (gt * 0.9).roundToDouble();
+                        final loan = isCashMode ? 0.0 : (gt * 0.9).roundToDouble();
                         final contrib = (gt - loan).clamp(0.0, double.infinity);
                         loanCtrl.text = loan.toStringAsFixed(0);
                         contribCtrl.text = contrib.toStringAsFixed(0);
@@ -1358,8 +1397,8 @@ class _BankLoanQuotationDialogState extends State<BankLoanQuotationDialog> {
                                 : () {
                               final tot = double.tryParse(grandTotalCtrl.text.trim()) ?? _grandTotal;
                               final gst = SolarQuotationGstBreakdown.calculate(tot);
-                              final l = double.tryParse(loanCtrl.text.trim()) ?? (tot * 0.9);
-                              final contrib = double.tryParse(contribCtrl.text.trim()) ?? (tot - l).clamp(0.0, double.infinity);
+                              final l = isCashMode ? 0.0 : (double.tryParse(loanCtrl.text.trim()) ?? (tot * 0.9));
+                              final contrib = (tot - l).clamp(0.0, double.infinity);
 
                               _isCustomizedByUser = true;
                               setState(() {

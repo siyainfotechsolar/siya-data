@@ -110,6 +110,8 @@ class BankLoanQuotationService {
     }
 
     final currencyFormatter = NumberFormat.currency(locale: 'en_IN', symbol: 'Rs. ', decimalDigits: 2);
+    final isCashQuotation =
+        quotation.bankLoanAmount <= 0 || quotation.paymentMode.trim().toLowerCase() == 'cash';
 
     pdf.addPage(
       pw.Page(
@@ -304,7 +306,9 @@ class BankLoanQuotationService {
                                 ),
                               ),
                               pw.Text(
-                                'For Bank Loan / Finance Purpose',
+                                isCashQuotation
+                                    ? 'Cash Customer / Direct Purchase Quotation'
+                                    : 'For Bank Loan / Finance Purpose',
                                 style: pw.TextStyle(
                                   color: slateBodyColor,
                                   fontSize: 7.8,
@@ -491,20 +495,33 @@ class BankLoanQuotationService {
                           child: pw.Column(
                             crossAxisAlignment: pw.CrossAxisAlignment.start,
                             children: [
-                              _buildSectionHeader('BANK FINANCING (90:10 Ratio)'),
+                              _buildSectionHeader(
+                                isCashQuotation
+                                    ? 'PAYMENT BREAKUP (100% CASH)'
+                                    : 'BANK FINANCING (90:10 Ratio)',
+                              ),
                               pw.Container(
                                 decoration: pw.BoxDecoration(
                                   border: pw.Border.all(color: borderDarkColor, width: 0.8),
                                 ),
                                 child: pw.Column(
-                                  children: [
-                                    _buildFinRow('Bank Loan Amount (90%)', quotation.bankLoanAmount > 0 ? currencyFormatter.format(quotation.bankLoanAmount) : 'Rs. ____________', isBold: true),
-                                    _buildFinRow('Customer Contribution (10%)', quotation.customerContribution > 0 ? currencyFormatter.format(quotation.customerContribution) : 'Rs. ____________', isZebra: true),
-                                  ],
+                                  children: isCashQuotation
+                                      ? [
+                                          _buildFinRow('Cash / Direct Payable (100%)', quotation.grandTotal > 0 ? currencyFormatter.format(quotation.grandTotal) : 'Rs. ____________', isBold: true),
+                                          _buildFinRow('Bank Loan Amount', 'Not Applicable (Cash)', isZebra: true),
+                                        ]
+                                      : [
+                                          _buildFinRow('Bank Loan Amount (90%)', quotation.bankLoanAmount > 0 ? currencyFormatter.format(quotation.bankLoanAmount) : 'Rs. ____________', isBold: true),
+                                          _buildFinRow('Customer Contribution (10%)', quotation.customerContribution > 0 ? currencyFormatter.format(quotation.customerContribution) : 'Rs. ____________', isZebra: true),
+                                        ],
                                 ),
                               ),
                               pw.SizedBox(height: 3),
-                              _buildSectionHeader('BANK ACCOUNT (For Loan Disbursement)'),
+                              _buildSectionHeader(
+                                isCashQuotation
+                                    ? 'BANK ACCOUNT (For NEFT / RTGS / UPI)'
+                                    : 'BANK ACCOUNT (For Loan Disbursement)',
+                              ),
                               pw.Container(
                                 decoration: pw.BoxDecoration(
                                   border: pw.Border.all(color: borderDarkColor, width: 0.8),
@@ -604,7 +621,11 @@ class BankLoanQuotationService {
                                 child: pw.Column(
                                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                                   children: [
-                                    _buildNumberedItem('1. Quotation prepared for bank loan / finance processing.'),
+                                    _buildNumberedItem(
+                                      isCashQuotation
+                                          ? '1. Quotation prepared for direct cash / RTGS / UPI purchase.'
+                                          : '1. Quotation prepared for bank loan / finance processing.',
+                                    ),
                                     _buildNumberedItem('2. Equipment make/model may vary based on availability.'),
                                     _buildNumberedItem('3. Government subsidy, if applicable, is subject to prevailing government rules and eligibility.'),
                                     _buildNumberedItem('4. Electricity-board charges, statutory fees and additional civil work, if applicable, may be charged separately.'),

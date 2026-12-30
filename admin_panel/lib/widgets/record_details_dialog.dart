@@ -3427,9 +3427,11 @@ class _RecordDetailsDialogState extends State<RecordDetailsDialog> {
                       children: [
                         Row(
                           children: [
-                            const Text(
-                              'Bank Loan Solar Quotation',
-                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF047857)),
+                            Text(
+                              _record.isLoanCustomer
+                                  ? 'Bank Loan Solar Quotation'
+                                  : 'Customer Solar Quotation (Cash)',
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF047857)),
                             ),
                             const SizedBox(width: 8),
                             Container(
@@ -3440,7 +3442,7 @@ class _RecordDetailsDialogState extends State<RecordDetailsDialog> {
                                 border: Border.all(color: const Color(0xFFFDE68A)),
                               ),
                               child: Text(
-                                '${_record.systemCapacity?.isNotEmpty == true ? _record.systemCapacity! : "3 kW"} • ${_record.totalAmount > 0 ? "₹${_record.totalAmount.toStringAsFixed(0)}" : "₹1,60,000"} (90% Loan)',
+                                '${_record.systemCapacity?.isNotEmpty == true ? _record.systemCapacity! : "3 kW"} • ${_record.totalAmount > 0 ? "₹${_record.totalAmount.toStringAsFixed(0)}" : "₹1,60,000"} (${_record.isLoanCustomer ? "90% Loan" : "Cash"})',
                                 style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFFB45309)),
                               ),
                             ),

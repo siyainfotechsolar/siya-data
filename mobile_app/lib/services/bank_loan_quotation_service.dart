@@ -124,6 +124,8 @@ class BankLoanQuotationService {
 
     // Currency Formatter
     final currencyFormatter = NumberFormat.currency(locale: 'en_IN', symbol: 'Rs. ', decimalDigits: 2);
+    final isCashQuotation =
+        quotation.bankLoanAmount <= 0 || quotation.paymentMode.trim().toLowerCase() == 'cash';
 
     // ==========================================
     // 2. HEADER: BRANDING & CONTACT INFO
@@ -280,7 +282,7 @@ class BankLoanQuotationService {
     );
 
     graphics.drawString(
-      'For Bank Loan / Finance Purpose',
+      isCashQuotation ? 'Cash Customer / Direct Purchase Quotation' : 'For Bank Loan / Finance Purpose',
       bannerSubTitleFont,
       brush: slateBodyBrush,
       bounds: Rect.fromLTWH(contentLeft + 12, y + 20, 280, 11),
@@ -632,14 +634,24 @@ class BankLoanQuotationService {
     // --- Right: Bank Financing & Bank Account Details ---
     double rightY = y;
 
-    // 1. Bank Financing (90:10 Ratio)
-    drawSectionHeader(rightY, rightBoxW, 'BANK FINANCING (90:10 Ratio)', left: rightBoxLeft);
+    // 1. Bank Financing (90:10 Ratio) OR Payment Breakup (100% Cash)
+    drawSectionHeader(
+      rightY,
+      rightBoxW,
+      isCashQuotation ? 'PAYMENT BREAKUP (100% CASH)' : 'BANK FINANCING (90:10 Ratio)',
+      left: rightBoxLeft,
+    );
     rightY += sectionHeaderH;
 
-    final financeRows = [
-      {'label': 'Bank Loan Amount (90%)', 'val': quotation.bankLoanAmount > 0 ? currencyFormatter.format(quotation.bankLoanAmount) : 'Rs. ____________', 'bold': 'true', 'zebra': 'false'},
-      {'label': 'Customer Contribution (10%)', 'val': quotation.customerContribution > 0 ? currencyFormatter.format(quotation.customerContribution) : 'Rs. ____________', 'bold': 'false', 'zebra': 'true'},
-    ];
+    final financeRows = isCashQuotation
+        ? [
+            {'label': 'Cash / Direct Payable (100%)', 'val': quotation.grandTotal > 0 ? currencyFormatter.format(quotation.grandTotal) : 'Rs. ____________', 'bold': 'true', 'zebra': 'false'},
+            {'label': 'Bank Loan Amount', 'val': 'Not Applicable (Cash)', 'bold': 'false', 'zebra': 'true'},
+          ]
+        : [
+            {'label': 'Bank Loan Amount (90%)', 'val': quotation.bankLoanAmount > 0 ? currencyFormatter.format(quotation.bankLoanAmount) : 'Rs. ____________', 'bold': 'true', 'zebra': 'false'},
+            {'label': 'Customer Contribution (10%)', 'val': quotation.customerContribution > 0 ? currencyFormatter.format(quotation.customerContribution) : 'Rs. ____________', 'bold': 'false', 'zebra': 'true'},
+          ];
 
     for (int i = 0; i < financeRows.length; i++) {
       final f = financeRows[i];
@@ -681,8 +693,13 @@ class BankLoanQuotationService {
 
     rightY += rightSubGap;
 
-    // 2. Bank Account (For Loan Disbursement)
-    drawSectionHeader(rightY, rightBoxW, 'BANK ACCOUNT (For Loan Disbursement)', left: rightBoxLeft);
+    // 2. Bank Account
+    drawSectionHeader(
+      rightY,
+      rightBoxW,
+      isCashQuotation ? 'BANK ACCOUNT (For NEFT / RTGS / UPI)' : 'BANK ACCOUNT (For Loan Disbursement)',
+      left: rightBoxLeft,
+    );
     rightY += sectionHeaderH;
 
     final bankRows = [
@@ -762,7 +779,9 @@ class BankLoanQuotationService {
     ];
 
     final notes = [
-      '1. Quotation prepared for bank loan / finance processing.',
+      isCashQuotation
+          ? '1. Quotation prepared for direct cash / RTGS / UPI purchase.'
+          : '1. Quotation prepared for bank loan / finance processing.',
       '2. Equipment make/model may vary based on availability.',
       '3. Government subsidy, if applicable, is subject to prevailing government rules and eligibility.',
       '4. Electricity-board charges, statutory fees and additional civil work, if applicable, may be charged separately.',

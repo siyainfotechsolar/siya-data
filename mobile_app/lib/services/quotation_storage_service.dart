@@ -104,7 +104,7 @@ class QuotationStorageService {
           await client.from('customer_documents').insert({
             'customer_id': customerId,
             'consumer_no': quotation.consumerNo.trim(),
-            'document_type': 'Bank Loan Quotation',
+            'document_type': quotation.bankLoanAmount > 0 ? 'Bank Loan Quotation' : 'Solar Quotation',
             'document_name': quotation.pdfFileName,
             'file_url': quotation.fileUrl ?? quotation.pdfFilePath ?? '',
             'source': 'Quotation Generator',
@@ -121,11 +121,21 @@ class QuotationStorageService {
 
         // Propagate quotation updates to consumer_records & vendor_site_assignments
         try {
+          final custRow = await client
+              .from('consumer_records')
+              .select('loan_required')
+              .eq('id', customerId)
+              .maybeSingle();
+          final isLoanCust = custRow?['loan_required']?.toString().trim().toLowerCase() == 'yes';
           final updateMap = <String, dynamic>{
             'updated_at': DateTime.now().toUtc().toIso8601String(),
           };
           if (quotation.grandTotal > 0) updateMap['total_amount'] = quotation.grandTotal;
-          if (quotation.bankLoanAmount > 0) updateMap['loan_sanctioned_amount'] = quotation.bankLoanAmount;
+          if (isLoanCust && quotation.bankLoanAmount > 0) {
+            updateMap['loan_sanctioned_amount'] = quotation.bankLoanAmount;
+          } else if (!isLoanCust) {
+            updateMap['loan_sanctioned_amount'] = 0.0;
+          }
           if (quotation.customerName.trim().isNotEmpty) updateMap['name'] = quotation.customerName.trim();
           if (quotation.mobileNo.trim().isNotEmpty) updateMap['mobile'] = quotation.mobileNo.trim();
           if (quotation.address.trim().isNotEmpty) updateMap['address'] = quotation.address.trim();

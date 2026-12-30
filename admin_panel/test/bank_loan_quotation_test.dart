@@ -212,6 +212,30 @@ void main() {
       );
       expect(pdfBytesWithoutStamp.isNotEmpty, isTrue);
     });
+
+    test('10. Cash customer quotation preserves paymentMode=Cash and bankLoanAmount=0 cleanly', () async {
+      final cashQuote = SolarQuotation.create(
+        customerId: '63031410-7bf8-4b77-8d08-a9cbccfcdb4e',
+        consumerNo: '096580012903',
+        customerName: 'valmik laxman marathe',
+        address: 'H.NO.1182, NARDANA TAL.SHINDAKHEDA,DIST.DHULE NARDANA',
+        villageCity: 'Nardana',
+        district: 'Dhule',
+        systemCapacity: '5 kW',
+        totalSystemCost: 222222.0,
+        gstAmount: 0.0,
+        grandTotal: 222222.0,
+        paymentMode: 'Cash',
+        quotationNo: 'SIYA-Q-2026-2903',
+      );
+      expect(cashQuote.bankLoanAmount, equals(0.0));
+      expect(cashQuote.customerContribution, equals(222222.0));
+      expect(cashQuote.paymentMode, equals('Cash'));
+
+      final bytes = await BankLoanQuotationService.generateQuotationPdfBytes(cashQuote);
+      expect(bytes, isNotEmpty);
+      expect(ascii.decode(bytes.take(5).toList()), equals('%PDF-'));
+    });
   });
 }
 

@@ -437,6 +437,12 @@ class _SolarQuotationGeneratorDialogState
       _items = List.from(q.items);
     } else {
       // New quotation defaults
+      final isCashCustomer = c != null && !c.isLoanCustomer;
+      _paymentMode = isCashCustomer ? 'Cash' : 'Bank Loan';
+      if (isCashCustomer) {
+        _bankLoan = 0.0;
+        _loanAmountCtrl.text = '0';
+      }
       if (c != null &&
           c.systemCapacity != null &&
           c.systemCapacity!.trim().isNotEmpty) {

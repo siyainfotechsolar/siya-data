@@ -129,19 +129,23 @@ class QuotationStorageService {
       // Maintain in customer_documents for cross-visibility without duplicating
       if (customerId != null && customerId.isNotEmpty) {
         try {
-          // Check if document entry exists
+          final quoteDocType = quotation.bankLoanAmount > 0
+              ? 'Bank Loan Quotation'
+              : 'Solar Quotation';
+
+          // Check if document entry exists (match either quotation doc type so edits reclassify cleanly)
           final existingDocs = await client
               .from('customer_documents')
               .select('id')
               .eq('customer_id', customerId)
-              .eq('document_type', 'Bank Loan Quotation')
+              .inFilter('document_type', ['Bank Loan Quotation', 'Solar Quotation'])
               .filter('extracted_data->>quotation_no', 'eq', quotation.quotationNo.trim())
               .limit(1);
 
           final docData = {
             'customer_id': customerId,
             'consumer_no': quotation.consumerNo.trim(),
-            'document_type': 'Bank Loan Quotation',
+            'document_type': quoteDocType,
             'document_name': quotation.pdfFileName,
             'file_url': quotation.fileUrl ?? quotation.pdfFilePath ?? '',
             'source': 'Quotation Generator',
@@ -164,15 +168,24 @@ class QuotationStorageService {
         } catch (_) {}
 
         // Propagate updates to consumer_records so all modules remain in sync
+        // Never overwrite loan_sanctioned_amount for Cash customers (loan_required != 'Yes')!
         try {
+          final custRow = await client
+              .from('consumer_records')
+              .select('loan_required')
+              .eq('id', customerId)
+              .maybeSingle();
+          final isLoanCust = custRow?['loan_required']?.toString().trim().toLowerCase() == 'yes';
           final updateMap = <String, dynamic>{
             'updated_at': DateTime.now().toUtc().toIso8601String(),
           };
           if (quotation.grandTotal > 0) {
             updateMap['total_amount'] = quotation.grandTotal;
           }
-          if (quotation.bankLoanAmount > 0) {
+          if (isLoanCust && quotation.bankLoanAmount > 0) {
             updateMap['loan_sanctioned_amount'] = quotation.bankLoanAmount;
+          } else if (!isLoanCust) {
+            updateMap['loan_sanctioned_amount'] = 0.0;
           }
           if (quotation.customerName.trim().isNotEmpty) {
             updateMap['name'] = quotation.customerName.trim();
@@ -513,12 +526,21 @@ class QuotationStorageService {
         }
 
         // Propagate updates to consumer_records so financial numbers stay in sync
+        // Never set loan_sanctioned_amount on Cash customers (loan_required != 'Yes')!
         try {
+          final custRow = await client
+              .from('consumer_records')
+              .select('loan_required')
+              .eq('id', customerId)
+              .maybeSingle();
+          final isLoanCust = custRow?['loan_required']?.toString().trim().toLowerCase() == 'yes';
           final updateMap = <String, dynamic>{
             'updated_at': DateTime.now().toUtc().toIso8601String(),
           };
-          if (receipt.bankLoanAmount > 0) {
+          if (isLoanCust && receipt.bankLoanAmount > 0) {
             updateMap['loan_sanctioned_amount'] = receipt.bankLoanAmount;
+          } else if (!isLoanCust) {
+            updateMap['loan_sanctioned_amount'] = 0.0;
           }
           if (receipt.totalSystemCost > 0) {
             updateMap['total_amount'] = receipt.totalSystemCost;

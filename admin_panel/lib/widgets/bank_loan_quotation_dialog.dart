@@ -180,7 +180,7 @@ class _BankLoanQuotationDialogState extends State<BankLoanQuotationDialog> {
       _ifscCode = q.ifscCode;
       _upiId = q.upiId;
     } else {
-      final isCashCustomer = cust.isNonSubsidy;
+      final isCashCustomer = !cust.isLoanCustomer || cust.isNonSubsidy;
       _totalCost = cust.totalAmount > 0
           ? cust.totalAmount
           : (isCashCustomer ? 200000.0 : 222222.0);
@@ -273,6 +273,7 @@ class _BankLoanQuotationDialogState extends State<BankLoanQuotationDialog> {
       grandTotal: _grandTotal,
       bankLoanAmount: _bankLoan,
       customerContribution: _contribution,
+      paymentMode: _bankLoan > 0 ? 'Bank Loan' : 'Cash',
       bankName: _bankName,
       branch: _branch,
       accountNo: _accountNo,
@@ -782,10 +783,11 @@ class _BankLoanQuotationDialogState extends State<BankLoanQuotationDialog> {
   Future<void> _openEditAmountDialog() async {
     final capCtrl = TextEditingController(text: _capacity);
     final grandTotalCtrl = TextEditingController(text: _grandTotal > 0 ? _grandTotal.toStringAsFixed(0) : '');
-    final loanCtrl = TextEditingController(text: _bankLoan > 0 ? _bankLoan.toStringAsFixed(0) : '');
+    final loanCtrl = TextEditingController(text: _bankLoan > 0 ? _bankLoan.toStringAsFixed(0) : '0');
     final contribCtrl = TextEditingController(text: _contribution > 0 ? _contribution.toStringAsFixed(0) : '');
     DateTime selectedDate = _quotationDate;
     bool isReverseCalcMode = false;
+    bool isCashMode = _bankLoan <= 0 || !widget.customer.isLoanCustomer;
 
     await showDialog<void>(
       context: context,
@@ -793,8 +795,8 @@ class _BankLoanQuotationDialogState extends State<BankLoanQuotationDialog> {
         return StatefulBuilder(
           builder: (context, setDlgState) {
             final currentGrand = double.tryParse(grandTotalCtrl.text.trim()) ?? 0.0;
-            final currentLoan = double.tryParse(loanCtrl.text.trim()) ?? (currentGrand * 0.9);
-            final currentContrib = double.tryParse(contribCtrl.text.trim()) ?? (currentGrand - currentLoan).clamp(0.0, double.infinity);
+            final currentLoan = isCashMode ? 0.0 : (double.tryParse(loanCtrl.text.trim()) ?? (currentGrand * 0.9));
+            final currentContrib = isCashMode ? currentGrand : (double.tryParse(contribCtrl.text.trim()) ?? (currentGrand - currentLoan).clamp(0.0, double.infinity));
             final isLoanExceeded = currentLoan > currentGrand;
             final isContribExceeded = currentContrib > currentGrand;
             final hasValidationError = isLoanExceeded || isContribExceeded || currentGrand <= 0;
@@ -879,7 +881,7 @@ class _BankLoanQuotationDialogState extends State<BankLoanQuotationDialog> {
                                 isReverseCalcMode = false;
                                 capCtrl.text = pCap;
                                 grandTotalCtrl.text = pCost.toString();
-                                final pLoan = (pCost * 0.9).roundToDouble();
+                                final pLoan = isCashMode ? 0.0 : (pCost * 0.9).roundToDouble();
                                 final pContrib = (pCost - pLoan).roundToDouble();
                                 loanCtrl.text = pLoan.toStringAsFixed(0);
                                 contribCtrl.text = pContrib.toStringAsFixed(0);
@@ -887,6 +889,41 @@ class _BankLoanQuotationDialogState extends State<BankLoanQuotationDialog> {
                             },
                           );
                         }).toList(),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          const Text('Payment Mode:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Color(0xFF0F2D69))),
+                          const SizedBox(width: 10),
+                          ChoiceChip(
+                            label: const Text('Cash (100%)', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                            selected: isCashMode,
+                            selectedColor: const Color(0xFFD1FAE5),
+                            onSelected: (_) {
+                              setDlgState(() {
+                                isCashMode = true;
+                                final gt = double.tryParse(grandTotalCtrl.text.trim()) ?? 0.0;
+                                loanCtrl.text = '0';
+                                contribCtrl.text = gt.toStringAsFixed(0);
+                              });
+                            },
+                          ),
+                          const SizedBox(width: 8),
+                          ChoiceChip(
+                            label: const Text('Bank Loan (90:10)', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                            selected: !isCashMode,
+                            selectedColor: const Color(0xFFDBEAFE),
+                            onSelected: (_) {
+                              setDlgState(() {
+                                isCashMode = false;
+                                final gt = double.tryParse(grandTotalCtrl.text.trim()) ?? 0.0;
+                                final loan = (gt * 0.9).roundToDouble();
+                                loanCtrl.text = loan.toStringAsFixed(0);
+                                contribCtrl.text = (gt - loan).clamp(0.0, double.infinity).toStringAsFixed(0);
+                              });
+                            },
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 16),
 
@@ -953,7 +990,7 @@ class _BankLoanQuotationDialogState extends State<BankLoanQuotationDialog> {
                         onChanged: (val) => setDlgState(() {
                           isReverseCalcMode = false;
                           final gt = double.tryParse(val.trim()) ?? 0.0;
-                          final loan = (gt * 0.9).roundToDouble();
+                          final loan = isCashMode ? 0.0 : (gt * 0.9).roundToDouble();
                           final contrib = (gt - loan).clamp(0.0, double.infinity);
                           loanCtrl.text = loan.toStringAsFixed(0);
                           contribCtrl.text = contrib.toStringAsFixed(0);
@@ -1240,8 +1277,8 @@ class _BankLoanQuotationDialogState extends State<BankLoanQuotationDialog> {
                       : () {
                     final tot = double.tryParse(grandTotalCtrl.text.trim()) ?? _grandTotal;
                     final gst = SolarQuotationGstBreakdown.calculate(tot);
-                    final l = double.tryParse(loanCtrl.text.trim()) ?? (tot * 0.9);
-                    final contrib = double.tryParse(contribCtrl.text.trim()) ?? (tot - l).clamp(0.0, double.infinity);
+                    final l = isCashMode ? 0.0 : (double.tryParse(loanCtrl.text.trim()) ?? (tot * 0.9));
+                    final contrib = (tot - l).clamp(0.0, double.infinity);
 
                     _isCustomizedByUser = true;
                     setState(() {
@@ -1257,7 +1294,9 @@ class _BankLoanQuotationDialogState extends State<BankLoanQuotationDialog> {
                     });
                     Navigator.of(ctx).pop();
                     _saveCurrentQuotation();
-                    _saveCurrentMarginReceipt();
+                    if (l > 0) {
+                      _saveCurrentMarginReceipt();
+                    }
                   },
                 ),
               ],

@@ -1969,7 +1969,10 @@ class _RecordDetailScreenState extends State<RecordDetailScreen> {
                         ),
                         title: Row(
                           children: [
-                            const Text('Bank Loan Quotation', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                            Text(
+                              _record.isLoanCustomer ? 'Bank Loan Quotation' : 'Customer Quotation (Cash)',
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                            ),
                             const SizedBox(width: 8),
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
