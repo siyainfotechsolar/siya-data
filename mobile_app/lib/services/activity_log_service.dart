@@ -20,7 +20,7 @@ class ActivityLogService {
   static SupabaseClient get _client => SupabaseService.client;
   static Map<String, dynamic>? _cachedProfile;
 
-  /// Centralized logging method for all operational work in Siya Solar Connect
+  /// Centralized logging method for all operational work in SIYA ONE
   static Future<void> logActivity({
     String? recordId,
     required String consumerNo,

@@ -42,7 +42,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       expect(find.text('Leads & Prospects'), findsOneWidget);
-      expect(find.textContaining('My Tasks'), findsOneWidget);
+      expect(find.textContaining('Central Task Manager'), findsOneWidget);
       expect(find.text('Document Tasks'), findsOneWidget);
       expect(find.text('Payments'), findsOneWidget);
       expect(find.text('Payment Reports & Analytics'), findsOneWidget);

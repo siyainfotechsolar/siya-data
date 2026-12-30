@@ -41,7 +41,7 @@ void main() {
       // Verify Admin-only & key menus exist in NavigationRail
       expect(find.byType(NavigationRail), findsOneWidget);
       expect(find.text('Sub-Vendors', skipOffstage: false), findsWidgets);
-      expect(find.text('Office Tasks', skipOffstage: false), findsWidgets);
+      expect(find.text('Central Task Manager', skipOffstage: false), findsWidgets);
       expect(find.text('App Update Management', skipOffstage: false), findsWidgets);
       expect(find.text('Settings', skipOffstage: false), findsWidgets);
       expect(find.text('Users & Permissions', skipOffstage: false), findsWidgets);
@@ -62,7 +62,7 @@ void main() {
       expect(find.text('ACTION SUMMARY'), findsOneWidget);
     });
 
-    testWidgets('2. Sales Staff custom permissions hide Payments, Admin Settings & App Update Management',
+    testWidgets('2. Office Staff custom permissions hide Payments, Admin Settings & App Update Management',
         (tester) async {
       await tester.binding.setSurfaceSize(const Size(430, 860));
 
@@ -71,9 +71,9 @@ void main() {
           home: AdminDashboardScreen(
             initialProfileForTesting: {
               'id': 'staff-sales-1',
-              'full_name': 'Sales Rep',
-              'email': 'sales@siyasolar.com',
-              'role': 'sales',
+              'full_name': 'Office Staff Rep',
+              'email': 'staff@siyasolar.com',
+              'role': 'staff',
               'is_active': true,
               'permissions': {
                 'customer': ['view'],
@@ -98,7 +98,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Leads'), findsOneWidget);
-      expect(find.text('Office Tasks'), findsOneWidget);
+      expect(find.text('Central Task Manager'), findsOneWidget);
       expect(find.text('Payments'), findsNothing);
       expect(find.text('App Update Management'), findsNothing);
       expect(find.text('Settings'), findsNothing);

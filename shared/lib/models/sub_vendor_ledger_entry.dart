@@ -290,8 +290,13 @@ class SubVendorLedgerBuilder {
     int sumSiteOutputGstP = 0;
     int sumSiteEligibleItcP = 0;
     int sumSiteNetGstDebitedP = 0;
+    DateTime? latestSiteEventDate;
 
     for (final a in targetAssignments) {
+      final normAssignedDate = SubVendorFinancialEngine.normalizeDate(a.assignedDate);
+      if (latestSiteEventDate == null || normAssignedDate.isAfter(latestSiteEventDate)) {
+        latestSiteEventDate = normAssignedDate;
+      }
       // SIYA Platform fee (Installed Capacity × Rate per kW)
       final charges = a.siteCapacityKw * a.ratePerKw;
       if (charges > 0) {
@@ -430,6 +435,7 @@ class SubVendorLedgerBuilder {
     final Set<String> rawOutwardIds = {};
     int unallocOutwardGstP = 0;
     DateTime? latestUnallocOutwardDate;
+    DateTime? latestVendorOutwardDate;
 
     for (final out in dedupOutwards) {
       if (vendorId.isNotEmpty && out.vendorId != vendorId) continue;
@@ -442,6 +448,10 @@ class SubVendorLedgerBuilder {
       if (out.outwardNumber.trim().isNotEmpty) rawOutwardKeys.add(outKey);
 
       final normalizedOutDate = SubVendorFinancialEngine.normalizeDate(out.outwardDate);
+      if (latestVendorOutwardDate == null ||
+          normalizedOutDate.isAfter(latestVendorOutwardDate)) {
+        latestVendorOutwardDate = normalizedOutDate;
+      }
       if (!out.isSiteAllocated) {
         final outGst = out.items.isNotEmpty
             ? SubVendorFinancialEngine.calculateOutwardTotals(out.items).totalGst
@@ -482,7 +492,7 @@ class SubVendorLedgerBuilder {
         rawEntries.add(
           SubVendorLedgerEntry(
             id: 'unalloc_outward_itc_${vendorId.isNotEmpty ? vendorId : "all"}',
-            date: latestUnallocOutwardDate ?? DateTime.now(),
+            date: latestUnallocOutwardDate ?? latestVendorOutwardDate ?? latestSiteEventDate ?? DateTime.now(),
             voucherType: 'Input GST Credit (ITC)',
             particulars: 'Unallocated Material Outward Input GST Credit (ITC Offset against Output GST)',
             referenceNo: 'GST-ITC',

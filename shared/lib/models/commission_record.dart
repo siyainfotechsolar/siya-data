@@ -101,13 +101,16 @@ class CommissionRecord {
     this.updatedAt,
   });
 
+  static int _toPaise(double v) => (v * 100).round();
+  static double _fromPaise(int p) => p / 100.0;
+
   /// The amount recognized for payout calculation
   double get effectiveApprovedAmount => approvedAmount ?? commissionAmount;
 
   /// Pending payout amount = Approved Amount − Total Actual Commission Payments
   double get pendingAmount {
-    final diff = effectiveApprovedAmount - paidAmount;
-    return diff > 0 ? diff : 0.0;
+    final diffPaise = _toPaise(effectiveApprovedAmount) - _toPaise(paidAmount);
+    return diffPaise > 0 ? _fromPaise(diffPaise) : 0.0;
   }
 
   bool get isApproved =>
@@ -119,11 +122,13 @@ class CommissionRecord {
 
   bool get isFullyPaid =>
       status == CommissionStatus.paid ||
-      (isApproved && effectiveApprovedAmount > 0 && pendingAmount <= 0.01);
+      (isApproved &&
+          _toPaise(effectiveApprovedAmount) > 0 &&
+          _toPaise(pendingAmount) <= 1);
 
   bool get isPartiallyPaid =>
       status == CommissionStatus.partiallyPaid ||
-      (paidAmount > 0 && pendingAmount > 0.01);
+      (_toPaise(paidAmount) > 0 && _toPaise(pendingAmount) > 1);
 
   CommissionRecord copyWith({
     String? id,

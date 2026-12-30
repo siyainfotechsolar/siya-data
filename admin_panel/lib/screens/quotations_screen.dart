@@ -395,7 +395,12 @@ class _QuotationsScreenState extends State<QuotationsScreen> {
       await InvoiceStorageService.saveInvoice(invoice);
 
       // Update quotation status to Invoiced
-      await QuotationStorageService.updateQuotationStatus(quotation.id, quotation.consumerNo, 'Invoiced');
+      await QuotationStorageService.updateQuotationStatus(
+        quotation.id,
+        quotation.consumerNo,
+        'Invoiced',
+        quotationNo: quotation.quotationNo,
+      );
       _loadQuotations();
 
       if (mounted) {
@@ -422,7 +427,12 @@ class _QuotationsScreenState extends State<QuotationsScreen> {
 
   Future<void> _updateStatus(SolarQuotation quotation, String newStatus) async {
     try {
-      await QuotationStorageService.updateQuotationStatus(quotation.id, quotation.consumerNo, newStatus);
+      await QuotationStorageService.updateQuotationStatus(
+        quotation.id,
+        quotation.consumerNo,
+        newStatus,
+        quotationNo: quotation.quotationNo,
+      );
       _loadQuotations();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -465,7 +475,11 @@ class _QuotationsScreenState extends State<QuotationsScreen> {
     );
 
     if (confirmed == true && mounted) {
-      await QuotationStorageService.deleteQuotation(quotation.id, quotation.consumerNo);
+      await QuotationStorageService.deleteQuotation(
+        quotation.id,
+        quotation.consumerNo,
+        quotationNo: quotation.quotationNo,
+      );
       _loadQuotations();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

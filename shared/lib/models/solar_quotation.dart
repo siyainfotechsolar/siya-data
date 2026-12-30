@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:intl/intl.dart';
 import '../utils/number_to_words_utils.dart';
 import '../utils/solar_quotation_calculations.dart';
@@ -421,8 +422,10 @@ class SolarQuotation {
       effectiveLoan = 200000.0;
       effectiveContribution = 22222.0;
     } else {
-      // Default loan: 200,000 as requested
-      effectiveLoan = 200000.0;
+      // Default loan: 200,000 capped at effectiveGrandTotal for sub-2L quotes
+      effectiveLoan = effectiveGrandTotal > 0
+          ? math.min(200000.0, effectiveGrandTotal)
+          : 200000.0;
       effectiveContribution =
           (netFinancingBase - effectiveLoan).clamp(0.0, double.infinity);
     }

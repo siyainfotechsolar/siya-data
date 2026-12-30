@@ -577,30 +577,21 @@ class MarginMoneyReceiptService {
     );
   }
 
-  /// Download and copy receipt to device storage (Downloads / Documents)
+  /// Download and copy receipt to app-scoped storage (Android 11+ Scoped Storage safe)
   static Future<File> downloadReceipt(File sourceFile, CustomerMarginReceipt receipt) async {
     final fileName = sourceFile.uri.pathSegments.last;
 
-    final publicDownloadDir = Directory('/storage/emulated/0/Download');
-    if (await publicDownloadDir.exists()) {
-      try {
-        final targetPath = '${publicDownloadDir.path}/$fileName';
-        final downloadedFile = await sourceFile.copy(targetPath);
-        return downloadedFile;
-      } catch (e) {
-        debugPrint('Download to /storage/emulated/0/Download failed, falling back: $e');
-      }
-    }
-
     try {
-      final extDir = await getDownloadsDirectory() ?? await getExternalStorageDirectory();
-      if (extDir != null) {
-        final targetPath = '${extDir.path}/$fileName';
-        final downloadedFile = await sourceFile.copy(targetPath);
-        return downloadedFile;
+      final extDir = await getDownloadsDirectory() ??
+          await getExternalStorageDirectory() ??
+          await getApplicationDocumentsDirectory();
+      final targetPath = '${extDir.path}/$fileName';
+      if (sourceFile.path != targetPath) {
+        return await sourceFile.copy(targetPath);
       }
+      return sourceFile;
     } catch (e) {
-      debugPrint('Fallback download dir failed: $e');
+      debugPrint('Scoped-storage download copy failed: $e');
     }
 
     return sourceFile;

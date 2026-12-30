@@ -9,14 +9,21 @@ import '../widgets/sync_status_indicator.dart';
 import '../utils/tap_guard.dart';
 import 'record_detail_screen.dart';
 
+class SearchRecordsBackController {
+  bool Function()? _handler;
+  bool handleBack() => _handler?.call() ?? false;
+}
+
 class SearchRecordsScreen extends StatefulWidget {
   final String? initialFilter;
   final List<ConsumerRecord>? initialRecords;
+  final SearchRecordsBackController? backController;
 
   const SearchRecordsScreen({
     super.key,
     this.initialFilter,
     this.initialRecords,
+    this.backController,
   });
 
   @override
@@ -44,6 +51,13 @@ class _SearchRecordsScreenState extends State<SearchRecordsScreen> {
   @override
   void initState() {
     super.initState();
+    widget.backController?._handler = () {
+      if (_isSearchActive) {
+        _clearSearch();
+        return true;
+      }
+      return false;
+    };
     if (widget.initialRecords != null && widget.initialRecords!.isNotEmpty) {
       _results = List.from(widget.initialRecords!);
       _hasSearched = true;
@@ -56,6 +70,7 @@ class _SearchRecordsScreenState extends State<SearchRecordsScreen> {
 
   @override
   void dispose() {
+    widget.backController?._handler = null;
     _searchController.dispose();
     _debounceTimer?.cancel();
     super.dispose();
@@ -194,7 +209,9 @@ class _SearchRecordsScreenState extends State<SearchRecordsScreen> {
     final canPop = Navigator.of(context).canPop();
 
     return PopScope(
-      canPop: !_isSearchActive,
+      // Only intercept Back when pushed as a standalone route; embedded tabs
+      // delegate via SearchRecordsBackController to avoid double-PopScope handling.
+      canPop: !canPop || !_isSearchActive,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
         _clearSearch();

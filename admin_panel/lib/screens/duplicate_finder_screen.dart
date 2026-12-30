@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../models/duplicate_group.dart';
 import '../services/duplicate_finder_service.dart';
@@ -12,6 +13,7 @@ class DuplicateFinderScreen extends StatefulWidget {
 
 class _DuplicateFinderScreenState extends State<DuplicateFinderScreen> {
   final TextEditingController _searchController = TextEditingController();
+  Timer? _searchDebounce;
 
   bool _isLoading = false;
   bool _isBulkMerging = false;
@@ -33,6 +35,7 @@ class _DuplicateFinderScreenState extends State<DuplicateFinderScreen> {
   @override
   void dispose() {
     _searchController.dispose();
+    _searchDebounce?.cancel();
     super.dispose();
   }
 
@@ -330,7 +333,15 @@ class _DuplicateFinderScreenState extends State<DuplicateFinderScreen> {
                         flex: 2,
                         child: TextField(
                           controller: _searchController,
-                          onChanged: (_) => _loadDuplicateGroups(),
+                          onChanged: (_) {
+                            _searchDebounce?.cancel();
+                            _searchDebounce = Timer(
+                              const Duration(milliseconds: 300),
+                              () {
+                                if (mounted) _loadDuplicateGroups();
+                              },
+                            );
+                          },
                           decoration: InputDecoration(
                             hintText: 'Search Duplicates by Consumer No, Name, Mobile...',
                             prefixIcon: const Icon(Icons.search),

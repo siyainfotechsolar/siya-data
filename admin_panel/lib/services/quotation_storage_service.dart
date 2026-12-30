@@ -14,6 +14,30 @@ class QuotationStorageService {
 
   // ── QUOTATION STORAGE & RETRIEVAL ──────────────────────────────────────────
 
+  static final RegExp _uuidRegExp = RegExp(
+    r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+  );
+
+  static bool _isUuid(String value) => _uuidRegExp.hasMatch(value.trim());
+
+  /// Resolves quotation_no for a non-UUID local/legacy ID when not supplied.
+  static Future<String?> _resolveLocalQuotationNo(
+    String id,
+    String consumerNo,
+  ) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final key = '$_storageKeyPrefix${consumerNo.trim()}';
+      for (final str in prefs.getStringList(key) ?? const <String>[]) {
+        final map = jsonDecode(str) as Map<String, dynamic>;
+        if (map['id'] == id || map['quotation_no'] == id) {
+          return map['quotation_no']?.toString();
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
   /// Save or update quotation both locally and in Supabase.
   /// If an existing quotation with the same ID or quotationNo exists, it updates the record.
   static Future<void> saveQuotation(SolarQuotation quotation) async {
@@ -66,9 +90,7 @@ class QuotationStorageService {
         } catch (_) {}
       }
 
-      final isUuid = RegExp(
-        r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
-      ).hasMatch(quotation.id.trim());
+      final isUuid = _isUuid(quotation.id);
 
       // Sync into customer_quotations safely (match by quotation_no + consumer_no if id isn't UUID)
       try {
@@ -107,6 +129,7 @@ class QuotationStorageService {
           'created_by': userId,
           'created_at': quotation.createdAt.toUtc().toIso8601String(),
         };
+        String? cloudId = isUuid ? quotation.id.trim() : null;
         if (isUuid) {
           await client.from('customer_quotations').upsert(qPayload);
         } else {
@@ -117,10 +140,34 @@ class QuotationStorageService {
               .eq('consumer_no', quotation.consumerNo.trim())
               .limit(1);
           if (existingQ.isNotEmpty) {
-            await client.from('customer_quotations').update(qPayload).eq('id', existingQ.first['id']);
+            cloudId = existingQ.first['id']?.toString();
+            await client.from('customer_quotations').update(qPayload).eq('id', cloudId!);
           } else {
-            await client.from('customer_quotations').insert(qPayload);
+            final inserted = await client
+                .from('customer_quotations')
+                .insert(qPayload)
+                .select('id')
+                .single();
+            cloudId = inserted['id']?.toString();
           }
+        }
+        if (cloudId != null && cloudId.isNotEmpty && cloudId != quotation.id) {
+          try {
+            final prefs = await SharedPreferences.getInstance();
+            final key = '$_storageKeyPrefix${quotation.consumerNo.trim()}';
+            final localList = prefs.getStringList(key) ?? [];
+            final patched = localList.map((str) {
+              try {
+                final map = jsonDecode(str) as Map<String, dynamic>;
+                if (map['quotation_no'] == quotation.quotationNo) {
+                  map['id'] = cloudId;
+                  return jsonEncode(map);
+                }
+              } catch (_) {}
+              return str;
+            }).toList();
+            await prefs.setStringList(key, patched);
+          } catch (_) {}
         }
       } catch (e) {
         debugPrint('Error syncing customer_quotations table: $e');
@@ -255,7 +302,13 @@ class QuotationStorageService {
   }
 
   /// Update quotation status (e.g. Draft -> Issued -> Approved -> Invoiced -> Cancelled)
-  static Future<void> updateQuotationStatus(String id, String consumerNo, String newStatus) async {
+  static Future<void> updateQuotationStatus(
+    String id,
+    String consumerNo,
+    String newStatus, {
+    String? quotationNo,
+  }) async {
+    final resolvedQNo = quotationNo ?? await _resolveLocalQuotationNo(id, consumerNo);
     // 1. Update in Local Storage
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -266,7 +319,9 @@ class QuotationStorageService {
       for (final str in existingJson) {
         try {
           final map = jsonDecode(str) as Map<String, dynamic>;
-          if (map['id'] == id || map['quotation_no'] == id) {
+          if (map['id'] == id ||
+              map['quotation_no'] == id ||
+              (resolvedQNo != null && map['quotation_no'] == resolvedQNo)) {
             map['status'] = newStatus;
             updatedList.add(jsonEncode(map));
           } else {
@@ -281,16 +336,37 @@ class QuotationStorageService {
       debugPrint('Error updating local quotation status: $e');
     }
 
-    // 2. Update in Supabase
+    // 2. Update in Supabase (support both UUID primary keys and non-UUID quotation numbers)
     try {
       final client = Supabase.instance.client;
-      final existing = await client.from('customer_quotations').select('metadata').eq('id', id).limit(1);
-      Map<String, dynamic> meta = {};
-      if (existing.isNotEmpty && existing.first['metadata'] is Map) {
-        meta = Map<String, dynamic>.from(existing.first['metadata'] as Map);
+      if (_isUuid(id)) {
+        final existing = await client.from('customer_quotations').select('metadata').eq('id', id).limit(1);
+        final meta = existing.isNotEmpty && existing.first['metadata'] is Map
+            ? Map<String, dynamic>.from(existing.first['metadata'] as Map)
+            : <String, dynamic>{};
+        meta['status'] = newStatus;
+        await client.from('customer_quotations').update({'metadata': meta}).eq('id', id);
+      } else {
+        final qMatch = (resolvedQNo != null && resolvedQNo.trim().isNotEmpty)
+            ? resolvedQNo.trim()
+            : id.trim();
+        final existing = await client
+            .from('customer_quotations')
+            .select('id, metadata')
+            .eq('quotation_no', qMatch)
+            .eq('consumer_no', consumerNo.trim())
+            .limit(1);
+        if (existing.isNotEmpty) {
+          final meta = existing.first['metadata'] is Map
+              ? Map<String, dynamic>.from(existing.first['metadata'] as Map)
+              : <String, dynamic>{};
+          meta['status'] = newStatus;
+          await client
+              .from('customer_quotations')
+              .update({'metadata': meta})
+              .eq('id', existing.first['id']);
+        }
       }
-      meta['status'] = newStatus;
-      await client.from('customer_quotations').update({'metadata': meta}).eq('id', id);
     } catch (e) {
       debugPrint('Error updating supabase quotation status: $e');
     }
@@ -391,7 +467,12 @@ class QuotationStorageService {
   }
 
   /// Delete a quotation from local and Supabase
-  static Future<void> deleteQuotation(String id, String consumerNo) async {
+  static Future<void> deleteQuotation(
+    String id,
+    String consumerNo, {
+    String? quotationNo,
+  }) async {
+    final resolvedQNo = quotationNo ?? await _resolveLocalQuotationNo(id, consumerNo);
     try {
       final prefs = await SharedPreferences.getInstance();
       final key = '$_storageKeyPrefix${consumerNo.trim()}';
@@ -399,7 +480,9 @@ class QuotationStorageService {
       final updatedList = existingJson.where((str) {
         try {
           final map = jsonDecode(str) as Map<String, dynamic>;
-          return map['id'] != id && map['quotation_no'] != id;
+          return map['id'] != id &&
+              map['quotation_no'] != id &&
+              (resolvedQNo == null || map['quotation_no'] != resolvedQNo);
         } catch (_) {
           return true;
         }
@@ -411,7 +494,18 @@ class QuotationStorageService {
 
     try {
       final client = Supabase.instance.client;
-      await client.from('customer_quotations').delete().eq('id', id);
+      if (_isUuid(id)) {
+        await client.from('customer_quotations').delete().eq('id', id);
+      } else {
+        final qMatch = (resolvedQNo != null && resolvedQNo.trim().isNotEmpty)
+            ? resolvedQNo.trim()
+            : id.trim();
+        await client
+            .from('customer_quotations')
+            .delete()
+            .eq('quotation_no', qMatch)
+            .eq('consumer_no', consumerNo.trim());
+      }
     } catch (e) {
       debugPrint('Error deleting supabase quotation: $e');
     }

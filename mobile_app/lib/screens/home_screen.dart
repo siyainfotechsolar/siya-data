@@ -73,6 +73,8 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
   List<PmStaffOption> _pmStaffList = [];
   PmPortalSettings _pmPortalSettings = const PmPortalSettings();
   bool _loadingSalesLeads = false;
+  final SearchRecordsBackController _searchBackController =
+      SearchRecordsBackController();
 
   bool get _isSalesPerson {
     final role = (_userProfile?['role'] as String? ?? '').toLowerCase();
@@ -522,6 +524,10 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
+        if (_currentIndex == 3 && _searchBackController.handleBack()) {
+          SafeNav.dismissKeyboard(context);
+          return;
+        }
         if (_currentIndex != 0) {
           SafeNav.dismissKeyboard(context);
           setState(() => _currentIndex = 0);
@@ -607,7 +613,10 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
       case 0: return _buildHomeTab();
       case 1: return _canAccessModule('customer') ? const ActionCenterScreen() : _buildRestrictedView('Action Center');
       case 2: return _canAccessModule('customer') ? const ConsumerRecordsScreen() : _buildRestrictedView('Customers');
-      case 3: return _canAccessModule('customer') ? const SearchRecordsScreen() : _buildRestrictedView('Search');
+      case 3:
+        return _canAccessModule('customer')
+            ? SearchRecordsScreen(backController: _searchBackController)
+            : _buildRestrictedView('Search');
       case 4: return const StaffProfileScreen();
       default: return _buildHomeTab();
     }

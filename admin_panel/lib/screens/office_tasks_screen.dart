@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -36,6 +37,7 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
   String _searchQuery = '';
   bool _showCompletedTab = false;
   final TextEditingController _searchController = TextEditingController();
+  Timer? _searchDebounce;
 
   @override
   void initState() {
@@ -46,6 +48,7 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
   @override
   void dispose() {
     _searchController.dispose();
+    _searchDebounce?.cancel();
     super.dispose();
   }
 
@@ -673,7 +676,13 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
                                 controller: _searchController,
                                 onChanged: (v) {
                                   _searchQuery = v;
-                                  _loadData();
+                                  _searchDebounce?.cancel();
+                                  _searchDebounce = Timer(
+                                    const Duration(milliseconds: 300),
+                                    () {
+                                      if (mounted) _loadData();
+                                    },
+                                  );
                                 },
                                 decoration: InputDecoration(
                                   hintText: 'Search customer, mobile, consumer, task...',

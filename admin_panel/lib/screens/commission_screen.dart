@@ -61,17 +61,18 @@ class _CommissionScreenState extends State<CommissionScreen> {
 
     final results = await Future.wait([agentsFuture, commissionsFuture]);
     if (mounted) {
+      final filtered = _computeFilteredCommissions();
       setState(() {
         _agents = results[0] as List<AgentMaster>;
         _allCommissions = results[1] as List<CommissionRecord>;
         _selectedCommissionIds.clear();
-        _applyFilters();
+        _filteredCommissions = filtered;
         _isLoading = false;
       });
     }
   }
 
-  void _applyFilters() {
+  List<CommissionRecord> _computeFilteredCommissions() {
     List<CommissionRecord> list = List.from(_allCommissions);
 
     // Status filter
@@ -103,6 +104,11 @@ class _CommissionScreenState extends State<CommissionScreen> {
       }).toList();
     }
 
+    return list;
+  }
+
+  void _applyFilters() {
+    final list = _computeFilteredCommissions();
     setState(() => _filteredCommissions = list);
   }
 

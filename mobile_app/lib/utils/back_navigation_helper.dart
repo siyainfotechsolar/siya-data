@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 /// Centralized helper for consistent, safe Android back button navigation
-/// across the entire Siya Data mobile application.
+/// across the entire SIYA ONE mobile application.
 class BackNavigationHelper {
   BackNavigationHelper._();
 

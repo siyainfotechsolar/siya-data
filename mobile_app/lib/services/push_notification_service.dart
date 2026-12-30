@@ -4,7 +4,9 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:siya_shared/siya_shared.dart';
+import 'app_update_service.dart';
 import 'supabase_service.dart';
 
 /// Background / terminated message entrypoint required by `firebase_messaging`.
@@ -72,7 +74,7 @@ class PushNotificationService {
     try {
       FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
 
-      const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
+      const androidInit = AndroidInitializationSettings('@drawable/ic_stat_siya_one');
       await _localNotifs.initialize(
         const InitializationSettings(android: androidInit),
         onDidReceiveNotificationResponse: (NotificationResponse details) {
@@ -129,7 +131,39 @@ class PushNotificationService {
     }
   }
 
+  static Future<bool> _shouldShowForegroundCategory(Map<String, dynamic> data) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final rawType = '${data['type'] ?? ''} ${data['module'] ?? ''} ${data['category'] ?? ''}'
+          .toLowerCase();
+      if (rawType.contains('force_update') || data['is_mandatory'] == true) {
+        return true;
+      }
+      if (rawType.contains('update') || rawType.contains('release') || rawType.contains('apk')) {
+        return prefs.getBool('pref_notify_updates') ?? true;
+      }
+      if (rawType.contains('payment') ||
+          rawType.contains('margin') ||
+          rawType.contains('followup') ||
+          rawType.contains('follow_up')) {
+        return prefs.getBool('pref_notify_payment') ?? true;
+      }
+      if (rawType.contains('stage') ||
+          rawType.contains('feasibility') ||
+          rawType.contains('installation') ||
+          rawType.contains('rts') ||
+          rawType.contains('subsidy') ||
+          rawType.contains('pm_surya_ghar') ||
+          rawType.contains('task')) {
+        return prefs.getBool('pref_notify_stage') ?? true;
+      }
+    } catch (_) {}
+    return true;
+  }
+
   static Future<void> _handleForegroundMessage(RemoteMessage message) async {
+    if (!await _shouldShowForegroundCategory(message.data)) return;
+
     final notifId = message.data['notification_id']?.toString() ??
         message.messageId ??
         '${message.notification?.title ?? ''}_${message.sentTime?.millisecondsSinceEpoch ?? 0}';
@@ -160,7 +194,7 @@ class PushNotificationService {
             channelDescription: _channelDesc,
             importance: Importance.high,
             priority: Priority.high,
-            icon: '@mipmap/ic_launcher',
+            icon: '@drawable/ic_stat_siya_one',
           ),
         ),
         payload: jsonEncode(message.data),
@@ -170,23 +204,38 @@ class PushNotificationService {
     }
   }
 
+  static Future<String> _resolveLiveAppVersion() async {
+    final cached = AppUpdateService.instance.state.installedInfo?.versionName.trim() ?? '';
+    if (cached.isNotEmpty) return cached;
+    try {
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        final info = await const MethodChannelAppUpdateBridge().getInstalledAppInfo();
+        if (info.versionName.trim().isNotEmpty) return info.versionName.trim();
+      }
+    } catch (_) {}
+    return '1.0.69';
+  }
+
   /// Registers or refreshes the signed-in user's FCM token in Supabase `user_push_tokens`.
   static Future<void> syncDeviceToken({
     String? explicitToken,
-    String appVersion = '1.0.53',
+    String? appVersion,
   }) async {
     if (kIsWeb) return;
     try {
       if (!SupabaseService.isAuthenticated) return;
       final token = explicitToken ?? await FirebaseMessaging.instance.getToken();
       if (token == null || token.trim().length < 16) return;
+      final resolvedVersion = (appVersion != null && appVersion.trim().isNotEmpty)
+          ? appVersion.trim()
+          : await _resolveLiveAppVersion();
 
       await SupabaseService.client.rpc(
         'register_push_token',
         params: {
           'p_device_token': token.trim(),
           'p_platform': 'android',
-          'p_app_version': appVersion,
+          'p_app_version': resolvedVersion,
         },
       );
     } catch (e) {

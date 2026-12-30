@@ -629,8 +629,6 @@ class _SolarSiteCostCalculatorScreenState
                                   _buildLabourSection(),
                                   const SizedBox(height: 16),
                                   _buildExpensesSection(),
-                                  const SizedBox(height: 16),
-                                  _buildLiveCostSummaryCard(calc, isBaseSampleMatch),
                                 ],
                               );
                             }

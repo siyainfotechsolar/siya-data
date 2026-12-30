@@ -523,6 +523,7 @@ class _RecordsScreenState extends State<RecordsScreen> {
       searchQuery: _searchController.text.trim().isEmpty ? null : _searchController.text.trim(),
       statusFilter: _selectedStatus == 'All' ? null : _selectedStatus,
       siteTypeFilter: _selectedSiteType == 'All' ? null : _selectedSiteType,
+      financingTypeFilter: _selectedFinancingType == 'All' ? null : _selectedFinancingType,
       workflowQueueFilter: _selectedWorkflowQueue == 'All' ? null : _selectedWorkflowQueue,
       workQueueScope: _workQueueScope,
       sortBy: _sortBy,

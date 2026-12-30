@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SIYA ONE</string>
+    <color name="siya_notification_accent">#E65100</color>
+</resources>

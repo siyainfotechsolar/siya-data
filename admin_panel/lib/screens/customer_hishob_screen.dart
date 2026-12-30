@@ -27,7 +27,8 @@ class _CustomerHishobScreenState extends State<CustomerHishobScreen> {
   String _selectedStatusFilter = 'All'; // 'All', 'Pending', 'Partially Paid', 'Paid'
   DateTimeRange? _selectedDateRange;
 
-  StreamSubscription? _realtimeSub;
+  RealtimeChannel? _realtimeChannel;
+  Timer? _searchDebounce;
 
   @override
   void initState() {
@@ -39,13 +40,20 @@ class _CustomerHishobScreenState extends State<CustomerHishobScreen> {
   @override
   void dispose() {
     _searchController.dispose();
-    _realtimeSub?.cancel();
+    _searchDebounce?.cancel();
+    final ch = _realtimeChannel;
+    if (ch != null) {
+      try {
+        SupabaseService.client.removeChannel(ch);
+      } catch (_) {}
+    }
     super.dispose();
   }
 
   void _initRealtime() {
     try {
       final channel = SupabaseService.client.channel('public:hishob_realtime');
+      _realtimeChannel = channel;
       channel
           .onPostgresChanges(
             event: PostgresChangeEvent.all,
@@ -89,7 +97,10 @@ class _CustomerHishobScreenState extends State<CustomerHishobScreen> {
   }
 
   void _onSearchChanged(String val) {
-    _loadData(silent: true);
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) _loadData(silent: true);
+    });
   }
 
   void _onStatusFilterSelected(String filter) {

@@ -295,6 +295,15 @@ class Invoice {
     required double grandTotal,
   }) {
     final gst = SolarQuotationGstBreakdown.calculate(grandTotal);
+    (double, double) splitGst(double totalGst) {
+      final totalPaise = (totalGst * 100).round();
+      final cgstPaise = totalPaise ~/ 2;
+      final sgstPaise = totalPaise - cgstPaise;
+      return (cgstPaise / 100.0, sgstPaise / 100.0);
+    }
+
+    final (cgst5, sgst5) = splitGst(gst.gst5);
+    final (cgst18, sgst18) = splitGst(gst.gst18);
     return [
       {
         'sr': '1',
@@ -305,9 +314,9 @@ class Invoice {
         'amount': gst.taxable70.toStringAsFixed(2),
         'taxable': gst.taxable70.toStringAsFixed(2),
         'cgst_pct': '2.5%',
-        'cgst_amt': (gst.gst5 / 2).toStringAsFixed(2),
+        'cgst_amt': cgst5.toStringAsFixed(2),
         'sgst_pct': '2.5%',
-        'sgst_amt': (gst.gst5 / 2).toStringAsFixed(2),
+        'sgst_amt': sgst5.toStringAsFixed(2),
         'total': gst.portion70.toStringAsFixed(2),
       },
       {
@@ -318,9 +327,9 @@ class Invoice {
         'amount': gst.taxable30.toStringAsFixed(2),
         'taxable': gst.taxable30.toStringAsFixed(2),
         'cgst_pct': '9%',
-        'cgst_amt': (gst.gst18 / 2).toStringAsFixed(2),
+        'cgst_amt': cgst18.toStringAsFixed(2),
         'sgst_pct': '9%',
-        'sgst_amt': (gst.gst18 / 2).toStringAsFixed(2),
+        'sgst_amt': sgst18.toStringAsFixed(2),
         'total': gst.portion30.toStringAsFixed(2),
       },
     ];

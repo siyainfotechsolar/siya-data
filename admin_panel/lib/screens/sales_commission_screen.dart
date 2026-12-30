@@ -100,7 +100,7 @@ class _SalesCommissionScreenState extends State<SalesCommissionScreen> {
                   ? cust.systemCapacity!
                   : '${capKw.toStringAsFixed(1)} kW',
               capacityKw: capKw,
-              customerSource: hasStaff ? 'Sales Person' : 'Sales Person',
+              customerSource: hasStaff ? 'Sales Person' : 'Direct Customer',
               salesPersonId: null,
               salesPersonName: hasStaff ? cust.assignedStaff : null,
               commissionRatePerKw: hasStaff ? 500.0 : 0.0,

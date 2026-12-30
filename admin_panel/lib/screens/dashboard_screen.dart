@@ -33,7 +33,6 @@ import 'sub_vendor_dashboard_screen.dart';
 import 'document_enhancer_screen.dart';
 import 'solar_quotation_generator_screen.dart';
 import 'solar_site_cost_calculator_screen.dart';
-import 'team_expense_calculator_screen.dart';
 import 'team_work_expense_screen.dart';
 import 'sales_commission_screen.dart';
 import 'msedcl_change_of_name_screen.dart';

@@ -34,7 +34,8 @@ class _PaymentsScreenState extends State<PaymentsScreen> with SingleTickerProvid
   String _selectedTypeFilter = 'All'; // 'All', 'CONTRACT', 'ADDITIONAL'
   String _selectedCategoryFilter = 'All'; // 'All', 'EXTRA_MATERIAL', etc.
 
-  StreamSubscription? _realtimeSub;
+  RealtimeChannel? _realtimeChannel;
+  Timer? _searchDebounce;
 
   @override
   void initState() {
@@ -51,13 +52,20 @@ class _PaymentsScreenState extends State<PaymentsScreen> with SingleTickerProvid
   void dispose() {
     _tabController.dispose();
     _searchController.dispose();
-    _realtimeSub?.cancel();
+    _searchDebounce?.cancel();
+    final ch = _realtimeChannel;
+    if (ch != null) {
+      try {
+        SupabaseService.client.removeChannel(ch);
+      } catch (_) {}
+    }
     super.dispose();
   }
 
   void _initRealtime() {
     try {
       final channel = SupabaseService.client.channel('public:payments_realtime');
+      _realtimeChannel = channel;
       channel
           .onPostgresChanges(
             event: PostgresChangeEvent.all,
@@ -128,8 +136,12 @@ class _PaymentsScreenState extends State<PaymentsScreen> with SingleTickerProvid
   }
 
   void _onSearchChanged(String val) {
-    _loadCustomerSummaries();
-    _loadLedgerTransactions();
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 300), () {
+      if (!mounted) return;
+      _loadCustomerSummaries();
+      _loadLedgerTransactions();
+    });
   }
 
   Future<void> _handleExportExcel() async {

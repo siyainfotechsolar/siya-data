@@ -618,7 +618,9 @@ class _MsedclChangeOfNameScreenState extends State<MsedclChangeOfNameScreen> {
               width: isMobile ? double.infinity : 175,
               height: 38,
               child: DropdownButtonFormField<String>(
-                value: _selectedStatusFilter,
+                value: (_selectedStatusFilter == 'All' || MsedclApplicationStatus.all.contains(_selectedStatusFilter))
+                    ? _selectedStatusFilter
+                    : 'All',
                 decoration: InputDecoration(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
@@ -639,7 +641,9 @@ class _MsedclChangeOfNameScreenState extends State<MsedclChangeOfNameScreen> {
               width: isMobile ? double.infinity : 180,
               height: 38,
               child: DropdownButtonFormField<String>(
-                value: _selectedSubDivisionFilter,
+                value: subDivisions.contains(_selectedSubDivisionFilter)
+                    ? _selectedSubDivisionFilter
+                    : subDivisions.first,
                 decoration: InputDecoration(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
@@ -657,7 +661,9 @@ class _MsedclChangeOfNameScreenState extends State<MsedclChangeOfNameScreen> {
               width: isMobile ? double.infinity : 150,
               height: 38,
               child: DropdownButtonFormField<String>(
-                value: _selectedEmployeeFilter,
+                value: (_selectedEmployeeFilter == 'All' || staffList.contains(_selectedEmployeeFilter))
+                    ? _selectedEmployeeFilter
+                    : 'All',
                 decoration: InputDecoration(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
@@ -3403,7 +3409,9 @@ class _MsedclStatusHistoryDialogState extends State<_MsedclStatusHistoryDialog> 
                   const Text('Advance Application Status:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
                   const SizedBox(height: 6),
                   DropdownButtonFormField<String>(
-                    value: _selectedStatus,
+                    value: MsedclApplicationStatus.all.contains(_selectedStatus)
+                        ? _selectedStatus
+                        : MsedclApplicationStatus.all.first,
                     isDense: true,
                     decoration: const InputDecoration(border: OutlineInputBorder(), contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
                     items: MsedclApplicationStatus.all.map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),

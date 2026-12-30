@@ -69,21 +69,12 @@ class _SubVendorChangeOfNameScreenState
       final bytes = prebuiltBytes ?? await MsedclPdfService.generateCompleteApplicationPdf(app);
       final safeNo = app.applicationNo.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
       final fileName = 'SIYA_ONE_ChangeOfName_$safeNo.pdf';
-      File? savedFile;
-      final publicDownloadDir = Directory('/storage/emulated/0/Download');
-      if (await publicDownloadDir.exists()) {
-        try {
-          savedFile = File('${publicDownloadDir.path}/$fileName');
-          await savedFile.writeAsBytes(bytes, flush: true);
-        } catch (_) {
-          savedFile = null;
-        }
-      }
-      if (savedFile == null) {
-        final dir = await getDownloadsDirectory() ?? await getApplicationDocumentsDirectory();
-        savedFile = File('${dir.path}/$fileName');
-        await savedFile.writeAsBytes(bytes, flush: true);
-      }
+      // Prefer app-scoped downloads/documents storage (Android 10+ Scoped Storage safe)
+      final dir = await getDownloadsDirectory() ??
+          await getExternalStorageDirectory() ??
+          await getApplicationDocumentsDirectory();
+      final savedFile = File('${dir.path}/$fileName');
+      await savedFile.writeAsBytes(bytes, flush: true);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('PDF saved: ${savedFile.path}'), backgroundColor: _green),

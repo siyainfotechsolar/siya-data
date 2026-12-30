@@ -1,6 +1,6 @@
 /// Global Agent Master — Single Source of Truth for Commission Agents.
 /// 
-/// Reusable across Siya Data Management Software.
+/// Reusable across SIYA ONE Management Software.
 class AgentMaster {
   final String id;
   final String name;

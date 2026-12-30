@@ -133,75 +133,52 @@ class _SubVendorManagementScreenState extends State<SubVendorManagementScreen>
       });
     }
     try {
-      final vendors = await SubVendorService.fetchAllVendors();
-      final assignments = await SubVendorService.fetchAssignments();
+      final baseResults = await Future.wait([
+        SubVendorService.fetchAllVendors(),
+        SubVendorService.fetchAssignments(),
+      ]);
+      final vendors = baseResults[0] as List<SubVendor>;
+      final assignments = baseResults[1] as List<VendorSiteAssignment>;
 
-      List<VendorPayout> payouts = [];
-      try {
-        payouts = await SubVendorService.fetchAllVendorPayouts();
-      } catch (e) {
-        debugPrint('All vendor payouts fetch: $e');
+      Future<T> safeFetch<T>(String label, Future<T> future, T fallback) async {
+        try {
+          return await future;
+        } catch (e) {
+          debugPrint('$label fetch: $e');
+          return fallback;
+        }
       }
 
-      List<VendorMaterialTransaction> materials = [];
-      try {
-        materials = await SubVendorService.fetchAllVendorMaterials();
-      } catch (e) {
-        debugPrint('All vendor materials fetch: $e');
-      }
+      final detailResults = await Future.wait([
+        safeFetch('All vendor payouts', SubVendorService.fetchAllVendorPayouts(), <VendorPayout>[]),
+        safeFetch('All vendor materials', SubVendorService.fetchAllVendorMaterials(), <VendorMaterialTransaction>[]),
+        safeFetch('Customer payments', SubVendorService.fetchCustomerPayments(assignments: assignments), <VendorCustomerPayment>[]),
+        safeFetch('Customer margin receipts', SubVendorService.fetchMarginReceipts(assignments: assignments), <CustomerMarginReceipt>[]),
+        safeFetch('All material outwards', SubVendorMaterialOutwardService.fetchOutwards(), <SubVendorMaterialOutward>[]),
+        safeFetch('All account ledger', SubVendorAccountLedgerService.fetchLedgerEntries(statusFilter: 'Active'), <SubVendorAccountLedgerEntry>[]),
+        safeFetch('All vendor GST recoveries', SubVendorService.fetchAllVendorGstRecoveries(), <VendorGstRecovery>[]),
+      ]);
 
-      List<VendorCustomerPayment> customerPayments = [];
-      try {
-        customerPayments = await SubVendorService.fetchCustomerPayments(
-          assignments: assignments,
-        );
-      } catch (e) {
-        debugPrint('Customer payments fetch: $e');
-      }
+      final payouts = detailResults[0] as List<VendorPayout>;
+      final materials = detailResults[1] as List<VendorMaterialTransaction>;
+      final customerPayments = detailResults[2] as List<VendorCustomerPayment>;
+      final marginReceipts = detailResults[3] as List<CustomerMarginReceipt>;
+      final outwards = detailResults[4] as List<SubVendorMaterialOutward>;
+      final ledgerEntries = detailResults[5] as List<SubVendorAccountLedgerEntry>;
+      final gstRecoveries = detailResults[6] as List<VendorGstRecovery>;
 
-      List<CustomerMarginReceipt> marginReceipts = [];
-      try {
-        marginReceipts = await SubVendorService.fetchMarginReceipts(
-          assignments: assignments,
-        );
-      } catch (e) {
-        debugPrint('Customer margin receipts fetch: $e');
-      }
-
-      List<SubVendorMaterialOutward> outwards = [];
-      try {
-        outwards = await SubVendorMaterialOutwardService.fetchOutwards();
-      } catch (e) {
-        debugPrint('All material outwards fetch: $e');
-      }
-
-      List<SubVendorAccountLedgerEntry> ledgerEntries = [];
-      try {
-        ledgerEntries = await SubVendorAccountLedgerService.fetchLedgerEntries(statusFilter: 'Active');
-      } catch (e) {
-        debugPrint('All account ledger fetch: $e');
-      }
-
-      List<VendorGstRecovery> gstRecoveries = [];
-      try {
-        gstRecoveries = await SubVendorService.fetchAllVendorGstRecoveries();
-      } catch (e) {
-        debugPrint('All vendor GST recoveries fetch: $e');
-      }
-
-      Map<String, Map<String, double>> centralExtras = {};
-      try {
-        centralExtras = await SubVendorService.fetchAllVendorCentralLedgerExtras(
+      final centralExtras = await safeFetch(
+        'Central ledger extras',
+        SubVendorService.fetchAllVendorCentralLedgerExtras(
           knownRawIds: {
             ...assignments.map((a) => a.id),
             ...materials.map((m) => m.id),
             ...payouts.map((p) => p.id),
             ...customerPayments.map((c) => c.id),
           },
-        );
-      } catch (e) {
-        debugPrint('Central ledger extras fetch: $e');
-      }
+        ),
+        <String, Map<String, double>>{},
+      );
 
       if (mounted) {
         setState(() {

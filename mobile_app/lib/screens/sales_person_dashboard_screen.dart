@@ -307,9 +307,14 @@ class _SalesPersonDashboardScreenState extends State<SalesPersonDashboardScreen>
         ),
         body: RefreshIndicator(
           onRefresh: () => _loadAll(),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-            children: [
+          child: CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                sliver: SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
               // Greeting & Primary Add New Lead CTA
               Container(
                 padding: const EdgeInsets.all(16),
@@ -458,154 +463,180 @@ class _SalesPersonDashboardScreenState extends State<SalesPersonDashboardScreen>
                 ),
               ),
               const SizedBox(height: 12),
+                    ],
+                  ),
+                ),
+              ),
 
               if (_isLoading)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 32),
-                  child: Center(child: CircularProgressIndicator()),
+                const SliverPadding(
+                  padding: EdgeInsets.fromLTRB(16, 0, 16, 32),
+                  sliver: SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(vertical: 32),
+                      child: Center(child: CircularProgressIndicator()),
+                    ),
+                  ),
                 )
               else if (_error != null)
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      children: [
-                        Text(_error!, style: const TextStyle(color: Colors.red)),
-                        const SizedBox(height: 10),
-                        FilledButton(onPressed: () => _loadAll(), child: const Text('Retry')),
-                      ],
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+                  sliver: SliverToBoxAdapter(
+                    child: Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          children: [
+                            Text(_error!, style: const TextStyle(color: Colors.red)),
+                            const SizedBox(height: 10),
+                            FilledButton(onPressed: () => _loadAll(), child: const Text('Retry')),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 )
               else if (displayed.isEmpty)
-                Card(
-                  color: Colors.white,
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      children: [
-                        Icon(Icons.wb_sunny_outlined, size: 42, color: Colors.amber.shade700),
-                        const SizedBox(height: 10),
-                        const Text(
-                          'No leads found',
-                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Tap "Add New Lead" above to submit a PM Surya Ghar customer.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant),
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-              else
-                ...displayed.map((lead) {
-                  final regLabel = PmSalesLeadStatus.labelFor(lead.registrationStatus);
-                  final regColor = PmSalesLeadStatus.colorFor(regLabel);
-                  final docColor = PmDocVerificationStatus.color(lead.documentCompletionStatus);
-                  final submittedDate = _df.format(lead.leadDate ?? lead.createdAt ?? DateTime.now());
-                  final needsCorrection = regLabel == PmSalesLeadStatus.correctionRequired;
-
-                  return Card(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    elevation: 0,
-                    color: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      side: BorderSide(
-                        color: needsCorrection ? regColor.withValues(alpha: 0.6) : Colors.grey.shade200,
-                      ),
-                    ),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(14),
-                      onTap: () => _openLeadDetail(lead),
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+                  sliver: SliverToBoxAdapter(
+                    child: Card(
+                      color: Colors.white,
                       child: Padding(
-                        padding: const EdgeInsets.all(14),
+                        padding: const EdgeInsets.all(24),
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    lead.customerName,
-                                    style: const TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w800,
-                                      color: _navy,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                                  decoration: BoxDecoration(
-                                    color: regColor.withValues(alpha: 0.12),
-                                    borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(color: regColor.withValues(alpha: 0.35)),
-                                  ),
-                                  child: Text(
-                                    regLabel,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w800,
-                                      color: regColor,
-                                    ),
-                                  ),
-                                ),
-                              ],
+                            Icon(Icons.wb_sunny_outlined, size: 42, color: Colors.amber.shade700),
+                            const SizedBox(height: 10),
+                            const Text(
+                              'No leads found',
+                              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                             ),
-                            const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 14,
-                              runSpacing: 4,
-                              children: [
-                                _infoItem(Icons.tag_rounded, 'Consumer No: ${lead.consumerNo}'),
-                                _infoItem(
-                                  Icons.location_on_outlined,
-                                  'Village: ${lead.villageName.isNotEmpty ? lead.villageName : '-'}',
-                                ),
-                                _infoItem(Icons.calendar_today_outlined, 'Date: $submittedDate'),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                  decoration: BoxDecoration(
-                                    color: docColor.withValues(alpha: 0.1),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(
-                                    'Document Status: ${lead.documentCompletionStatus}',
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: docColor,
-                                    ),
-                                  ),
-                                ),
-                                const Spacer(),
-                                Text(
-                                  needsCorrection ? 'Upload Docs >' : 'Details >',
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: needsCorrection ? regColor : _navy,
-                                  ),
-                                ),
-                              ],
+                            const SizedBox(height: 4),
+                            Text(
+                              'Tap "Add New Lead" above to submit a PM Surya Ghar customer.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant),
                             ),
                           ],
                         ),
                       ),
                     ),
-                  );
-                }),
+                  ),
+                )
+              else
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+                  sliver: SliverList.builder(
+                    itemCount: displayed.length,
+                    itemBuilder: (context, index) {
+                      final lead = displayed[index];
+                      final regLabel = PmSalesLeadStatus.labelFor(lead.registrationStatus);
+                      final regColor = PmSalesLeadStatus.colorFor(regLabel);
+                      final docColor = PmDocVerificationStatus.color(lead.documentCompletionStatus);
+                      final submittedDate = _df.format(lead.leadDate ?? lead.createdAt ?? DateTime.now());
+                      final needsCorrection = regLabel == PmSalesLeadStatus.correctionRequired;
+
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        elevation: 0,
+                        color: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          side: BorderSide(
+                            color: needsCorrection ? regColor.withValues(alpha: 0.6) : Colors.grey.shade200,
+                          ),
+                        ),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () => _openLeadDetail(lead),
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        lead.customerName,
+                                        style: const TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w800,
+                                          color: _navy,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: regColor.withValues(alpha: 0.12),
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(color: regColor.withValues(alpha: 0.35)),
+                                      ),
+                                      child: Text(
+                                        regLabel,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w800,
+                                          color: regColor,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 14,
+                                  runSpacing: 4,
+                                  children: [
+                                    _infoItem(Icons.tag_rounded, 'Consumer No: ${lead.consumerNo}'),
+                                    _infoItem(
+                                      Icons.location_on_outlined,
+                                      'Village: ${lead.villageName.isNotEmpty ? lead.villageName : '-'}',
+                                    ),
+                                    _infoItem(Icons.calendar_today_outlined, 'Date: $submittedDate'),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: docColor.withValues(alpha: 0.1),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        'Document Status: ${lead.documentCompletionStatus}',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: docColor,
+                                        ),
+                                      ),
+                                    ),
+                                    const Spacer(),
+                                    Text(
+                                      needsCorrection ? 'Upload Docs >' : 'Details >',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: needsCorrection ? regColor : _navy,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
             ],
           ),
         ),

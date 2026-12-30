@@ -333,8 +333,9 @@ class SolarQuotationCalculations {
     String paybackFormatted = 'N/A';
     if (estimatedNetAnnualSavings > 0 && netInvestment > 0) {
       paybackYears = netInvestment / estimatedNetAnnualSavings;
-      final int yrs = paybackYears.floor();
-      final int months = ((paybackYears - yrs) * 12).round();
+      final int totalMonths = (paybackYears * 12).round();
+      final int yrs = totalMonths ~/ 12;
+      final int months = totalMonths % 12;
       if (yrs == 0) {
         paybackFormatted = '$months Months';
       } else if (months == 0) {

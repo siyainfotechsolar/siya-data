@@ -32,10 +32,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Verify updated label allows Mobile Number & Vendor Code
-      expect(find.text('Email / Mobile Number / Vendor Code'), findsOneWidget);
+      // Verify updated label allows Login ID, Mobile Number & Vendor Code
+      expect(find.text('Email / Login ID / Mobile / Vendor Code'), findsOneWidget);
 
-      final signInFinder = find.text('Sign In to Admin Panel');
+      final signInFinder = find.text('Sign In to SIYA ONE');
 
       // Enter 10-digit Mobile Number + valid password and submit form validation
       await tester.enterText(find.byType(TextFormField).at(0), '9822334455');

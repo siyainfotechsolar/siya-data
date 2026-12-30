@@ -51,6 +51,9 @@ class _HistoryScreenState extends State<HistoryScreen> with SingleTickerProvider
   String _selectedAuditAction = 'All';
   Timer? _auditDebounce;
 
+  bool _importsLoaded = false;
+  bool _auditsLoaded = false;
+
   @override
   void initState() {
     super.initState();
@@ -61,17 +64,21 @@ class _HistoryScreenState extends State<HistoryScreen> with SingleTickerProvider
           _loadActivityLogs();
           _loadWhoWorkedTodayMetrics();
         } else if (_tabController.index == 1) {
-          _loadImportLogs();
+          if (!_importsLoaded || _importLogs.isEmpty) {
+            _importsLoaded = true;
+            _loadImportLogs();
+          }
         } else {
-          _loadAuditLogs();
+          if (!_auditsLoaded || _auditLogs.isEmpty) {
+            _auditsLoaded = true;
+            _loadAuditLogs();
+          }
         }
       }
     });
 
     _loadActivityLogs();
     _loadWhoWorkedTodayMetrics();
-    _loadImportLogs();
-    _loadAuditLogs();
   }
 
   @override

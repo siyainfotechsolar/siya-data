@@ -167,9 +167,19 @@ class MobileSettingsScreen extends StatelessWidget {
                     'SIYA ONE',
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                   ),
-                  subtitle: const Text(
-                    'Version 1.0.65 (Build 66)',
-                    style: TextStyle(fontSize: 12),
+                  subtitle: ListenableBuilder(
+                    listenable: AppUpdateService.instance,
+                    builder: (context, _) {
+                      final info = AppUpdateService.instance.state.installedInfo;
+                      final ver = (info != null && info.versionName.isNotEmpty)
+                          ? info.versionName
+                          : '1.0.69';
+                      final code = info?.versionCode ?? 70;
+                      return Text(
+                        'Version $ver (Build $code)',
+                        style: const TextStyle(fontSize: 12),
+                      );
+                    },
                   ),
                   trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14),
                   onTap: () {
@@ -194,9 +204,15 @@ class MobileSettingsScreen extends StatelessWidget {
                     'Check for Updates',
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                   ),
-                  subtitle: const Text(
-                    'Download latest APK (v1.0.65)',
-                    style: TextStyle(fontSize: 12),
+                  subtitle: ListenableBuilder(
+                    listenable: AppUpdateService.instance,
+                    builder: (context, _) {
+                      final latestVer = AppUpdateService.instance.state.config?.latestVersionName;
+                      final label = (latestVer != null && latestVer.isNotEmpty)
+                          ? 'Latest release available: v$latestVer'
+                          : 'Check for latest SIYA ONE APK';
+                      return Text(label, style: const TextStyle(fontSize: 12));
+                    },
                   ),
                   trailing: const Icon(Icons.system_update_alt_rounded, size: 18),
                   onTap: () async {
@@ -211,7 +227,7 @@ class MobileSettingsScreen extends StatelessWidget {
                         SnackBar(
                           content: Text(s.checkFailedDueToNetwork
                               ? 'Could not reach update server. Check internet and try again.'
-                              : 'SIYA ONE is up to date (Build ${s.installedInfo?.versionCode ?? 66}).'),
+                              : 'SIYA ONE is up to date (Build ${s.installedInfo?.versionCode ?? 70}).'),
                         ),
                       );
                     }

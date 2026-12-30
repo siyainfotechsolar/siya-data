@@ -1,6 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
+import 'package:path_provider/path_provider.dart';
+import 'app_database.dart';
+import 'app_update_service.dart';
 import 'supabase_service.dart';
 
 class SystemHealthItem {
@@ -236,10 +240,47 @@ class SystemInfoService {
       ),
     ];
 
+    String liveVersion = '1.0.69';
+    String liveBuild = '70';
+    final cachedInstalled = AppUpdateService.instance.state.installedInfo;
+    if (cachedInstalled != null && cachedInstalled.versionName.isNotEmpty) {
+      liveVersion = cachedInstalled.versionName;
+      liveBuild = '${cachedInstalled.versionCode}';
+    } else if (!kIsWeb && Platform.isAndroid) {
+      try {
+        final info = await const MethodChannelAppUpdateBridge().getInstalledAppInfo();
+        if (info.versionName.isNotEmpty) liveVersion = info.versionName;
+        if (info.versionCode > 0) liveBuild = '${info.versionCode}';
+      } catch (_) {}
+    }
+
+    int livePendingOps = _pendingSyncCount;
+    try {
+      if (!kIsWeb && Platform.isAndroid) {
+        livePendingOps = await AppDatabase.getPendingOperationsCount();
+        _pendingSyncCount = livePendingOps;
+      }
+    } catch (_) {}
+
+    String storageSummary = 'Managed by OS';
+    if (!kIsWeb && Platform.isAndroid) {
+      try {
+        final appDir = await getApplicationDocumentsDirectory();
+        int bytes = 0;
+        await for (final entity in appDir.list(recursive: true, followLinks: false)) {
+          if (entity is File) {
+            bytes += await entity.length();
+          }
+        }
+        final mb = bytes / (1024 * 1024);
+        storageSummary = '${mb.toStringAsFixed(1)} MB Local Cache';
+      } catch (_) {}
+    }
+
     return SystemDiagnosticsData(
       appName: 'SIYA ONE',
-      version: '1.0.65',
-      buildNumber: '66',
+      version: liveVersion,
+      buildNumber: liveBuild,
       environment: kReleaseMode ? 'Production' : 'Development',
       serverReachability: serverOk ? 'Online' : 'Offline',
       databaseStatus: dbOk ? 'Connected' : 'Disconnected',
@@ -251,14 +292,14 @@ class SystemInfoService {
       osVersion: osVersion,
       deviceManufacturer: _getManufacturer(),
       deviceModel: _getDeviceModel(),
-      appStorage: '42.8 MB Used / Optimal',
+      appStorage: storageSummary,
       networkType: serverOk ? 'Wi-Fi / Mobile Data' : 'Offline',
-      gpsStatus: 'Enabled',
-      notificationPermission: 'Allowed',
-      cameraPermission: 'Allowed',
-      locationPermission: 'Allowed',
+      gpsStatus: 'Check System Settings',
+      notificationPermission: 'Check System Settings',
+      cameraPermission: 'Check System Settings',
+      locationPermission: 'Check System Settings',
       lastSuccessfulSync: _lastSuccessfulSyncTime,
-      pendingSyncRecords: _pendingSyncCount,
+      pendingSyncRecords: livePendingOps,
       failedSyncRecords: _failedSyncCount,
       healthItems: healthItems,
       isAdmin: isAdmin,

@@ -286,6 +286,7 @@ class _AppInformationScreenState extends State<AppInformationScreen> {
 
   /// App Update Card
   Widget _buildUpdateCard(ThemeData theme, bool isDark) {
+    final ver = _diagnostics?.version ?? '1.0.69';
     return Card(
       elevation: 1,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -306,9 +307,9 @@ class _AppInformationScreenState extends State<AppInformationScreen> {
                     color: const Color(0xFF059669).withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(6),
                   ),
-                  child: const Text(
-                    'v1.0.65 LATEST',
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF059669)),
+                  child: Text(
+                    'v$ver',
+                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF059669)),
                   ),
                 ),
               ],
@@ -329,7 +330,7 @@ class _AppInformationScreenState extends State<AppInformationScreen> {
                   }
                 },
                 icon: const Icon(Icons.download_rounded, size: 18),
-                label: const Text('Download Latest APK (v1.0.65)', style: TextStyle(fontWeight: FontWeight.bold)),
+                label: Text('Download Latest APK (v$ver)', style: const TextStyle(fontWeight: FontWeight.bold)),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF059669),
                   foregroundColor: Colors.white,
