@@ -838,7 +838,15 @@ class _PmCustomerDetailMobileScreenState extends State<PmCustomerDetailMobileScr
               if (_registrationProofUrl != null && _registrationProofUrl!.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
-                  onPressed: () => launchUrl(Uri.parse(_registrationProofUrl!), mode: LaunchMode.externalApplication),
+                  onPressed: () async {
+                    final resolved = await StorageUrlHelper.resolveSignedUrl(
+                      MobilePmSuryaGharService.repo.client,
+                      rawUrl: _registrationProofUrl,
+                    );
+                    if (resolved != null && resolved.isNotEmpty) {
+                      await launchUrl(Uri.parse(resolved), mode: LaunchMode.externalApplication);
+                    }
+                  },
                   icon: const Icon(Icons.open_in_new),
                   label: const Text('View / Download Registration Proof'),
                 ),
@@ -910,15 +918,24 @@ class _PmCustomerDetailMobileScreenState extends State<PmCustomerDetailMobileScr
                               ? null
                               : () async {
                                   setState(() => _saving = true);
-                                  await MobilePmSuryaGharService.repo.updateCashDetails(
-                                    registration: _reg,
-                                    quotationAmount: double.tryParse(_quotationCtrl.text.trim()),
-                                    customerAdvance: double.tryParse(_advanceCtrl.text.trim()),
-                                    paymentStatus: _cashStatus,
-                                    paymentRemarks: _cashRemarksCtrl.text.trim(),
-                                  );
-                                  setState(() => _saving = false);
-                                  _refreshRegistration();
+                                  try {
+                                    await MobilePmSuryaGharService.repo.updateCashDetails(
+                                      registration: _reg,
+                                      quotationAmount: double.tryParse(_quotationCtrl.text.trim()),
+                                      customerAdvance: double.tryParse(_advanceCtrl.text.trim()),
+                                      paymentStatus: _cashStatus,
+                                      paymentRemarks: _cashRemarksCtrl.text.trim(),
+                                    );
+                                    _refreshRegistration();
+                                  } catch (e) {
+                                    if (mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(content: Text('Error saving cash details: $e'), backgroundColor: Colors.red),
+                                      );
+                                    }
+                                  } finally {
+                                    if (mounted) setState(() => _saving = false);
+                                  }
                                 },
                           child: const Text('Save Cash Details'),
                         ),
@@ -1005,20 +1022,29 @@ class _PmCustomerDetailMobileScreenState extends State<PmCustomerDetailMobileScr
                               ? null
                               : () async {
                                   setState(() => _saving = true);
-                                  await MobilePmSuryaGharService.repo.updateLoanDetails(
-                                    registration: _reg,
-                                    bankName: _bankNameCtrl.text.trim(),
-                                    loanApplicationDate: _loanAppDate,
-                                    loanApplicationStatus: _loanAppStatus,
-                                    appliedLoanAmount: double.tryParse(_appliedLoanCtrl.text.trim()),
-                                    loanSanctionStatus: _loanSanctionStatus,
-                                    sanctionedAmount: double.tryParse(_sanctionedLoanCtrl.text.trim()),
-                                    disbursementStatus: _disbursementStatus,
-                                    disbursedAmount: double.tryParse(_disbursedLoanCtrl.text.trim()),
-                                    loanRemarks: _loanRemarksCtrl.text.trim(),
-                                  );
-                                  setState(() => _saving = false);
-                                  _refreshRegistration();
+                                  try {
+                                    await MobilePmSuryaGharService.repo.updateLoanDetails(
+                                      registration: _reg,
+                                      bankName: _bankNameCtrl.text.trim(),
+                                      loanApplicationDate: _loanAppDate,
+                                      loanApplicationStatus: _loanAppStatus,
+                                      appliedLoanAmount: double.tryParse(_appliedLoanCtrl.text.trim()),
+                                      loanSanctionStatus: _loanSanctionStatus,
+                                      sanctionedAmount: double.tryParse(_sanctionedLoanCtrl.text.trim()),
+                                      disbursementStatus: _disbursementStatus,
+                                      disbursedAmount: double.tryParse(_disbursedLoanCtrl.text.trim()),
+                                      loanRemarks: _loanRemarksCtrl.text.trim(),
+                                    );
+                                    _refreshRegistration();
+                                  } catch (e) {
+                                    if (mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(content: Text('Error saving loan details: $e'), backgroundColor: Colors.red),
+                                      );
+                                    }
+                                  } finally {
+                                    if (mounted) setState(() => _saving = false);
+                                  }
                                 },
                           child: const Text('Save Loan Details'),
                         ),

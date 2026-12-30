@@ -1023,8 +1023,13 @@ class _SubVendorChangeOfNameScreenState
                                                   onPressed: () async {
                                                     if (d.fileUrl != null &&
                                                         d.fileUrl!.isNotEmpty) {
+                                                      final resolved = await StorageUrlHelper.resolveSignedUrl(
+                                                            SupabaseService.client,
+                                                            rawUrl: d.fileUrl,
+                                                          ) ??
+                                                          d.fileUrl!;
                                                       final u = Uri.tryParse(
-                                                          d.fileUrl!);
+                                                          resolved);
                                                       if (u != null &&
                                                           await canLaunchUrl(
                                                               u)) {

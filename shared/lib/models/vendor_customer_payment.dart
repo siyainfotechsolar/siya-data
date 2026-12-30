@@ -76,7 +76,14 @@ class VendorCustomerPayment {
   bool get isLoan => paymentType.toUpperCase() == 'BANK_LOAN';
   bool get isCash => paymentType.toUpperCase() == 'CASH';
   bool get isApproved => status.toUpperCase() == 'APPROVED';
-  bool get isCancelled => status.toUpperCase() == 'REJECTED' || status.toUpperCase() == 'CANCELLED';
+  bool get isCancelled {
+    final s = status.trim().toUpperCase();
+    return s == 'REJECTED' ||
+        s == 'CANCELLED' ||
+        s == 'VOID' ||
+        s == 'REVERSED' ||
+        s == 'REFUNDED';
+  }
 
   factory VendorCustomerPayment.create({
     required String assignmentId,

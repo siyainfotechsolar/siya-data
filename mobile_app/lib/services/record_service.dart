@@ -1164,6 +1164,8 @@ class MobileRecordService {
         filtered = filtered.where((r) => r.isFollowupUpcoming).toList();
       } else if (sf == 'follow-up' || sf == 'followup' || sf == 'follow up') {
         filtered = filtered.where((r) => r.hasActiveFollowup).toList();
+      } else if (sf.contains('feasibility')) {
+        filtered = filtered.where((r) => !r.isCompletedState && !r.isNoActionRequired && (r.overallStage == 'Application' || r.overallStage == 'Agreement')).toList();
       } else if (sf.contains('agreement')) {
         filtered = filtered.where((r) => !r.isCompletedState && !r.isNoActionRequired && r.overallStage == 'Agreement').toList();
       } else if (sf.contains('loan')) {

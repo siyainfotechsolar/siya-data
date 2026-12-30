@@ -231,8 +231,10 @@ class VendorSiteAssignment {
         (custTot > 0 ? custTot : 0.0);
     final totCashRecv = (json['total_cash_received'] as num?)?.toDouble() ?? 0.0;
     final totLoanCredit = (json['total_loan_credited'] as num?)?.toDouble() ?? 0.0;
-    final totCustRecv = (json['total_customer_received'] as num?)?.toDouble() ??
-        (totCashRecv + totLoanCredit > 0 ? (totCashRecv + totLoanCredit) : custPaid);
+    final rawCustRecv = (json['total_customer_received'] as num?)?.toDouble();
+    final totCustRecv = (rawCustRecv != null && rawCustRecv > 0)
+        ? rawCustRecv
+        : (totCashRecv + totLoanCredit > 0 ? (totCashRecv + totLoanCredit) : custPaid);
     final custOut = (json['customer_outstanding'] as num?)?.toDouble() ??
         ((totCustSiteAmt - totCustRecv) > 0 ? (totCustSiteAmt - totCustRecv) : 0.0);
 

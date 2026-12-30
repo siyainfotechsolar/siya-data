@@ -719,7 +719,15 @@ class _PmCustomerDetailDialogState extends State<PmCustomerDetailDialog>
               if (_registrationProofUrl != null && _registrationProofUrl!.isNotEmpty) ...[
                 const SizedBox(width: 8),
                 TextButton.icon(
-                  onPressed: () => launchUrl(Uri.parse(_registrationProofUrl!), mode: LaunchMode.externalApplication),
+                  onPressed: () async {
+                    final resolved = await StorageUrlHelper.resolveSignedUrl(
+                      PmSuryaGharService.repo.client,
+                      rawUrl: _registrationProofUrl,
+                    );
+                    if (resolved != null && resolved.isNotEmpty) {
+                      await launchUrl(Uri.parse(resolved), mode: LaunchMode.externalApplication);
+                    }
+                  },
                   icon: const Icon(Icons.open_in_new, size: 16),
                   label: const Text('View Proof'),
                 ),

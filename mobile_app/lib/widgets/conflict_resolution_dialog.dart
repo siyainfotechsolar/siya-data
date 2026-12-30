@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import '../models/consumer_record.dart';
 import '../services/app_database.dart';
 import '../services/sync_engine.dart';
 import '../services/activity_log_service.dart';
@@ -25,41 +27,67 @@ class _ConflictResolutionDialogState extends State<ConflictResolutionDialog> {
 
   Future<void> _handleKeepServer() async {
     setState(() => _isResolving = true);
-    await AppDatabase.resolveConflict(widget.conflict.conflictId);
-    await ActivityLogService.logActivity(
-      recordId: widget.conflict.entityId,
-      consumerNo: widget.conflict.consumerNo ?? '-',
-      customerName: widget.conflict.customerName ?? 'Customer',
-      module: 'Sync Center',
-      action: 'CONFLICT_RESOLVED_KEEP_SERVER',
-      remarks: 'Kept server version during conflict resolution',
-    );
-    if (mounted) {
-      widget.onResolved();
-      Navigator.pop(context);
+    try {
+      if (widget.conflict.entityType == 'consumer_record' &&
+          widget.conflict.serverPayload.isNotEmpty) {
+        final serverRec = ConsumerRecord.fromJson(widget.conflict.serverPayload);
+        await AppDatabase.upsertConsumerRecord(serverRec, syncStatus: 'SYNCED');
+      }
+      await AppDatabase.deleteOperation(widget.conflict.operationId);
+      await AppDatabase.resolveConflict(widget.conflict.conflictId);
+      await ActivityLogService.logActivity(
+        recordId: widget.conflict.entityId,
+        consumerNo: widget.conflict.consumerNo ?? '-',
+        customerName: widget.conflict.customerName ?? 'Customer',
+        module: 'Sync Center',
+        action: 'CONFLICT_RESOLVED_KEEP_SERVER',
+        remarks: 'Kept server version during conflict resolution',
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isResolving = false);
+        widget.onResolved();
+        Navigator.pop(context);
+      }
     }
   }
 
   Future<void> _handleKeepLocal() async {
     setState(() => _isResolving = true);
-    // Mark operation as PENDING so SyncEngine will push local value again
-    await AppDatabase.updateOperationStatus(
-      operationId: widget.conflict.operationId,
-      syncStatus: 'PENDING',
-    );
-    await AppDatabase.resolveConflict(widget.conflict.conflictId);
-    await ActivityLogService.logActivity(
-      recordId: widget.conflict.entityId,
-      consumerNo: widget.conflict.consumerNo ?? '-',
-      customerName: widget.conflict.customerName ?? 'Customer',
-      module: 'Sync Center',
-      action: 'CONFLICT_RESOLVED_KEEP_LOCAL',
-      remarks: 'Enforced local version during conflict resolution',
-    );
-    await SyncEngine.syncNow();
-    if (mounted) {
-      widget.onResolved();
-      Navigator.pop(context);
+    try {
+      final nowIso = DateTime.now().toUtc().toIso8601String();
+      final db = await AppDatabase.database;
+      final forcedPayload = Map<String, dynamic>.from(widget.conflict.localPayload)
+        ..['_force_overwrite'] = true
+        ..['updated_at'] = nowIso;
+      await db.update(
+        'offline_operations_queue',
+        {
+          'payload': jsonEncode(forcedPayload),
+          'sync_status': 'PENDING',
+          'created_at': nowIso,
+          'retry_count': 0,
+          'error_message': null,
+        },
+        where: 'operation_id = ?',
+        whereArgs: [widget.conflict.operationId],
+      );
+      await AppDatabase.resolveConflict(widget.conflict.conflictId);
+      await ActivityLogService.logActivity(
+        recordId: widget.conflict.entityId,
+        consumerNo: widget.conflict.consumerNo ?? '-',
+        customerName: widget.conflict.customerName ?? 'Customer',
+        module: 'Sync Center',
+        action: 'CONFLICT_RESOLVED_KEEP_LOCAL',
+        remarks: 'Enforced local version during conflict resolution',
+      );
+      await SyncEngine.syncNow();
+    } finally {
+      if (mounted) {
+        setState(() => _isResolving = false);
+        widget.onResolved();
+        Navigator.pop(context);
+      }
     }
   }
 

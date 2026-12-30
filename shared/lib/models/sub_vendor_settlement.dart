@@ -225,8 +225,15 @@ class SubVendorSettlement {
         ? _round(assignment.effectiveSiteAmount)
         : (assignment.customerTotalAmount > 0 ? _round(assignment.customerTotalAmount) : 0.0);
 
-    final double loanDiffPercent = (100.0 - expectedLoanPercent).clamp(0.0, 100.0);
-    final double expectedLoanAmt = _round((totalQuotation * expectedLoanPercent) / 100.0);
+    final double effectiveExpectedLoanPercent =
+        assignment.isBankLoan ? expectedLoanPercent : 0.0;
+    final bool effectiveMarginReceiptOnly =
+        assignment.isBankLoan && isMarginReceiptOnly;
+
+    final double loanDiffPercent =
+        (100.0 - effectiveExpectedLoanPercent).clamp(0.0, 100.0);
+    final double expectedLoanAmt =
+        _round((totalQuotation * effectiveExpectedLoanPercent) / 100.0);
     final double loanDiffAmt = _round((totalQuotation * loanDiffPercent) / 100.0);
 
     // Actual Collections from approved customer payments + reconciled assignment residual cash
@@ -275,12 +282,13 @@ class SubVendorSettlement {
         ? _round(expectedLoanAmt - actualLoan)
         : 0.0;
 
-    // 10% Margin Money is only a paper receipt for the bank; do NOT count as real pending cash if isMarginReceiptOnly is true
-    final double pendingCash = isMarginReceiptOnly
+    // 10% Margin Money is only a paper receipt for the bank on Bank Loan sites;
+    // Cash sites count full quotation minus cash received as pending receivable.
+    final double pendingCash = effectiveMarginReceiptOnly
         ? 0.0
         : ((loanDiffAmt - actualCash) > 0 ? _round(loanDiffAmt - actualCash) : 0.0);
 
-    final double pendingReceivable = isMarginReceiptOnly
+    final double pendingReceivable = effectiveMarginReceiptOnly
         ? pendingLoan
         : ((totalQuotation - totalCollected) > 0 ? _round(totalQuotation - totalCollected) : 0.0);
 
@@ -346,7 +354,8 @@ class SubVendorSettlement {
 
     // SIYA Vendor Charges (Installed Capacity × Rate per kW, default ₹1,000/kW)
     final double charges = _round(assignment.siteCapacityKw * assignment.ratePerKw);
-    final double otherExpenses = _round(assignment.otherExpenses + siteGstRecovery);
+    final double approvedSiteExpenses = _round(assignment.otherExpenses);
+    final double otherExpenses = _round(approvedSiteExpenses + siteGstRecovery);
 
     final double totalDeductions = _round(totalMaterialCost + netGst + charges + otherExpenses);
     final double grossMargin = _round(totalCollected - totalMaterialCost);
@@ -360,7 +369,13 @@ class SubVendorSettlement {
         break;
 
       case SubVendorSettlementMode.fixedFee:
-        entitlement = _round((fixedAgreedFee > 0 ? fixedAgreedFee : charges) + otherExpenses);
+        // Fixed Fee reimburses approved site operational expenses, while
+        // contractual GST recovery (if any) is deducted from the payout.
+        entitlement = _round(
+          (fixedAgreedFee > 0 ? fixedAgreedFee : charges) +
+              approvedSiteExpenses -
+              siteGstRecovery,
+        );
         break;
 
       case SubVendorSettlementMode.profitShare:
@@ -404,11 +419,15 @@ class SubVendorSettlement {
     if (settlementMode == SubVendorSettlementMode.netBalance) {
       fullEntitlement = _round(totalQuotation - fullDeductions);
     } else if (settlementMode == SubVendorSettlementMode.fixedFee) {
-      fullEntitlement = _round((fixedAgreedFee > 0 ? fixedAgreedFee : charges) + otherExpenses);
+      fullEntitlement = _round(
+        (fixedAgreedFee > 0 ? fixedAgreedFee : charges) +
+            approvedSiteExpenses -
+            siteGstRecovery,
+      );
     } else {
       fullEntitlement = _round((totalQuotation - fullDeductions) * (vendorProfitSharePercent / 100.0));
     }
-    final double potentialFuturePayout = isMarginReceiptOnly && pendingLoan <= 0.01
+    final double potentialFuturePayout = effectiveMarginReceiptOnly && pendingLoan <= 0.01
         ? finalPayable
         : _round(fullEntitlement - paidToVendor + approvedAdjustments);
 
@@ -419,11 +438,11 @@ class SubVendorSettlement {
       customerId: assignment.customerId,
       calculationDate: DateTime.now(),
       totalQuotation: _round(totalQuotation),
-      expectedLoanPercent: _round(expectedLoanPercent),
+      expectedLoanPercent: _round(effectiveExpectedLoanPercent),
       expectedLoanAmount: _round(expectedLoanAmt),
       loanDifferencePercent: _round(loanDiffPercent),
       loanDifferenceAmount: _round(loanDiffAmt),
-      isMarginReceiptOnly: isMarginReceiptOnly,
+      isMarginReceiptOnly: effectiveMarginReceiptOnly,
       actualLoanCredited: _round(actualLoan),
       actualCustomerContribution: _round(actualCash),
       totalActualCollected: _round(totalCollected),

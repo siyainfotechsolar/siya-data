@@ -137,14 +137,15 @@ class AdminPaymentService {
     int limit = 200,
   }) async {
     try {
-      // Query payment transactions with joined consumer_records
+      // Query payment transactions with joined consumer_records (using real schema columns)
       var query = _client.from('customer_payment_transactions').select('''
         *,
         customer:consumer_records!customer_payment_transactions_customer_id_fkey(
-          customer_name,
-          village,
-          mobile_number,
-          current_stage,
+          name,
+          village_city,
+          address,
+          mobile,
+          status,
           total_amount,
           paid_amount,
           pending_amount
@@ -203,12 +204,13 @@ class AdminPaymentService {
       final List<PaymentTransaction> results = [];
       for (final item in (res as List)) {
         final map = Map<String, dynamic>.from(item as Map);
-        // Extract customer metadata
+        // Extract customer metadata using real consumer_records column names
         if (map['customer'] is Map) {
           final cust = map['customer'] as Map;
-          map['customer_name'] = cust['customer_name'];
-          map['village'] = cust['village'];
-          map['mobile_number'] = cust['mobile_number'];
+          map['customer_name'] = cust['name'];
+          final vc = cust['village_city']?.toString().trim() ?? '';
+          map['village'] = vc.isNotEmpty ? vc : cust['address'];
+          map['mobile_number'] = cust['mobile'];
         }
         results.add(PaymentTransaction.fromJson(map));
       }
@@ -409,14 +411,20 @@ class AdminPaymentService {
   /// Fetch Customer Payment Profile for Admin view
   static Future<Map<String, dynamic>?> fetchCustomerPaymentProfile(String customerId) async {
     try {
-      // 1. Fetch customer details
-      final custRes = await _client
+      // 1. Fetch customer details (real consumer_records columns)
+      final rawCust = await _client
           .from('consumer_records')
-          .select('id, customer_name, consumer_no, mobile_number, village, current_stage, total_amount, paid_amount, pending_amount, payment_status, payment_due_date')
+          .select('id, name, consumer_no, mobile, village_city, address, status, total_amount, paid_amount, pending_amount, payment_status, payment_due_date')
           .eq('id', customerId)
           .maybeSingle();
 
-      if (custRes == null) return null;
+      if (rawCust == null) return null;
+      final custRes = Map<String, dynamic>.from(rawCust);
+      custRes['customer_name'] = custRes['name'];
+      final vc = custRes['village_city']?.toString().trim() ?? '';
+      custRes['village'] = vc.isNotEmpty ? vc : (custRes['address'] ?? '');
+      custRes['mobile_number'] = custRes['mobile'];
+      custRes['current_stage'] = custRes['status'];
 
       // 2. Fetch payment transactions for this customer
       final txRes = await _client
@@ -697,20 +705,16 @@ class AdminPaymentService {
     try {
       var query = _client.from('consumer_records').select('''
         id,
-        customer_name,
+        name,
         consumer_no,
-        village,
-        mobile_number,
+        village_city,
+        address,
+        mobile,
         total_amount,
         paid_amount,
         pending_amount,
-        first_payment_amount,
-        second_payment_amount,
-        first_payment_received,
-        second_payment_received,
         loan_required,
-        additional_paid_amount,
-        total_received_amount,
+        loan_sanctioned_amount,
         payment_status,
         payments:customer_payment_transactions(
           amount,
@@ -728,16 +732,17 @@ class AdminPaymentService {
         query = query.eq('payment_status', statusFilter);
       }
 
-      final res = await query.order('customer_name', ascending: true).limit(500);
+      final res = await query.order('name', ascending: true).limit(500);
 
       final List<CustomerPaymentRow> rows = [];
       for (final r in (res as List)) {
         final m = r as Map<String, dynamic>;
         final id = m['id']?.toString() ?? '';
-        final name = m['customer_name']?.toString() ?? 'Unnamed';
+        final name = m['name']?.toString() ?? m['customer_name']?.toString() ?? 'Unnamed';
         final cNo = m['consumer_no']?.toString() ?? '';
-        final village = m['village']?.toString() ?? '';
-        final mobile = m['mobile_number']?.toString() ?? '';
+        final vc = m['village_city']?.toString().trim() ?? '';
+        final village = vc.isNotEmpty ? vc : (m['address']?.toString() ?? '');
+        final mobile = m['mobile']?.toString() ?? m['mobile_number']?.toString() ?? '';
 
         final contractTotal = (m['total_amount'] is num)
             ? (m['total_amount'] as num).toDouble()
@@ -749,29 +754,17 @@ class AdminPaymentService {
             ? (m['pending_amount'] as num).toDouble()
             : double.tryParse(m['pending_amount']?.toString() ?? '0') ?? 0.0;
 
-        final firstPaymentAmount = (m['first_payment_amount'] is num)
-            ? (m['first_payment_amount'] as num).toDouble()
-            : double.tryParse(m['first_payment_amount']?.toString() ?? '0') ?? 0.0;
-        final secondPaymentAmount = (m['second_payment_amount'] is num)
-            ? (m['second_payment_amount'] as num).toDouble()
-            : double.tryParse(m['second_payment_amount']?.toString() ?? '0') ?? 0.0;
-        double firstPaymentReceived = (m['first_payment_received'] is num)
-            ? (m['first_payment_received'] as num).toDouble()
-            : double.tryParse(m['first_payment_received']?.toString() ?? '0') ?? 0.0;
-        double secondPaymentReceived = (m['second_payment_received'] is num)
-            ? (m['second_payment_received'] as num).toDouble()
-            : double.tryParse(m['second_payment_received']?.toString() ?? '0') ?? 0.0;
+        const double firstPaymentAmount = 0.0;
+        const double secondPaymentAmount = 0.0;
+        double firstPaymentReceived = 0.0;
+        double secondPaymentReceived = 0.0;
         final isLoan = m['loan_required']?.toString().toLowerCase() == 'yes';
         final loanSanctionedAmount = (m['loan_sanctioned_amount'] is num)
             ? (m['loan_sanctioned_amount'] as num).toDouble()
             : double.tryParse(m['loan_sanctioned_amount']?.toString() ?? '0') ?? 0.0;
 
-        double additionalPaid = (m['additional_paid_amount'] is num)
-            ? (m['additional_paid_amount'] as num).toDouble()
-            : double.tryParse(m['additional_paid_amount']?.toString() ?? '0') ?? 0.0;
-        double totalReceived = (m['total_received_amount'] is num)
-            ? (m['total_received_amount'] as num).toDouble()
-            : double.tryParse(m['total_received_amount']?.toString() ?? '0') ?? (contractPaid + additionalPaid);
+        double additionalPaid = 0.0;
+        double totalReceived = contractPaid;
         final status = m['payment_status']?.toString() ?? 'Pending';
 
         DateTime? lastDate;

@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:siya_shared/siya_shared.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/office_task.dart';
 import '../models/consumer_record.dart';
@@ -1155,7 +1156,12 @@ class _TaskDetailsScreenState extends State<TaskDetailsScreen> {
                   ),
                 ),
                 onPressed: () async {
-                  final uri = Uri.parse(_task.attachmentUrl!);
+                  final resolved = await StorageUrlHelper.resolveSignedUrl(
+                        SupabaseService.client,
+                        rawUrl: _task.attachmentUrl,
+                      ) ??
+                      _task.attachmentUrl!;
+                  final uri = Uri.parse(resolved);
                   if (await canLaunchUrl(uri)) {
                     await launchUrl(uri, mode: LaunchMode.externalApplication);
                   } else {

@@ -151,7 +151,7 @@ class _MobileLeadFormScreenState extends State<MobileLeadFormScreen> {
       final res = await MobileLeadService.createLead(data);
       ok = res != null;
     } else {
-      ok = await MobileLeadService.updateStatus(widget.lead!.id, _leadStatus, nextFollowupDate: _nextFollowupDate);
+      ok = await MobileLeadService.updateLead(widget.lead!.id, data);
     }
 
     if (mounted) {

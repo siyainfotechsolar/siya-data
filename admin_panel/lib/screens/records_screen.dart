@@ -49,9 +49,10 @@ class _RecordsScreenState extends State<RecordsScreen> {
 
   // Multi-delete selection state
   final Set<String> _selectedRecordIds = {};
-  bool _canDelete = true;
+  bool _canDelete = false;
+  bool _canEdit = false;
   bool _canImport = false;
-  bool _canAddCustomer = true;
+  bool _canAddCustomer = false;
   bool _isDeleting = false;
 
   final List<String> _statusFilters = [
@@ -137,7 +138,8 @@ class _RecordsScreenState extends State<RecordsScreen> {
     final canDel = await RecordService.canCurrentUserDelete();
     final user = SupabaseService.currentUser;
     bool canImp = false;
-    bool canAdd = true;
+    bool canAdd = false;
+    bool canEdit = false;
 
     if (user != null) {
       try {
@@ -148,6 +150,11 @@ class _RecordsScreenState extends State<RecordsScreen> {
           if (isAdmin) {
             canImp = true;
             canAdd = true;
+            canEdit = true;
+          } else if (role == 'viewer' || role == 'sub_vendor' || role == 'vendor') {
+            canImp = false;
+            canAdd = false;
+            canEdit = false;
           } else {
             final perms = profile['permissions'];
             if (perms != null && perms is Map) {
@@ -158,7 +165,11 @@ class _RecordsScreenState extends State<RecordsScreen> {
               final cust = perms['customer'];
               if (cust is List) {
                 canAdd = cust.contains('create') || cust.contains('*');
+                canEdit = cust.contains('edit') || cust.contains('update') || cust.contains('*');
               }
+            } else {
+              canAdd = role == 'office_staff' || role == 'staff';
+              canEdit = role == 'office_staff' || role == 'staff';
             }
           }
         }
@@ -168,6 +179,7 @@ class _RecordsScreenState extends State<RecordsScreen> {
     if (mounted) {
       setState(() {
         _canDelete = canDel;
+        _canEdit = canEdit;
         _canImport = canImp;
         _canAddCustomer = canAdd;
       });
@@ -478,7 +490,11 @@ class _RecordsScreenState extends State<RecordsScreen> {
   void _openDetailsDialog(ConsumerRecord record) {
     showDialog(
       context: context,
-      builder: (_) => RecordDetailsDialog(record: record),
+      builder: (_) => RecordDetailsDialog(
+        record: record,
+        canEdit: _canEdit,
+        onRecordUpdated: _loadRecords,
+      ),
     );
   }
 
@@ -1460,11 +1476,12 @@ class _RecordsScreenState extends State<RecordsScreen> {
                                                       tooltip: 'Bank Submission Sticker (A4)',
                                                       onPressed: () => BankSubmissionStickerDialog.show(context, preselectedCustomers: [r]),
                                                     ),
-                                                    IconButton(
-                                                      icon: const Icon(Icons.edit, size: 18),
-                                                      tooltip: 'Edit Record',
-                                                      onPressed: () => _openEditRecordDialog(r),
-                                                    ),
+                                                    if (_canEdit)
+                                                      IconButton(
+                                                        icon: const Icon(Icons.edit, size: 18),
+                                                        tooltip: 'Edit Record',
+                                                        onPressed: () => _openEditRecordDialog(r),
+                                                      ),
                                                   ],
                                                 ),
                                               ),

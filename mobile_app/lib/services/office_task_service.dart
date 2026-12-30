@@ -176,13 +176,24 @@ class MobileOfficeTaskService {
       }
     }
 
-    // Offline creation fallback
+    // Offline creation fallback: store locally AND enqueue for SyncEngine upload
     final localId = 'task_local_${now.millisecondsSinceEpoch}';
     final offlineTask = OfficeTask.fromMap({
       ...taskData,
       'id': localId,
     });
     await AppDatabase.upsertOfficeTask(offlineTask);
+    await AppDatabase.enqueueOperation(
+      OfflineOperation(
+        operationId: 'op_$localId',
+        entityType: 'office_task',
+        entityId: localId,
+        action: 'CREATE_TASK',
+        payload: {'task_data': taskData},
+        userId: currentUser?.id,
+        createdAt: now.toUtc(),
+      ),
+    );
     return offlineTask;
   }
 

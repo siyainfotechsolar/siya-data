@@ -142,31 +142,6 @@ class _AdminSalesLoginScreenState extends State<AdminSalesLoginScreen> {
     }).toList();
   }
 
-  static Map<String, List<String>> _defaultPermissionsForRole(String role) {
-    switch (role.toLowerCase()) {
-      case 'sales':
-      case 'sales_person':
-        return {
-          'customer': ['view', 'create'],
-          'pm_surya_ghar': ['view', 'create', 'edit'],
-          'leads': ['view', 'create', 'edit'],
-        };
-      case 'office_staff':
-        return {
-          'customer': ['view', 'create', 'edit'],
-          'pm_surya_ghar': ['view', 'create', 'edit'],
-          'loan': ['view', 'edit'],
-          'payment': ['view', 'create'],
-          'followup': ['view', 'create', 'complete'],
-        };
-      default:
-        return {
-          'customer': ['view'],
-          'pm_surya_ghar': ['view'],
-        };
-    }
-  }
-
   Future<void> _openAddUserDialog() async {
     final formKey = GlobalKey<FormState>();
     final nameCtrl = TextEditingController();
@@ -418,7 +393,7 @@ class _AdminSalesLoginScreenState extends State<AdminSalesLoginScreen> {
                                       ? 'Sales & Marketing'
                                       : 'General Operations',
                                   'p_status': 'Active',
-                                  'p_permissions': _defaultPermissionsForRole(selectedRole),
+                                  'p_permissions': UserRole.defaultPermissions(selectedRole),
                                   'p_remarks': 'Created via SIYA ONE Android App',
                                 },
                               );

@@ -357,6 +357,9 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
       if (v.isBlocked) {
         await _realtimeSync?.dispose();
         _realtimeSync = null;
+        try {
+          await PushNotificationService.deactivateOnLogout();
+        } catch (_) {}
         await SupabaseService.signOut();
         if (mounted) {
           Navigator.of(context).pushAndRemoveUntil(

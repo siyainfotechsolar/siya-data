@@ -195,14 +195,21 @@ class _MobileLeadDetailScreenState extends State<MobileLeadDetailScreen> {
                           if (notes.isEmpty) return;
 
                           setSheetState(() => isSaving = true);
-                          final ok = await MobileLeadService.addFollowup(
-                            leadId: _lead.id,
-                            followupType: fType,
-                            notes: notes,
-                            result: fResult,
-                            nextFollowupDate: nextDate,
-                            updatedStatus: newStatus != _lead.leadStatus ? newStatus : null,
-                          );
+                          bool ok = false;
+                          try {
+                            ok = await MobileLeadService.addFollowup(
+                              leadId: _lead.id,
+                              followupType: fType,
+                              notes: notes,
+                              result: fResult,
+                              nextFollowupDate: nextDate,
+                              updatedStatus: newStatus != _lead.leadStatus ? newStatus : null,
+                            );
+                          } finally {
+                            if (ctx.mounted && !ok) {
+                              setSheetState(() => isSaving = false);
+                            }
+                          }
 
                           if (mounted && ok) {
                             Navigator.pop(ctx);
@@ -211,6 +218,10 @@ class _MobileLeadDetailScreenState extends State<MobileLeadDetailScreen> {
                             _loadFollowups();
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(content: Text('Follow-up recorded!'), backgroundColor: Colors.green),
+                            );
+                          } else if (ctx.mounted && !ok) {
+                            ScaffoldMessenger.of(ctx).showSnackBar(
+                              const SnackBar(content: Text('Failed to save follow-up. Please try again.'), backgroundColor: Colors.red),
                             );
                           }
                         },
@@ -234,14 +245,19 @@ class _MobileLeadDetailScreenState extends State<MobileLeadDetailScreen> {
       builder: (_) => const Center(child: CircularProgressIndicator()),
     );
 
-    final duplicates = await MobileLeadService.checkExistingCustomer(
-      mobileNo: _lead.mobileNo,
-      consumerNo: _lead.consumerNo,
-    );
+    List<Map<String, dynamic>> duplicates = const [];
+    try {
+      duplicates = await MobileLeadService.checkExistingCustomer(
+        mobileNo: _lead.mobileNo,
+        consumerNo: _lead.consumerNo,
+      );
+    } finally {
+      if (mounted && Navigator.of(context).canPop()) {
+        Navigator.pop(context); // Always dismiss loading spinner
+      }
+    }
 
     if (!mounted) return;
-    Navigator.pop(context); // Dismiss loading
-
     if (duplicates.isNotEmpty) {
       _showDuplicateWarning(duplicates);
     } else {

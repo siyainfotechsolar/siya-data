@@ -331,7 +331,6 @@ class RecordService {
     payload.remove('second_payment_amount');
     payload.remove('first_payment_received');
     payload.remove('second_payment_received');
-    payload.remove('loan_sanctioned_amount');
     return payload;
   }
 

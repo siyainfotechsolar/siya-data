@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'screens/login_screen.dart';
 import 'screens/home_screen.dart';
+import 'screens/sales_person_dashboard_screen.dart';
 import 'screens/sub_vendor_dashboard_screen.dart';
 import 'screens/create_task_screen.dart';
 import 'screens/force_update_screen.dart';
@@ -169,9 +170,11 @@ class _SiyaMobileAppState extends State<SiyaMobileApp>
 
     // Register onDirectNavigate HERE — after the widget tree is built and
     // navigatorKey.currentState is guaranteed to be non-null.
-    // Previously set in main() before runApp() which caused a timing race
-    // where cold-launch shared docs were silently dropped.
+    // Enforce authentication before navigating to CreateTaskScreen.
     ShareIntentService.onDirectNavigate = (sharedDoc) {
+      if (!SupabaseService.isAuthenticated) {
+        return;
+      }
       final nav = navigatorKey.currentState;
       if (nav != null) {
         nav.push(
@@ -180,8 +183,8 @@ class _SiyaMobileAppState extends State<SiyaMobileApp>
           ),
         );
       } else {
-        // Navigator not yet available — re-queue via post-frame callback
         WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!SupabaseService.isAuthenticated) return;
           navigatorKey.currentState?.push(
             MaterialPageRoute(
               builder: (_) => CreateTaskScreen(document: sharedDoc),
@@ -192,8 +195,9 @@ class _SiyaMobileAppState extends State<SiyaMobileApp>
     };
 
     // Check if a document was received during cold launch and deliver it
-    // now that the navigator is ready.
+    // only after verifying the user is authenticated.
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!SupabaseService.isAuthenticated) return;
       final pendingDoc = ShareIntentService.consumePendingDocument();
       if (pendingDoc != null && navigatorKey.currentState != null) {
         navigatorKey.currentState!.push(
@@ -347,6 +351,16 @@ class _SiyaMobileAppState extends State<SiyaMobileApp>
   }
 
   @override
+  Future<bool> didPopRoute() async {
+    // Prevent Android hardware Back button from bypassing Mandatory Force Update
+    // even when ForceUpdateScreen is mounted as an overlay in MaterialApp.builder.
+    if (AppUpdateService.instance.state.isMandatoryActive) {
+      return true;
+    }
+    return super.didPopRoute();
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       AppUpdateService.instance.onAppResumed();
@@ -424,7 +438,15 @@ class _AuthenticatedRoleRouterState extends State<_AuthenticatedRoleRouter> {
     } catch (_) {
       final metaRole = SupabaseService.currentUser?.userMetadata?['role']?.toString().toLowerCase();
       if (mounted) {
-        setState(() => _resolvedRole = (metaRole == 'sub_vendor' || metaRole == 'vendor') ? metaRole : 'staff');
+        if (metaRole == 'sub_vendor' ||
+            metaRole == 'vendor' ||
+            metaRole == 'sales' ||
+            metaRole == 'sales_person') {
+          setState(() => _resolvedRole = metaRole);
+        } else {
+          // Fail closed to login when profile check cannot confirm active non-restricted user
+          setState(() => _resolvedRole = 'login');
+        }
       }
     }
   }
@@ -441,6 +463,9 @@ class _AuthenticatedRoleRouterState extends State<_AuthenticatedRoleRouter> {
     }
     if (_resolvedRole == 'sub_vendor' || _resolvedRole == 'vendor') {
       return const SubVendorMobileDashboardScreen();
+    }
+    if (_resolvedRole == 'sales' || _resolvedRole == 'sales_person') {
+      return const SalesPersonDashboardScreen();
     }
     return const MobileHomeScreen();
   }

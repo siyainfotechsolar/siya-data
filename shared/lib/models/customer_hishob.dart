@@ -58,20 +58,36 @@ class CustomerHishobEntry {
     required this.invoiceBalances,
   });
 
-  /// 1. Total Customer Amount: Amount due strictly against saved invoices
-  double get totalAmount => invoices.fold(0.0, (sum, inv) => sum + inv.grandTotal);
+  static bool _isActiveVerifiedPayment(PaymentTransaction p) {
+    final v = p.verificationStatus.trim().toLowerCase();
+    return p.isValid && v != 'rejected' && v != 'void';
+  }
 
-  /// 2. Total Paid: Sum of actual recorded payments only (Margin Receipts strictly excluded!)
-  double get totalPaid => payments
-      .where((p) => p.isValid)
-      .fold(0.0, (sum, p) => sum + p.amount);
+  static bool _isContractValidPayment(PaymentTransaction p) =>
+      _isActiveVerifiedPayment(p) && !p.isAdditional;
+
+  static int _toPaise(double v) => (v * 100).round();
+  static double _fromPaise(int p) => p / 100.0;
+
+  /// 1. Total Customer Amount: Amount due strictly against saved invoices
+  double get totalAmount =>
+      _fromPaise(invoices.fold<int>(0, (sum, inv) => sum + _toPaise(inv.grandTotal)));
+
+  /// 2. Total Paid: Sum of actual valid Contract payments only (Additional & Margin Receipts excluded)
+  double get totalPaid => _fromPaise(
+      payments.where(_isContractValidPayment).fold<int>(0, (sum, p) => sum + _toPaise(p.amount)));
+
+  /// Total Additional collections received (excluded from contract pending balance)
+  double get additionalPaid => _fromPaise(payments
+      .where((p) => _isActiveVerifiedPayment(p) && p.isAdditional)
+      .fold<int>(0, (sum, p) => sum + _toPaise(p.amount)));
 
   /// 3. Total Pending: Total Amount - Total Paid (clamped to 0 to prevent accidental negative pending balance)
   double get totalPending => (totalAmount - totalPaid).clamp(0.0, double.infinity);
 
   /// 4. Overpayment check (Flags for review instead of silently changing records)
   bool get isOverpaid => totalAmount > 0 && totalPaid > totalAmount;
-  double get overpaidAmount => isOverpaid ? (totalPaid - totalAmount) : 0.0;
+  double get overpaidAmount => isOverpaid ? _fromPaise(_toPaise(totalPaid) - _toPaise(totalAmount)) : 0.0;
 
   /// 5. Overall Payment Status: Paid, Partially Paid, Unpaid
   String get paymentStatus {
@@ -99,8 +115,12 @@ class CustomerHishobEntry {
     required List<Invoice> invoices,
     required List<PaymentTransaction> payments,
   }) {
-    // Filter only valid payments (reversals/voids/cancelled excluded)
-    final validPayments = payments.where((p) => p.isValid).toList();
+    // Keep all verified valid payments (contract + additional) on the entry so
+    // additionalPaid reflects valid Additional collections while contract
+    // allocation and totalPaid still use _isContractValidPayment strictly.
+    final activeVerifiedPayments = payments.where(_isActiveVerifiedPayment).toList();
+    // Filter only valid non-rejected/non-void contract payments for invoice allocation
+    final validPayments = activeVerifiedPayments.where(_isContractValidPayment).toList();
 
     // Sort invoices chronologically (earliest first for consistent FIFO allocation of untagged payments)
     final sortedInvoices = List<Invoice>.from(invoices)
@@ -170,7 +190,7 @@ class CustomerHishobEntry {
       villageCity: villageCity,
       district: district,
       invoices: sortedInvoices,
-      payments: validPayments,
+      payments: activeVerifiedPayments,
       invoiceBalances: balances,
     );
   }

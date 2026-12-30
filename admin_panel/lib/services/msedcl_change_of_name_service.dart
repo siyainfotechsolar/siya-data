@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 import 'package:http/http.dart' as http;
+import 'package:siya_shared/utils/storage_url_helper.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/msedcl_change_of_name.dart';
 import '../models/consumer_record.dart';
@@ -566,7 +567,11 @@ class MsedclChangeOfNameService {
         final cleanName = doc.fileName!.trim().replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
         for (final f in files) {
           if (f.name == doc.fileName!.trim() || f.name.endsWith('_$cleanName') || f.name.contains(cleanName)) {
-            resolvedUrl = storage.getPublicUrl('$folder/${f.name}');
+            resolvedUrl = await StorageUrlHelper.resolveSignedUrl(
+                  _client,
+                  storagePath: '$folder/${f.name}',
+                ) ??
+                storage.getPublicUrl('$folder/${f.name}');
             break;
           }
         }
@@ -574,6 +579,11 @@ class MsedclChangeOfNameService {
     }
 
     if (resolvedUrl != null) {
+      resolvedUrl = await StorageUrlHelper.resolveSignedUrl(
+            _client,
+            rawUrl: resolvedUrl,
+          ) ??
+          resolvedUrl;
       try {
         final resp = await http.get(Uri.parse(resolvedUrl));
         if (resp.statusCode == 200 && resp.bodyBytes.isNotEmpty) {

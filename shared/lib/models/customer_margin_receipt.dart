@@ -316,13 +316,13 @@ class CustomerMarginReceipt {
           : DateTime.now(),
       systemCapacity: map['system_capacity']?.toString() ?? '3 kW',
       systemType: map['system_type']?.toString() ?? 'On-Grid Solar System',
-      totalSystemCost: (map['total_system_cost'] as num?)?.toDouble() ?? 160000.0,
-      bankLoanAmount: (map['bank_loan_amount'] as num?)?.toDouble() ?? 144000.0,
-      marginAmount: (map['margin_amount'] as num?)?.toDouble() ?? 16000.0,
+      totalSystemCost: (map['total_system_cost'] as num?)?.toDouble() ?? 0.0,
+      bankLoanAmount: (map['bank_loan_amount'] as num?)?.toDouble() ?? 0.0,
+      marginAmount: (map['margin_amount'] as num?)?.toDouble() ?? 0.0,
       marginAmountInWords: (map['margin_amount_in_words']?.toString().trim().isNotEmpty ?? false)
           ? map['margin_amount_in_words'].toString()
           : NumberToWordsUtils.convertToIndianRupees(
-              (map['margin_amount'] as num?)?.toDouble() ?? 16000.0,
+              (map['margin_amount'] as num?)?.toDouble() ?? 0.0,
             ),
       paymentMode: map['payment_mode']?.toString() ?? 'Online / UPI',
       transactionRef: map['transaction_ref']?.toString() ?? 'Self / Bank Transfer',

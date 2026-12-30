@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:siya_shared/siya_shared.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/pm_surya_ghar_service.dart';
+import '../services/push_notification_service.dart';
 import '../services/record_service.dart';
 import '../services/supabase_service.dart';
 import '../utils/back_navigation_helper.dart';
@@ -211,6 +212,9 @@ class _SalesPersonDashboardScreenState extends State<SalesPersonDashboardScreen>
       ),
     );
     if (confirm != true) return;
+    try {
+      await PushNotificationService.deactivateOnLogout();
+    } catch (_) {}
     await SupabaseService.signOut();
     if (mounted) {
       Navigator.of(context).pushAndRemoveUntil(

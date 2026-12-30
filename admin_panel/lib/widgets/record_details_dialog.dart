@@ -5,6 +5,7 @@ import '../models/consumer_record.dart';
 import '../models/customer_issue.dart';
 import '../models/customer_payment.dart';
 import '../services/record_service.dart';
+import '../services/supabase_service.dart';
 import '../services/workflow_engine.dart';
 import 'hold_reason_dialog.dart';
 import 'followup_dialog.dart';
@@ -32,8 +33,14 @@ import 'package:intl/intl.dart';
 class RecordDetailsDialog extends StatefulWidget {
   final ConsumerRecord record;
   final VoidCallback? onRecordUpdated;
+  final bool? canEdit;
 
-  const RecordDetailsDialog({super.key, required this.record, this.onRecordUpdated});
+  const RecordDetailsDialog({
+    super.key,
+    required this.record,
+    this.onRecordUpdated,
+    this.canEdit,
+  });
 
   @override
   State<RecordDetailsDialog> createState() => _RecordDetailsDialogState();
@@ -44,6 +51,7 @@ class _RecordDetailsDialogState extends State<RecordDetailsDialog> {
   bool _isSaving = false;
   bool _isOwnerOverride = false;
   String _overrideReason = '';
+  bool _canEditCustomer = false;
 
   List<PaymentTransaction> _transactions = [];
   List<CustomerIssue> _issues = [];
@@ -60,9 +68,55 @@ class _RecordDetailsDialogState extends State<RecordDetailsDialog> {
   void initState() {
     super.initState();
     _record = widget.record;
+    _canEditCustomer = widget.canEdit ?? (SupabaseService.currentUser == null);
+    _resolveEditPermission();
     _loadPayments();
     _loadIssues();
     _loadFinanceDocs();
+  }
+
+  Future<void> _resolveEditPermission() async {
+    if (widget.canEdit != null) {
+      _canEditCustomer = widget.canEdit!;
+      return;
+    }
+    final user = SupabaseService.currentUser;
+    if (user == null) return;
+    try {
+      final profile = await SupabaseService.fetchProfile(user.id);
+      if (profile == null) return;
+      final role = (profile['role'] as String? ?? 'staff').toLowerCase();
+      bool allowed = false;
+      if (role == 'admin' || role == 'super_admin' || role == 'owner') {
+        allowed = true;
+      } else if (role == 'viewer' || role == 'sub_vendor' || role == 'vendor') {
+        allowed = false;
+      } else {
+        final perms = profile['permissions'];
+        if (perms != null && perms is Map) {
+          final cust = perms['customer'];
+          if (cust is List) {
+            allowed = cust.contains('edit') || cust.contains('update') || cust.contains('*');
+          }
+        } else {
+          allowed = role == 'office_staff' || role == 'staff';
+        }
+      }
+      if (mounted) setState(() => _canEditCustomer = allowed);
+    } catch (_) {}
+  }
+
+  bool _guardEditAccess() {
+    if (_canEditCustomer) return true;
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Read-only access: your account cannot modify customer records.'),
+          backgroundColor: Colors.orange,
+        ),
+      );
+    }
+    return false;
   }
 
   Future<void> _loadFinanceDocs() async {
@@ -329,6 +383,7 @@ class _RecordDetailsDialogState extends State<RecordDetailsDialog> {
   }
 
   Future<void> _toggleOwnerOverride() async {
+    if (!_guardEditAccess()) return;
     if (_isOwnerOverride) {
       setState(() {
         _isOwnerOverride = false;
@@ -405,6 +460,7 @@ class _RecordDetailsDialogState extends State<RecordDetailsDialog> {
     String? rtsApplicationId,
     String? subsidyStatus,
   }) async {
+    if (!_guardEditAccess()) return;
     // 1. Dependency Guard Validation
     final prospective = _record.copyWith(
       applicationStatus: applicationStatus,
@@ -472,6 +528,7 @@ class _RecordDetailsDialogState extends State<RecordDetailsDialog> {
   }
 
   Future<void> _handleMarkAsComplete() async {
+    if (!_guardEditAccess()) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -658,6 +715,7 @@ class _RecordDetailsDialogState extends State<RecordDetailsDialog> {
   }
 
   Future<void> _handleReopen() async {
+    if (!_guardEditAccess()) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -3678,6 +3736,7 @@ class _RecordDetailsDialogState extends State<RecordDetailsDialog> {
   }
 
   Future<void> _openEditPaymentDialog(PaymentTransaction tx) async {
+    if (!_guardEditAccess()) return;
     final res = await PaymentDialog.show(
       context,
       customerRecord: _record,
@@ -3692,6 +3751,7 @@ class _RecordDetailsDialogState extends State<RecordDetailsDialog> {
   }
 
   Future<void> _confirmDeletePayment(PaymentTransaction tx) async {
+    if (!_guardEditAccess()) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -3724,6 +3784,7 @@ class _RecordDetailsDialogState extends State<RecordDetailsDialog> {
   }
 
   Future<void> _handleResolveIssue(CustomerIssue issue) async {
+    if (!_guardEditAccess()) return;
     final remarksCtrl = TextEditingController();
     final confirmed = await showDialog<bool>(
       context: context,

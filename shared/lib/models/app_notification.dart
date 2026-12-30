@@ -256,6 +256,7 @@ class NotificationPermissionHelper {
       return const {
         AppNotificationModules.siteAssignment,
         AppNotificationModules.subVendor,
+        AppNotificationModules.pmSuryaGhar,
         AppNotificationModules.materialOutward,
         AppNotificationModules.materialTracking,
         AppNotificationModules.materialReceiptReturn,
@@ -276,7 +277,8 @@ class NotificationPermissionHelper {
     // Staff permission gate
     final permKey = AppNotificationModules.permissionKeyForModule(moduleName);
     if (permKey == null) return true;
-    if (permissions != null && permissions.isNotEmpty) {
+    // Empty map ({}) explicitly means "No Access" -> fail closed instead of falling back
+    if (permissions != null) {
       final actions = permissions[permKey];
       return actions is List && actions.isNotEmpty;
     }
@@ -285,13 +287,39 @@ class NotificationPermissionHelper {
       case 'installation_staff':
         return permKey == 'installation' || permKey == 'customer';
       case 'loan_staff':
-        return permKey == 'loan' || permKey == 'customer' || permKey == 'followup' || permKey == 'pm_surya_ghar';
+        return permKey == 'loan' ||
+            permKey == 'customer' ||
+            permKey == 'followup' ||
+            permKey == 'pm_surya_ghar';
       case 'sales':
-        return permKey == 'leads' || permKey == 'customer' || permKey == 'followup' || permKey == 'pm_surya_ghar';
+      case 'sales_person':
+        return permKey == 'leads' ||
+            permKey == 'customer' ||
+            permKey == 'followup' ||
+            permKey == 'pm_surya_ghar';
       case 'accounts':
-        return permKey == 'payment' || permKey == 'subsidy' || permKey == 'customer' || permKey == 'invoices' || permKey == 'pm_surya_ghar';
+        return permKey == 'payment' ||
+            permKey == 'subsidy' ||
+            permKey == 'customer' ||
+            permKey == 'invoices' ||
+            permKey == 'pm_surya_ghar';
+      case 'office_staff':
+      case 'staff':
+        return permKey == 'customer' ||
+            permKey == 'pm_surya_ghar' ||
+            permKey == 'loan' ||
+            permKey == 'installation' ||
+            permKey == 'payment' ||
+            permKey == 'followup' ||
+            permKey == 'leads';
+      case 'viewer':
+        return permKey == 'customer' ||
+            permKey == 'pm_surya_ghar' ||
+            permKey == 'reports' ||
+            permKey == 'followup';
       default:
-        return true;
+        // Fail closed for unrecognized or missing roles
+        return false;
     }
   }
 }

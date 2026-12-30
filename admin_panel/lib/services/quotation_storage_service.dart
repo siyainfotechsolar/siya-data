@@ -172,15 +172,21 @@ class QuotationStorageService {
         try {
           final custRow = await client
               .from('consumer_records')
-              .select('loan_required')
+              .select('loan_required, paid_amount')
               .eq('id', customerId)
               .maybeSingle();
           final isLoanCust = custRow?['loan_required']?.toString().trim().toLowerCase() == 'yes';
+          final existingPaid = (custRow?['paid_amount'] as num?)?.toDouble() ?? 0.0;
           final updateMap = <String, dynamic>{
             'updated_at': DateTime.now().toUtc().toIso8601String(),
           };
           if (quotation.grandTotal > 0) {
             updateMap['total_amount'] = quotation.grandTotal;
+            final newPending = (quotation.grandTotal - existingPaid).clamp(0.0, double.infinity);
+            updateMap['pending_amount'] = newPending;
+            updateMap['payment_status'] = newPending <= 0.01
+                ? 'Paid'
+                : (existingPaid > 0 ? 'Partial' : 'Pending');
           }
           if (isLoanCust && quotation.bankLoanAmount > 0) {
             updateMap['loan_sanctioned_amount'] = quotation.bankLoanAmount;

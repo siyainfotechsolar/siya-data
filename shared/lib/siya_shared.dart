@@ -2,6 +2,7 @@ library siya_shared;
 
 // Models
 export 'models/activity_log.dart';
+export 'models/app_module_permission.dart';
 export 'models/app_notification.dart';
 export 'models/app_update_config.dart';
 export 'models/agent_master.dart';
@@ -39,6 +40,7 @@ export 'models/sub_vendor_customer_receivables.dart';
 export 'models/sub_vendor_material_outward.dart';
 export 'models/sub_vendor_portal_models.dart';
 export 'models/unified_sub_vendor_material.dart';
+export 'models/user_profile.dart';
 export 'models/work_completion_report_data.dart';
 export 'models/pm_surya_ghar.dart';
 
@@ -59,4 +61,5 @@ export 'i18n/sub_vendor_strings.dart';
 export 'utils/consumer_no_utils.dart';
 export 'utils/number_to_words_utils.dart';
 export 'utils/solar_quotation_calculations.dart';
+export 'utils/storage_url_helper.dart';
 

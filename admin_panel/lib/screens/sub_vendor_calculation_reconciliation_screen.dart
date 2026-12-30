@@ -120,7 +120,7 @@ class _SubVendorCalculationReconciliationScreenState
         return;
       }
       final profile = await SupabaseService.client
-          .from('user_profiles')
+          .from('profiles')
           .select('role')
           .eq('id', user.id)
           .maybeSingle();

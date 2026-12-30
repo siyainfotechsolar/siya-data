@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:siya_shared/siya_shared.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/office_task.dart';
 import '../services/office_task_service.dart';
@@ -58,7 +59,7 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
             .select('role, full_name, email')
             .eq('id', uid)
             .maybeSingle();
-        final role = (profile?['role']?.toString() ?? 'admin').toLowerCase();
+        final role = (profile?['role']?.toString() ?? 'staff').toLowerCase();
         _isAdmin = role == 'admin' || role == 'super_admin' || role == 'owner';
         final fullName = profile?['full_name']?.toString().trim();
         final email = profile?['email']?.toString().trim();
@@ -66,7 +67,9 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
             ? fullName
             : (email?.split('@').first ?? 'Staff');
       }
-    } catch (_) {}
+    } catch (_) {
+      _isAdmin = false;
+    }
     await _loadData();
   }
 
@@ -365,7 +368,14 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
               if (task.attachmentUrl != null && task.attachmentUrl!.isNotEmpty) ...[
                 const SizedBox(height: 10),
                 InkWell(
-                  onTap: () => launchUrl(Uri.parse(task.attachmentUrl!)),
+                  onTap: () async {
+                    final resolved = await StorageUrlHelper.resolveSignedUrl(
+                          SupabaseService.client,
+                          rawUrl: task.attachmentUrl,
+                        ) ??
+                        task.attachmentUrl!;
+                    await launchUrl(Uri.parse(resolved), mode: LaunchMode.externalApplication);
+                  },
                   borderRadius: BorderRadius.circular(6),
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -1213,7 +1223,14 @@ class _OfficeTasksScreenState extends State<OfficeTasksScreen> {
                   icon: const Icon(Icons.attach_file_rounded, size: 20),
                   tooltip: 'Open Proof / Document',
                   color: const Color(0xFF2563EB),
-                  onPressed: () => launchUrl(Uri.parse(t.attachmentUrl!)),
+                  onPressed: () async {
+                    final resolved = await StorageUrlHelper.resolveSignedUrl(
+                          SupabaseService.client,
+                          rawUrl: t.attachmentUrl,
+                        ) ??
+                        t.attachmentUrl!;
+                    await launchUrl(Uri.parse(resolved), mode: LaunchMode.externalApplication);
+                  },
                 ),
               if (!t.isCompleted &&
                   !t.isInProgress &&

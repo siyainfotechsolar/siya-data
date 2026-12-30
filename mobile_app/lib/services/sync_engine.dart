@@ -4,9 +4,11 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'app_database.dart';
 import 'connectivity_service.dart';
+import 'offline_task_sync_service.dart';
 import 'supabase_service.dart';
 import '../models/consumer_record.dart';
 import '../models/lead_record.dart';
+import '../models/office_task.dart';
 
 class SyncResult {
   final bool success;
@@ -81,6 +83,7 @@ class SyncEngine {
     int pushed = 0;
     int pulled = 0;
     int conflicts = 0;
+    int failedOps = 0;
     String? error;
 
     try {
@@ -105,6 +108,7 @@ class SyncEngine {
             conflicts++;
           }
         } catch (e) {
+          failedOps++;
           final newRetryCount = op.retryCount + 1;
           debugPrint('[SyncEngine] Error processing operation ${op.operationId} (attempt $newRetryCount): $e');
 
@@ -130,24 +134,62 @@ class SyncEngine {
 
       }
 
+      // 1B. PUSH OFFLINE CUSTOMER TASKS (OfflineTaskSyncService JSON queue)
+      try {
+        final pendingCustomerTasks = await OfflineTaskSyncService.getPendingTasks();
+        for (final ct in pendingCustomerTasks) {
+          try {
+            final ctPayload = ct.toMap();
+            ctPayload['id'] = ct.id;
+            final res = await _client
+                .from('customer_tasks')
+                .upsert(ctPayload)
+                .select()
+                .single();
+            await OfflineTaskSyncService.dequeueTask(ct.id);
+            await AppDatabase.upsertCustomerTask(
+              ct.copyWith(id: res['id']?.toString() ?? ct.id, syncStatus: 'Synced'),
+            );
+            pushed++;
+          } catch (e) {
+            debugPrint('[SyncEngine] Failed pushing offline customer_task ${ct.id}: $e');
+          }
+        }
+      } catch (e) {
+        debugPrint('[SyncEngine] OfflineTaskSyncService sync failed: $e');
+      }
+
       // 2. PUSH OFFLINE ACTIVITY LOGS
       await _syncPendingActivityLogs();
 
       // 3. PULL PHASE: Download remote delta changes scoped to staff permissions
       pulled = await _pullRemoteChanges();
 
-      // 4. Update sync timestamps
-      final nowIso = DateTime.now().toUtc().toIso8601String();
-      await AppDatabase.setMetadata('last_successful_sync', nowIso);
-      await AppDatabase.setMetadata('last_pull_timestamp', nowIso);
+      // 4. Update sync timestamps safely (with 5-second skew safety margin)
+      final safeAnchorIso = DateTime.now()
+          .toUtc()
+          .subtract(const Duration(seconds: 5))
+          .toIso8601String();
+      await AppDatabase.setMetadata('last_successful_sync', safeAnchorIso);
+      await AppDatabase.setMetadata('last_pull_timestamp', safeAnchorIso);
 
-      ConnectivityService.setSyncing(false);
-      debugPrint('[SyncEngine] Sync completed successfully! Pushed: $pushed, Pulled: $pulled, Conflicts: $conflicts');
+      final hasIssues = failedOps > 0 || conflicts > 0;
+      if (hasIssues) {
+        ConnectivityService.setSyncError();
+      } else {
+        ConnectivityService.setSyncing(false);
+      }
+      debugPrint(
+        '[SyncEngine] Sync finished. Pushed: $pushed, Pulled: $pulled, Conflicts: $conflicts, Failed: $failedOps',
+      );
       return SyncResult(
-        success: true,
+        success: !hasIssues,
         pushedCount: pushed,
         pulledCount: pulled,
         conflictCount: conflicts,
+        errorMessage: hasIssues
+            ? '$failedOps operation(s) failed, $conflicts conflict(s) detected.'
+            : null,
       );
     } catch (e) {
       debugPrint('[SyncEngine] Fatal sync failure: $e');
@@ -194,42 +236,45 @@ class SyncEngine {
   static Future<String> _processConsumerRecordOp(OfflineOperation op) async {
     final recordId = op.entityId;
     final payload = Map<String, dynamic>.from(op.payload);
+    final forceOverwrite = payload.remove('_force_overwrite') == true;
 
-    // Fetch current server state to detect conflicts
-    final remoteRecord = await _client
-        .from('consumer_records')
-        .select()
-        .eq('id', recordId)
-        .maybeSingle();
+    // Fetch current server state to detect conflicts (unless user chose Keep Local)
+    if (!forceOverwrite) {
+      final remoteRecord = await _client
+          .from('consumer_records')
+          .select()
+          .eq('id', recordId)
+          .maybeSingle();
 
-    if (remoteRecord != null) {
-      final remoteUpdatedAtStr = remoteRecord['updated_at']?.toString();
-      final remoteUpdatedAt = remoteUpdatedAtStr != null ? DateTime.tryParse(remoteUpdatedAtStr) : null;
+      if (remoteRecord != null) {
+        final remoteUpdatedAtStr = remoteRecord['updated_at']?.toString();
+        final remoteUpdatedAt = remoteUpdatedAtStr != null ? DateTime.tryParse(remoteUpdatedAtStr) : null;
 
-      // Conflict condition: server updated after operation was queued and data differs
-      if (remoteUpdatedAt != null && remoteUpdatedAt.isAfter(op.createdAt)) {
-        bool hasConflict = false;
-        for (final key in payload.keys) {
-          if (key == 'updated_at' || key == 'updated_by') continue;
-          if (remoteRecord[key]?.toString() != payload[key]?.toString()) {
-            hasConflict = true;
-            break;
+        // Conflict condition: server updated after operation was queued and data differs
+        if (remoteUpdatedAt != null && remoteUpdatedAt.isAfter(op.createdAt)) {
+          bool hasConflict = false;
+          for (final key in payload.keys) {
+            if (key == 'updated_at' || key == 'updated_by') continue;
+            if (remoteRecord[key]?.toString() != payload[key]?.toString()) {
+              hasConflict = true;
+              break;
+            }
           }
-        }
 
-        if (hasConflict) {
-          await AppDatabase.recordConflict(
-            SyncConflict(
-              conflictId: 'conf_${op.operationId}',
-              operationId: op.operationId,
-              entityType: 'consumer_record',
-              entityId: recordId,
-              localPayload: payload,
-              serverPayload: remoteRecord,
-              detectedAt: DateTime.now(),
-            ),
-          );
-          return 'CONFLICT';
+          if (hasConflict) {
+            await AppDatabase.recordConflict(
+              SyncConflict(
+                conflictId: 'conf_${op.operationId}',
+                operationId: op.operationId,
+                entityType: 'consumer_record',
+                entityId: recordId,
+                localPayload: payload,
+                serverPayload: remoteRecord,
+                detectedAt: DateTime.now(),
+              ),
+            );
+            return 'CONFLICT';
+          }
         }
       }
     }
@@ -392,6 +437,30 @@ class SyncEngine {
 
   static Future<String> _processOfficeTaskOp(OfflineOperation op) async {
     final payload = Map<String, dynamic>.from(op.payload);
+    if (op.action == 'CREATE_TASK') {
+      final taskData = Map<String, dynamic>.from(
+        payload['task_data'] is Map ? payload['task_data'] as Map : payload,
+      );
+      final res = await _client.from('tasks').insert(taskData).select().single();
+      final createdTask = OfficeTask.fromMap(res);
+      await AppDatabase.deleteCachedOfficeTask(op.entityId);
+      await AppDatabase.upsertOfficeTask(createdTask);
+
+      try {
+        final staffId = taskData['assigned_to_id']?.toString();
+        final staffName = taskData['assigned_to_name']?.toString() ?? 'Staff';
+        await _client.from('task_assignments').insert({
+          'task_id': createdTask.id,
+          'staff_id': staffId,
+          'staff_name': staffName,
+          'assigned_by': taskData['created_by'],
+          'assigned_by_name': taskData['created_by_name'],
+          'status': 'Assigned',
+          'remarks': 'Offline task synced and assigned to $staffName',
+        });
+      } catch (_) {}
+      return 'SUCCESS';
+    }
     final taskId = payload['task_id']?.toString() ?? op.entityId;
     final status = payload['status']?.toString() ?? 'Pending';
     final staffId = payload['staff_id']?.toString();
@@ -473,7 +542,23 @@ class SyncEngine {
       await AppDatabase.batchUpsertConsumerRecords(records, syncStatus: 'SYNCED');
     }
 
-    // Also pull latest leads
+    // Evict records that were soft-deleted or merged on server since last sync
+    if (lastSyncStr != null && lastSyncStr.isNotEmpty) {
+      try {
+        final deletedData = await _client
+            .from('consumer_records')
+            .select('id')
+            .or('deleted.eq.true,is_merged.eq.true')
+            .gt('updated_at', lastSyncStr);
+        final delIds = (deletedData as List)
+            .map((e) => (e as Map)['id']?.toString() ?? '')
+            .where((id) => id.isNotEmpty)
+            .toList();
+        await AppDatabase.deleteCachedConsumerRecordsByIds(delIds);
+      } catch (_) {}
+    }
+
+    // Also pull latest leads & evict deleted leads
     try {
       dynamic leadQuery = _client.from('leads').select().eq('deleted', false);
       if (lastSyncStr != null && lastSyncStr.isNotEmpty) {
@@ -485,6 +570,18 @@ class SyncEngine {
       for (final l in leadsData) {
         final lead = LeadRecord.fromJson(l as Map<String, dynamic>);
         await AppDatabase.upsertLead(lead, syncStatus: 'SYNCED');
+      }
+      if (lastSyncStr != null && lastSyncStr.isNotEmpty) {
+        final delLeads = await _client
+            .from('leads')
+            .select('id')
+            .eq('deleted', true)
+            .gt('updated_at', lastSyncStr);
+        final delLeadIds = (delLeads as List)
+            .map((e) => (e as Map)['id']?.toString() ?? '')
+            .where((id) => id.isNotEmpty)
+            .toList();
+        await AppDatabase.deleteCachedLeadsByIds(delLeadIds);
       }
     } catch (_) {}
 

@@ -337,19 +337,7 @@ class SubVendorCustomerReceivablesSummary {
       );
     }
 
-    // 2. Explicit Margin Receipt markers
-    if (stage == 'MARGIN' ||
-        stage == 'MARGIN_RECEIPT' ||
-        rawType == 'MARGIN' ||
-        rawType == 'MARGIN_RECEIPT' ||
-        pType == 'MARGIN' ||
-        combinedText.contains('margin')) {
-      return const ClassifiedCustomerPayment(
-        category: CustomerReceivableCategory.marginReceipt,
-      );
-    }
-
-    // 3. Bank Loan Disbursement (never treat loan sanction as disbursement)
+    // 2. Bank Loan Disbursement (check explicit loan attributes before keyword heuristics)
     final isCrmLoanType =
         rawType == '2ND PAYMENT' || rawType == '2ND INSTALLMENT';
     if (pType == 'BANK_LOAN' ||
@@ -362,6 +350,18 @@ class SubVendorCustomerReceivablesSummary {
         (isCrmLoanType && (site?.isBankLoan ?? true))) {
       return const ClassifiedCustomerPayment(
         category: CustomerReceivableCategory.loanAccount,
+      );
+    }
+
+    // 3. Explicit Margin Receipt markers
+    if (stage == 'MARGIN' ||
+        stage == 'MARGIN_RECEIPT' ||
+        rawType == 'MARGIN' ||
+        rawType == 'MARGIN_RECEIPT' ||
+        pType == 'MARGIN' ||
+        combinedText.contains('margin')) {
+      return const ClassifiedCustomerPayment(
+        category: CustomerReceivableCategory.marginReceipt,
       );
     }
 
@@ -467,6 +467,16 @@ class SubVendorCustomerReceivablesSummary {
     final looseFlagged = <CustomerReceivableTransactionItem>[];
 
     for (final p in dedupedPayments) {
+      // Check cancelled assignment BEFORE customer fallback so payments for a
+      // cancelled site are never re-attributed to another active site of the same customer.
+      final isForCancelledSite = p.assignmentId.isNotEmpty &&
+          assignments.any(
+            (a) =>
+                a.id == p.assignmentId &&
+                a.status.toLowerCase() == 'cancelled',
+          );
+      if (isForCancelledSite) continue;
+
       var site = siteById[p.assignmentId];
       if (site == null && p.customerId.isNotEmpty) {
         final candidates = sitesByCustomer[p.customerId];
@@ -475,11 +485,6 @@ class SubVendorCustomerReceivablesSummary {
         }
       }
       if (site == null) {
-        // Check if assignment exists as cancelled; ignore cancelled sites strictly.
-        final isForCancelledSite = assignments.any(
-          (a) => a.id == p.assignmentId && a.status.toLowerCase() == 'cancelled',
-        );
-        if (isForCancelledSite) continue;
         final classified = classifyPayment(p);
         if (classified.needsAdminReview) {
           looseFlagged.add(_toTxItem(
@@ -513,6 +518,7 @@ class SubVendorCustomerReceivablesSummary {
     final seenMarginDocKeys = <String>{};
     for (final mr in marginReceipts) {
       if (mr.marginAmount <= 0) continue;
+      if (mr.isPendingConfirmation) continue;
       final refLower = mr.transactionRef.trim().toLowerCase();
       if (refLower == 'pending' || refLower == 'unpaid') continue;
 
@@ -521,7 +527,9 @@ class SubVendorCustomerReceivablesSummary {
         site = sitesByCustomer[mr.customerId!]?.firstOrNull;
       }
       if (site == null && mr.consumerNo.trim().isNotEmpty) {
-        site = sitesByConsumerNo[mr.consumerNo.trim().toUpperCase()]?.firstOrNull;
+        final normCno = ConsumerNoNormalizer.normalize(mr.consumerNo);
+        site = sitesByConsumerNo[normCno]?.firstOrNull ??
+            sitesByConsumerNo[mr.consumerNo.trim().toUpperCase()]?.firstOrNull;
       }
       if (site == null) continue;
 

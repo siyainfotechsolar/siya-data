@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/supabase_service.dart';
+import '../services/push_notification_service.dart';
 import '../services/record_service.dart';
 import '../utils/tap_guard.dart';
 import 'login_screen.dart';
@@ -138,6 +139,9 @@ class _StaffProfileScreenState extends State<StaffProfileScreen> {
     if (confirmed != true || !mounted) return;
     setState(() => _isSigningOut = true);
     try {
+      try {
+        await PushNotificationService.deactivateOnLogout();
+      } catch (_) {}
       await SupabaseService.signOut();
       if (mounted) {
         Navigator.of(context).pushAndRemoveUntil(

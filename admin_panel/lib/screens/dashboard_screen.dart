@@ -106,17 +106,22 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   bool _canAccessItem(_NavItem item) {
+    final roleLower = _userRole.trim().toLowerCase();
+    // Fail closed while profile is still loading (before role is resolved)
+    if (_userProfile == null && roleLower.isEmpty) {
+      return item.id == 'dashboard' || item.id == 'notifications';
+    }
     if (_isSalesPerson) {
       return item.id == 'pm_surya_ghar';
     }
-    final isAdmin = _userRole == 'admin' || _userRole == 'super_admin' || _userRole == 'owner';
+    final isAdmin = roleLower == 'admin' || roleLower == 'super_admin' || roleLower == 'owner';
     if (isAdmin) return true;
     if (item.adminOnly) return false;
     if (item.moduleKey == null) {
       return item.id == 'dashboard' || item.id == 'notifications';
     }
 
-    // Check granular permissions from profile if available
+    // Check granular permissions from profile if available (empty {} = No Access)
     final perms = _userProfile?['permissions'];
     if (perms != null && perms is Map) {
       final actions = perms[item.moduleKey];
@@ -127,7 +132,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     }
 
     // Default role-based fallback only when no custom permissions are configured
-    final defaultPerms = UserRole.defaultPermissions(_userRole);
+    final defaultPerms = UserRole.defaultPermissions(roleLower);
     final roleActions = defaultPerms[item.moduleKey];
     return roleActions != null && roleActions.isNotEmpty;
   }
@@ -170,6 +175,19 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     _userEmail = user.email ?? '';
     try {
       final profile = await SupabaseService.fetchProfile(user.id);
+      if (profile != null) {
+        final st = (profile['status'] as String? ?? 'Active').trim().toLowerCase();
+        final isActive = profile['is_active'] as bool? ?? true;
+        if (!isActive || st == 'inactive' || st == 'suspended' || st == 'blocked') {
+          await SupabaseService.signOut();
+          if (mounted) {
+            Navigator.of(context).pushReplacement(
+              MaterialPageRoute(builder: (_) => const AdminLoginScreen()),
+            );
+          }
+          return;
+        }
+      }
       final resolvedRole = (profile?['role'] ?? user.userMetadata?['role'] ?? 'staff')
           .toString()
           .toLowerCase();

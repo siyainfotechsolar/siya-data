@@ -142,6 +142,27 @@ class MobileLeadService {
     }
   }
 
+  /// Update all editable lead fields from mobile
+  static Future<bool> updateLead(String leadId, Map<String, dynamic> data) async {
+    try {
+      final user = _client.auth.currentUser;
+      final updatePayload = <String, dynamic>{
+        ...data,
+        'updated_by': user?.id,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      };
+      await _client.from('leads').update(updatePayload).eq('id', leadId);
+      await _logAudit(
+        leadId: leadId,
+        action: 'UPDATED',
+        newValue: 'Lead updated via Mobile for ${data['customer_name'] ?? ''}',
+      );
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
   /// Add follow-up entry from mobile
   static Future<bool> addFollowup({
     required String leadId,

@@ -578,16 +578,41 @@ class AppDatabase {
     // v2 → v3: Add additional_category column to cached_payments
     // -------------------------------------------------------------------------
     if (oldVersion < 3) {
+      batch.execute('CREATE INDEX IF NOT EXISTS idx_cached_payments_sync ON cached_payments(sync_status)');
+    }
+
+    await batch.commit(noResult: true);
+
+    Future<void> safeAddColumn(String table, String column, String ddl) async {
       try {
-        batch.execute('ALTER TABLE cached_payments ADD COLUMN additional_category TEXT');
-      } catch (_) {}
+        final cols = await db.rawQuery('PRAGMA table_info($table)');
+        final exists = cols.any(
+          (row) => row['name']?.toString().toLowerCase() == column.toLowerCase(),
+        );
+        if (!exists) {
+          await db.execute(ddl);
+        }
+      } catch (e) {
+        debugPrint('[AppDatabase] Ignored upgrade column warning ($table.$column): $e');
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // v2+ Column Upgrades (checked via PRAGMA table_info before ALTER TABLE)
+    // -------------------------------------------------------------------------
+    if (oldVersion < 3) {
+      await safeAddColumn(
+        'cached_payments',
+        'additional_category',
+        'ALTER TABLE cached_payments ADD COLUMN additional_category TEXT',
+      );
     }
 
     // -------------------------------------------------------------------------
     // v3 → v4: Add cached_office_tasks and cached_task_assignments
     // -------------------------------------------------------------------------
     if (oldVersion < 4) {
-      batch.execute('''
+      await db.execute('''
         CREATE TABLE IF NOT EXISTS cached_office_tasks (
           id TEXT PRIMARY KEY,
           customer_id TEXT,
@@ -613,11 +638,11 @@ class AppDatabase {
           updated_at TEXT NOT NULL
         )
       ''');
-      batch.execute('CREATE INDEX IF NOT EXISTS idx_cached_office_tasks_status ON cached_office_tasks(status)');
-      batch.execute('CREATE INDEX IF NOT EXISTS idx_cached_office_tasks_assigned_to ON cached_office_tasks(assigned_to_name)');
-      batch.execute('CREATE INDEX IF NOT EXISTS idx_cached_office_tasks_due_date ON cached_office_tasks(due_date)');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_cached_office_tasks_status ON cached_office_tasks(status)');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_cached_office_tasks_assigned_to ON cached_office_tasks(assigned_to_name)');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_cached_office_tasks_due_date ON cached_office_tasks(due_date)');
 
-      batch.execute('''
+      await db.execute('''
         CREATE TABLE IF NOT EXISTS cached_task_assignments (
           id TEXT PRIMARY KEY,
           task_id TEXT NOT NULL,
@@ -633,29 +658,31 @@ class AppDatabase {
           created_at TEXT NOT NULL
         )
       ''');
-      batch.execute('CREATE INDEX IF NOT EXISTS idx_cached_assign_task ON cached_task_assignments(task_id)');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_cached_assign_task ON cached_task_assignments(task_id)');
     }
 
     // -------------------------------------------------------------------------
     // v4 -> v5: Add completed_by and completed_by_name to cached_office_tasks
     // -------------------------------------------------------------------------
     if (oldVersion < 5) {
-      try {
-        batch.execute('ALTER TABLE cached_office_tasks ADD COLUMN completed_by TEXT');
-      } catch (_) {}
-      try {
-        batch.execute('ALTER TABLE cached_office_tasks ADD COLUMN completed_by_name TEXT');
-      } catch (_) {}
+      await safeAddColumn(
+        'cached_office_tasks',
+        'completed_by',
+        'ALTER TABLE cached_office_tasks ADD COLUMN completed_by TEXT',
+      );
+      await safeAddColumn(
+        'cached_office_tasks',
+        'completed_by_name',
+        'ALTER TABLE cached_office_tasks ADD COLUMN completed_by_name TEXT',
+      );
     }
 
     // -------------------------------------------------------------------------
     // v5 → v6: loan_sanctioned_amount added to ConsumerRecord model.
-    // Data is stored in raw_json, no ALTER TABLE needed.
-    // Just mark a metadata note for debugging purposes.
     // -------------------------------------------------------------------------
     if (oldVersion < 6) {
       try {
-        batch.execute(
+        await db.execute(
           "INSERT OR REPLACE INTO sync_metadata (key, value) VALUES ('schema_v6_note', 'loan_sanctioned_amount added to model raw_json')",
         );
       } catch (_) {}
@@ -665,17 +692,21 @@ class AppDatabase {
     // v6 → v7: site_type added to cached_consumer_records and cached_leads.
     // -------------------------------------------------------------------------
     if (oldVersion < 7) {
+      await safeAddColumn(
+        'cached_consumer_records',
+        'site_type',
+        "ALTER TABLE cached_consumer_records ADD COLUMN site_type TEXT DEFAULT 'Subsidy'",
+      );
       try {
-        batch.execute("ALTER TABLE cached_consumer_records ADD COLUMN site_type TEXT DEFAULT 'Subsidy'");
+        await db.execute('CREATE INDEX IF NOT EXISTS idx_cached_cr_site_type ON cached_consumer_records(site_type)');
       } catch (_) {}
+      await safeAddColumn(
+        'cached_leads',
+        'site_type',
+        "ALTER TABLE cached_leads ADD COLUMN site_type TEXT DEFAULT 'Subsidy'",
+      );
       try {
-        batch.execute('CREATE INDEX IF NOT EXISTS idx_cached_cr_site_type ON cached_consumer_records(site_type)');
-      } catch (_) {}
-      try {
-        batch.execute("ALTER TABLE cached_leads ADD COLUMN site_type TEXT DEFAULT 'Subsidy'");
-      } catch (_) {}
-      try {
-        batch.execute('CREATE INDEX IF NOT EXISTS idx_cached_leads_site_type ON cached_leads(site_type)');
+        await db.execute('CREATE INDEX IF NOT EXISTS idx_cached_leads_site_type ON cached_leads(site_type)');
       } catch (_) {}
     }
 
@@ -683,26 +714,24 @@ class AppDatabase {
     // v7 → v8: Central Task Manager fields on cached_office_tasks
     // -------------------------------------------------------------------------
     if (oldVersion < 8) {
-      for (final ddl in [
-        "ALTER TABLE cached_office_tasks ADD COLUMN source_module TEXT NOT NULL DEFAULT 'Other Office Tasks'",
-        'ALTER TABLE cached_office_tasks ADD COLUMN source_table TEXT',
-        'ALTER TABLE cached_office_tasks ADD COLUMN source_record_id TEXT',
-        'ALTER TABLE cached_office_tasks ADD COLUMN sync_key TEXT',
-        'ALTER TABLE cached_office_tasks ADD COLUMN is_auto_synced INTEGER NOT NULL DEFAULT 0',
-        'ALTER TABLE cached_office_tasks ADD COLUMN module_status TEXT',
-        'ALTER TABLE cached_office_tasks ADD COLUMN customer_mobile TEXT',
-        'ALTER TABLE cached_office_tasks ADD COLUMN last_synced_at TEXT',
-      ]) {
-        try {
-          batch.execute(ddl);
-        } catch (_) {}
+      final v8Cols = {
+        'source_module': "ALTER TABLE cached_office_tasks ADD COLUMN source_module TEXT NOT NULL DEFAULT 'Other Office Tasks'",
+        'source_table': 'ALTER TABLE cached_office_tasks ADD COLUMN source_table TEXT',
+        'source_record_id': 'ALTER TABLE cached_office_tasks ADD COLUMN source_record_id TEXT',
+        'sync_key': 'ALTER TABLE cached_office_tasks ADD COLUMN sync_key TEXT',
+        'is_auto_synced': 'ALTER TABLE cached_office_tasks ADD COLUMN is_auto_synced INTEGER NOT NULL DEFAULT 0',
+        'module_status': 'ALTER TABLE cached_office_tasks ADD COLUMN module_status TEXT',
+        'customer_mobile': 'ALTER TABLE cached_office_tasks ADD COLUMN customer_mobile TEXT',
+        'last_synced_at': 'ALTER TABLE cached_office_tasks ADD COLUMN last_synced_at TEXT',
+      };
+      for (final e in v8Cols.entries) {
+        await safeAddColumn('cached_office_tasks', e.key, e.value);
       }
       try {
-        batch.execute('CREATE INDEX IF NOT EXISTS idx_cached_office_tasks_module ON cached_office_tasks(source_module)');
+        await db.execute('CREATE INDEX IF NOT EXISTS idx_cached_office_tasks_module ON cached_office_tasks(source_module)');
       } catch (_) {}
     }
 
-    await batch.commit(noResult: true);
     debugPrint('[AppDatabase] Upgrade complete (v$oldVersion → v$newVersion)');
   }
 
@@ -762,12 +791,14 @@ class AppDatabase {
     required String syncStatus,
     int? retryCount,
     String? errorMessage,
+    String? createdAt,
   }) async {
     final db = await database;
     final values = <String, dynamic>{
       'sync_status': syncStatus,
       if (retryCount != null) 'retry_count': retryCount,
       if (errorMessage != null) 'error_message': errorMessage,
+      if (createdAt != null) 'created_at': createdAt,
     };
     await db.update(
       'offline_operations_queue',
@@ -1813,6 +1844,26 @@ class AppDatabase {
     );
 
     return res.map((m) => OfficeTask.fromMap(m)).toList();
+  }
+
+  static Future<void> deleteCachedConsumerRecordsByIds(List<String> ids) async {
+    if (ids.isEmpty) return;
+    final db = await database;
+    final batch = db.batch();
+    for (final id in ids) {
+      batch.delete('cached_consumer_records', where: 'id = ?', whereArgs: [id]);
+    }
+    await batch.commit(noResult: true);
+  }
+
+  static Future<void> deleteCachedLeadsByIds(List<String> ids) async {
+    if (ids.isEmpty) return;
+    final db = await database;
+    final batch = db.batch();
+    for (final id in ids) {
+      batch.delete('cached_leads', where: 'id = ?', whereArgs: [id]);
+    }
+    await batch.commit(noResult: true);
   }
 
   static Future<void> deleteCachedOfficeTask(String id) async {

@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/app_notification.dart';
 import '../models/pm_surya_ghar.dart';
 import '../utils/consumer_no_utils.dart';
+import '../utils/storage_url_helper.dart';
 import 'pm_surya_ghar_engine.dart';
 
 class PmDuplicateCheckResult {
@@ -1069,14 +1070,13 @@ class PmSuryaGharRepository {
   }
 
   Future<String> resolveAccessibleFileUrl(PmCustomerDocument doc) async {
-    if (doc.storagePath != null && doc.storagePath!.isNotEmpty) {
-      try {
-        return await client.storage
-            .from('customer-documents')
-            .createSignedUrl(doc.storagePath!, 300);
-      } catch (_) {}
-    }
-    return doc.fileUrl;
+    final resolved = await StorageUrlHelper.resolveSignedUrl(
+      client,
+      rawUrl: doc.fileUrl,
+      storagePath: doc.storagePath,
+      expiresInSeconds: 300,
+    );
+    return resolved ?? doc.fileUrl;
   }
 
   // ---------------------------------------------------------------------------

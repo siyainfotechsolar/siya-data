@@ -85,16 +85,16 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.initialProfileForTesting != null) {
+      _userProfile = widget.initialProfileForTesting;
+    }
     if (widget.initialSalesLeadsForTesting != null) {
       _salesLeads = List<PmSuryaGharRegistration>.of(widget.initialSalesLeadsForTesting!);
     }
     _loadUserProfile();
-    if (widget.initialProfileForTesting == null) {
-      _loadSummary();
-      _initMetricsRealtime();
-    }
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_isSalesPerson) return;
       final pending = ShareIntentService.consumePendingDocument();
       if (pending != null && mounted) {
         Navigator.push(
@@ -182,6 +182,9 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
     if (mounted) setState(() => _userProfile = profile);
     if (_isSalesPerson) {
       _loadSalesPersonLeads();
+    } else if (profile != null) {
+      _loadSummary();
+      _initMetricsRealtime();
     }
   }
 
@@ -477,26 +480,18 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
   }
 
   bool _canAccessModule(String module) {
-    if (_userProfile == null) return true;
-    final role = (_userProfile?['role'] as String? ?? 'staff').toLowerCase();
+    // Fail closed while profile is unloaded or missing
+    if (_userProfile == null) return false;
+    final role = (_userProfile?['role'] as String? ?? '').trim().toLowerCase();
     if (role == 'admin' || role == 'super_admin' || role == 'owner') return true;
     final permissions = _userProfile?['permissions'];
-    if (permissions != null && permissions is Map && permissions.isNotEmpty) {
+    if (permissions != null && permissions is Map) {
       final modActions = permissions[module.toLowerCase()];
       return modActions is List && modActions.isNotEmpty;
     }
-    switch (role) {
-      case 'installation_staff':
-        return module == 'installation' || module == 'customer';
-      case 'loan_staff':
-        return module == 'loan' || module == 'customer' || module == 'followup' || module == 'pm_surya_ghar';
-      case 'sales':
-        return module == 'leads' || module == 'customer' || module == 'followup' || module == 'pm_surya_ghar';
-      case 'accounts':
-        return module == 'payment' || module == 'subsidy' || module == 'customer' || module == 'pm_surya_ghar';
-      default:
-        return true;
-    }
+    final defaultPerms = UserRole.defaultPermissions(role);
+    final roleActions = defaultPerms[module.toLowerCase()];
+    return roleActions != null && roleActions.isNotEmpty;
   }
 
   String _getAppBarTitle() {

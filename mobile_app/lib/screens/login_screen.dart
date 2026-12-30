@@ -23,7 +23,7 @@ class _MobileLoginScreenState extends State<MobileLoginScreen> {
 
   static const String _prefKeyRememberPassword = 'siya_mobile_remember_password';
   static const String _prefKeySavedEmail = 'siya_mobile_saved_email';
-  static const String _prefKeySavedPassword = 'siya_mobile_saved_password';
+  static const String _prefKeyLegacyPassword = 'siya_mobile_saved_password';
 
   bool _rememberPassword = true;
   bool _isLoading = false;
@@ -39,18 +39,16 @@ class _MobileLoginScreenState extends State<MobileLoginScreen> {
   Future<void> _loadSavedCredentials() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      // Remove any legacy plaintext password that may have been persisted previously.
+      await prefs.remove(_prefKeyLegacyPassword);
       final remember = prefs.getBool(_prefKeyRememberPassword) ?? true;
       if (remember) {
         final savedEmail = prefs.getString(_prefKeySavedEmail) ?? '';
-        final savedPassword = prefs.getString(_prefKeySavedPassword) ?? '';
         if (mounted) {
           setState(() {
             _rememberPassword = true;
             if (savedEmail.isNotEmpty && _emailController.text.isEmpty) {
               _emailController.text = savedEmail;
-            }
-            if (savedPassword.isNotEmpty && _passwordController.text.isEmpty) {
-              _passwordController.text = savedPassword;
             }
           });
         }
@@ -104,17 +102,16 @@ class _MobileLoginScreenState extends State<MobileLoginScreen> {
         }
       }
 
-      // Persist or clear credentials
+      // Persist Login ID only (never store plaintext passwords on device storage)
       try {
         final prefs = await SharedPreferences.getInstance();
+        await prefs.remove(_prefKeyLegacyPassword);
         if (_rememberPassword) {
           await prefs.setBool(_prefKeyRememberPassword, true);
           await prefs.setString(_prefKeySavedEmail, input);
-          await prefs.setString(_prefKeySavedPassword, password);
         } else {
           await prefs.setBool(_prefKeyRememberPassword, false);
           await prefs.remove(_prefKeySavedEmail);
-          await prefs.remove(_prefKeySavedPassword);
         }
       } catch (_) {
         // Non-fatal
@@ -135,9 +132,9 @@ class _MobileLoginScreenState extends State<MobileLoginScreen> {
               throw Exception('Your Sub-Vendor account is blocked or inactive. Please contact Admin.');
             }
             role = 'sub_vendor';
-          } else if (role == 'sub_vendor' || role == 'vendor') {
+          } else if (role == 'sub_vendor' || role == 'vendor' || profile == null) {
             await SupabaseService.signOut();
-            throw Exception('No active Sub-Vendor profile is linked to this login.');
+            throw Exception('No active account profile is linked to this login.');
           }
         }
         if (role == 'sub_vendor' || role == 'vendor') {
@@ -473,7 +470,7 @@ class _MobileLoginScreenState extends State<MobileLoginScreen> {
                                         const SizedBox(width: 8),
                                         Flexible(
                                           child: Text(
-                                            'Remember Password',
+                                            'Remember Login ID',
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
                                               fontSize: 13,
