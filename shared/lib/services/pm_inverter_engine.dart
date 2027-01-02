@@ -156,6 +156,7 @@ class PmInverterEngine {
     final normQ = ConsumerNoNormalizer.normalize(q).toLowerCase();
     return items.where((item) {
       final nameMatch = item.customerName.toLowerCase().contains(q);
+      final mobileMatch = item.mobile.toLowerCase().contains(q);
       final cnoMatch = item.consumerNo.toLowerCase().contains(q) ||
           (normQ.isNotEmpty &&
               item.normalizedConsumerNo.toLowerCase().contains(normQ));
@@ -167,7 +168,12 @@ class PmInverterEngine {
               (item.inverterRecord?.normalizedSerialNo ?? '')
                   .toLowerCase()
                   .contains(q);
-      return nameMatch || cnoMatch || villageMatch || mfgMatch || serialMatch;
+      return nameMatch ||
+          mobileMatch ||
+          cnoMatch ||
+          villageMatch ||
+          mfgMatch ||
+          serialMatch;
     }).toList();
   }
 

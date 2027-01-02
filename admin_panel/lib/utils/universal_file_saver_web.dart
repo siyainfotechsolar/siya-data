@@ -16,6 +16,10 @@ Future<String?> saveFileUniversal({
       mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     } else if (lower.endsWith('.csv')) {
       mimeType = 'text/csv;charset=utf-8';
+    } else if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) {
+      mimeType = 'image/jpeg';
+    } else if (lower.endsWith('.png')) {
+      mimeType = 'image/png';
     }
     final blob = web.Blob(
       [bytes.toJS].toJS,

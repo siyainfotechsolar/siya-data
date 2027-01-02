@@ -200,5 +200,22 @@ void main() {
           allSheet.rows.first.map((c) => c?.value?.toString() ?? '').toList();
       expect(allHeader, containsAll(['GPS Status', 'Inverter Status', 'Manufacturer', 'Inverter Capacity (kW)', 'Inverter Serial No']));
     });
+
+    test('6. ConsumerRecord parses inverter_collection_required for Excel-only filtering', () {
+      final excelSite = ConsumerRecord.fromJson({
+        'id': 'c-ex-1',
+        'consumer_no': '096580018570',
+        'name': 'Excel Site Customer',
+        'inverter_collection_required': true,
+      });
+      final crmOnlySite = ConsumerRecord.fromJson({
+        'id': 'c-crm-1',
+        'consumer_no': '096580099999',
+        'name': 'CRM Non-Excel Customer',
+      });
+
+      expect(excelSite.inverterCollectionRequired, isTrue);
+      expect(crmOnlySite.inverterCollectionRequired, isFalse);
+    });
   });
 }

@@ -115,7 +115,7 @@ class PmInverterRepository {
     bool forSubVendor = false,
   }) async {
     const consumerCols =
-        'id, consumer_no, application_id, name, mobile, address, village_city, system_capacity, site_type, installation_status, installation_date, inverter_collection_required, updated_at';
+        'id, consumer_no, application_id, name, mobile, address, village_city, system_capacity, site_type, installation_status, installation_date, inverter_collection_required, site_latitude, site_longitude, site_gps_accuracy_meters, site_gps_source, updated_at';
 
     var consumerQuery = client
         .from('consumer_records')
@@ -264,6 +264,16 @@ class PmInverterRepository {
           installationDate: c['installation_date'] != null
               ? DateTime.tryParse(c['installation_date'].toString())
               : null,
+          siteLatitude: (c['site_latitude'] is num)
+              ? (c['site_latitude'] as num).toDouble()
+              : double.tryParse(c['site_latitude']?.toString() ?? ''),
+          siteLongitude: (c['site_longitude'] is num)
+              ? (c['site_longitude'] as num).toDouble()
+              : double.tryParse(c['site_longitude']?.toString() ?? ''),
+          siteGpsAccuracyMeters: (c['site_gps_accuracy_meters'] is num)
+              ? (c['site_gps_accuracy_meters'] as num).toDouble()
+              : double.tryParse(c['site_gps_accuracy_meters']?.toString() ?? ''),
+          siteGpsSource: c['site_gps_source']?.toString(),
           inverterRecord: invByCustomerId[id],
         ),
       );
@@ -596,6 +606,44 @@ class PmInverterRepository {
       defaultBucket: 'customer-documents',
       expiresInSeconds: expiresInSeconds,
     );
+  }
+
+  /// Saves or updates GPS coordinates for a customer site directly from
+  /// the Inverter Data / Data Collector flow using the existing RPC.
+  Future<void> saveCustomerSiteGps({
+    required String customerId,
+    required double latitude,
+    required double longitude,
+    double? accuracyMeters,
+    String source = 'gps',
+  }) async {
+    await client.rpc(
+      'save_customer_site_gps',
+      params: {
+        'p_customer_id': customerId,
+        'p_latitude': latitude,
+        'p_longitude': longitude,
+        'p_accuracy_meters': accuracyMeters,
+        'p_source': source,
+      },
+    );
+  }
+
+  /// Downloads raw JPEG bytes for [record] directly from Supabase Storage.
+  Future<Uint8List?> downloadPhotoBytes(PmInverterRecord record) async {
+    final storagePath = record.photoStoragePath.trim();
+    if (storagePath.isNotEmpty) {
+      try {
+        return await client.storage.from('customer-documents').download(storagePath);
+      } catch (_) {}
+    }
+    final parsed = StorageUrlHelper.parseStorageUrl(record.photoFileUrl);
+    if (parsed != null) {
+      try {
+        return await client.storage.from(parsed.bucket).download(parsed.path);
+      } catch (_) {}
+    }
+    return null;
   }
 
   /// Resolves signed URLs for Excel export Photo Reference column safely.

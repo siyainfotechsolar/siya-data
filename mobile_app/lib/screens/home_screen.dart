@@ -920,24 +920,28 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
 
           if (_isSalesPerson) _buildSalesPersonLeadSection(theme, cs),
 
-          if ((_userProfile?['role'] ??
-                          SupabaseService.currentUser?.userMetadata?['role'] ??
-                          '')
-                      .toString()
-                      .toLowerCase() ==
-                  'admin' ||
-              (_userProfile?['role'] ??
-                          SupabaseService.currentUser?.userMetadata?['role'] ??
-                          '')
-                      .toString()
-                      .toLowerCase() ==
-                  'super_admin' ||
-              (_userProfile?['role'] ??
-                          SupabaseService.currentUser?.userMetadata?['role'] ??
-                          '')
-                      .toString()
-                      .toLowerCase() ==
-                  'owner') ...[
+          if (!_isSalesPerson &&
+              (_canAccessModule('site_gps') ||
+                  _canAccessModule('pm_inverter') ||
+                  _canAccessModule('pm_surya_ghar') ||
+                  (_userProfile?['role'] ??
+                              SupabaseService.currentUser?.userMetadata?['role'] ??
+                              '')
+                          .toString()
+                          .toLowerCase() ==
+                      'admin' ||
+                  (_userProfile?['role'] ??
+                              SupabaseService.currentUser?.userMetadata?['role'] ??
+                              '')
+                          .toString()
+                          .toLowerCase() ==
+                      'super_admin' ||
+                  (_userProfile?['role'] ??
+                              SupabaseService.currentUser?.userMetadata?['role'] ??
+                              '')
+                          .toString()
+                          .toLowerCase() ==
+                      'owner')) ...[
             const SizedBox(height: 16),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -964,42 +968,61 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
                   padding: const EdgeInsets.all(10),
                   child: Row(
                     children: [
-                      Expanded(
-                        child: Material(
-                          color: const Color(0xFF0F766E).withValues(alpha: 0.08),
-                          borderRadius: BorderRadius.circular(10),
-                          child: InkWell(
-                            onTap: () => SafeNav.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => const AdminSalesLoginScreen(
-                                  initialRoleFilter: 'inverter_data',
-                                ),
-                              ),
-                              cooldownKey: 'quick_collector_logins',
-                            ),
+                      if ((_userProfile?['role'] ??
+                                      SupabaseService.currentUser?.userMetadata?['role'] ??
+                                      '')
+                                  .toString()
+                                  .toLowerCase() ==
+                              'admin' ||
+                          (_userProfile?['role'] ??
+                                      SupabaseService.currentUser?.userMetadata?['role'] ??
+                                      '')
+                                  .toString()
+                                  .toLowerCase() ==
+                              'super_admin' ||
+                          (_userProfile?['role'] ??
+                                      SupabaseService.currentUser?.userMetadata?['role'] ??
+                                      '')
+                                  .toString()
+                                  .toLowerCase() ==
+                              'owner') ...[
+                        Expanded(
+                          child: Material(
+                            color: const Color(0xFF0F766E).withValues(alpha: 0.08),
                             borderRadius: BorderRadius.circular(10),
-                            child: const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 10, horizontal: 10),
-                              child: Row(
-                                children: [
-                                  Icon(Icons.fact_check_rounded, color: Color(0xFF0F766E), size: 20),
-                                  SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      'Data Collector Logins',
-                                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFF0F766E)),
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
+                            child: InkWell(
+                              onTap: () => SafeNav.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const AdminSalesLoginScreen(
+                                    initialRoleFilter: 'inverter_data',
                                   ),
-                                ],
+                                ),
+                                cooldownKey: 'quick_collector_logins',
+                              ),
+                              borderRadius: BorderRadius.circular(10),
+                              child: const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 10, horizontal: 10),
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.fact_check_rounded, color: Color(0xFF0F766E), size: 20),
+                                    SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        'Data Collector Logins',
+                                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFF0F766E)),
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
+                        const SizedBox(width: 8),
+                      ],
                       Expanded(
                         child: Material(
                           color: const Color(0xFF0284C7).withValues(alpha: 0.08),
@@ -1008,7 +1031,10 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
                             onTap: () => SafeNav.push(
                               context,
                               MaterialPageRoute(
-                                builder: (_) => const AdminDataCollectorReportScreen(),
+                                builder: (_) => AdminDataCollectorReportScreen(
+                                  userRole: (_userProfile?['role'] as String?) ?? 'staff',
+                                  userProfile: _userProfile,
+                                ),
                               ),
                               cooldownKey: 'quick_collector_reports',
                             ),
@@ -1326,7 +1352,9 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
                     Divider(height: 1, indent: 58, endIndent: 16, color: cs.outlineVariant.withValues(alpha: 0.5)),
                   ],
                   if (!_isSalesPerson &&
-                      (_canAccessModule('pm_surya_ghar') || _canAccessModule('installation'))) ...[
+                      (_canAccessModule('pm_inverter') ||
+                          _canAccessModule('pm_surya_ghar') ||
+                          _canAccessModule('installation'))) ...[
                     _buildModuleTile(
                       icon: Icons.bolt_rounded,
                       iconColor: const Color(0xFF0F766E),

@@ -172,6 +172,7 @@ class ConsumerRecord {
   final DateTime? dataCollectedAt;
   final String? dataCollectorId;
   final String? dataCollectorName;
+  final bool inverterCollectionRequired;
 
   bool get isDeleted => deleted;
   bool get hasSiteGps =>
@@ -322,6 +323,7 @@ class ConsumerRecord {
     this.dataCollectedAt,
     this.dataCollectorId,
     this.dataCollectorName,
+    this.inverterCollectionRequired = false,
   });
 
   // --- Computed Normalized Keys & Priority Engine ---
@@ -630,6 +632,8 @@ class ConsumerRecord {
           : null,
       dataCollectorId: json['data_collector_id'] as String?,
       dataCollectorName: json['data_collector_name'] as String?,
+      inverterCollectionRequired:
+          json['inverter_collection_required'] as bool? ?? false,
     );
   }
 

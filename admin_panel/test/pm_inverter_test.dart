@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:siya_shared/siya_shared.dart';
 import 'package:admin_panel/screens/pm_inverter_screen.dart';
@@ -6,6 +7,25 @@ import 'package:admin_panel/widgets/pm_inverter_form_dialog.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  String? copiedClipboardText;
+
+  setUp(() {
+    copiedClipboardText = null;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        final args = call.arguments as Map<dynamic, dynamic>?;
+        copiedClipboardText = args?['text']?.toString();
+      }
+      return null;
+    });
+  });
+
+  tearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, null);
+  });
 
   final sampleItems = [
     const PmCompletedInstallationItem(
@@ -68,6 +88,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('Vishwas Patil'), findsOneWidget);
       expect(find.text('S/N: GW-778899'), findsOneWidget);
+      expect(find.text('Copy S/N'), findsOneWidget);
+      expect(find.text('Download Photo'), findsOneWidget);
+
+      await tester.tap(find.text('Copy S/N'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(copiedClipboardText, equals('GW-778899'));
+      expect(find.text('Serial Number copied: GW-778899'), findsOneWidget);
     });
 
     testWidgets('2. Viewer role hides Upload/Edit actions while keeping dashboard read access',
@@ -164,6 +192,41 @@ void main() {
       expect(find.text('Upload Inverter'), findsOneWidget);
       expect(find.text('Upload'), findsOneWidget);
       expect(find.text('Add Inverter Login'), findsNothing);
+    });
+
+    testWidgets('6. Permitted Staff with pm_inverter permission can Upload, Copy Serial & Download Photo',
+        (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PmInverterScreen(
+            userRole: 'office_staff',
+            userProfile: const {
+              'id': 'staff-1',
+              'role': 'office_staff',
+              'permissions': {
+                'pm_inverter': ['view', 'create', 'edit'],
+              },
+            },
+            initialItemsForTesting: sampleItems,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Upload Inverter'), findsOneWidget);
+      expect(find.text('Upload'), findsOneWidget);
+      expect(find.text('Add Inverter Login'), findsNothing);
+
+      await tester.tap(find.text('Completed / Updated (1)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Copy S/N'), findsOneWidget);
+      expect(find.text('Download Photo'), findsOneWidget);
+      expect(find.text('Edit'), findsOneWidget);
     });
   });
 }

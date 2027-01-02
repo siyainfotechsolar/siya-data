@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:siya_shared/siya_shared.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../services/pm_surya_ghar_service.dart';
 import '../services/push_notification_service.dart';
+import '../services/site_gps_capture_service.dart';
 import '../services/supabase_service.dart';
 import '../utils/back_navigation_helper.dart';
 import 'login_screen.dart';
@@ -37,6 +40,7 @@ class _PmInverterUploadScreenState extends State<PmInverterUploadScreen>
 
   bool _isLoading = true;
   bool _isExporting = false;
+  String? _savingGpsCustomerId;
   String? _error;
   List<PmCompletedInstallationItem> _items = [];
   List<String> _manufacturers = List<String>.of(PmInverterManufacturer.defaultList);
@@ -236,6 +240,115 @@ class _PmInverterUploadScreenState extends State<PmInverterUploadScreen>
     }
   }
 
+  Future<void> _copySerial(String serial) async {
+    final clean = serial.trim();
+    if (clean.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: clean));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Serial Number copied: $clean'),
+        backgroundColor: const Color(0xFF059669),
+      ),
+    );
+  }
+
+  Future<void> _openUrl(String url, String fallbackError) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return;
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(fallbackError), backgroundColor: Colors.red),
+      );
+    }
+  }
+
+  Future<void> _captureAndSaveGps(PmCompletedInstallationItem item) async {
+    if (_savingGpsCustomerId != null) return;
+    setState(() => _savingGpsCustomerId = item.customerId);
+    try {
+      final res = await SiteGpsCaptureService.captureLiveGps();
+      if (!mounted) return;
+      await _repo.saveCustomerSiteGps(
+        customerId: item.customerId,
+        latitude: res.latitude,
+        longitude: res.longitude,
+        accuracyMeters: res.accuracyMeters,
+        source: 'gps',
+      );
+      if (!mounted) return;
+      setState(() {
+        _items = _items
+            .map((e) => e.customerId == item.customerId
+                ? e.copyWith(
+                    siteLatitude: res.latitude,
+                    siteLongitude: res.longitude,
+                    siteGpsAccuracyMeters: res.accuracyMeters,
+                    siteGpsSource: 'gps',
+                  )
+                : e)
+            .toList();
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'GPS saved for ${item.customerName}: ${SiteGpsHelper.formatCoordinates(res.latitude, res.longitude)}',
+          ),
+          backgroundColor: const Color(0xFF059669),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('GPS save failed: ${e.toString().replaceAll("Exception: ", "")}'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _savingGpsCustomerId = null);
+    }
+  }
+
+  Future<void> _downloadPhoto(PmCompletedInstallationItem item) async {
+    final inv = item.inverterRecord;
+    if (inv == null) return;
+    try {
+      final bytes = await _repo.downloadPhotoBytes(inv);
+      if (bytes == null || bytes.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Inverter photo file not found.'),
+              backgroundColor: Colors.red,
+            ),
+          );
+        }
+        return;
+      }
+      final safeCustomer = item.customerName
+          .trim()
+          .replaceAll(RegExp(r'[^a-zA-Z0-9_-]+'), '_');
+      final safeSerial = inv.serialNumber
+          .trim()
+          .replaceAll(RegExp(r'[^a-zA-Z0-9_-]+'), '_');
+      final fileName = 'SIYA_ONE_${safeCustomer}_$safeSerial.jpg';
+      await MobilePmSuryaGharService.exportAndShareBytes(
+        bytes: bytes,
+        fileName: fileName,
+        subject: 'SIYA ONE - Inverter Photo ($fileName)',
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Photo download failed: $e'), backgroundColor: Colors.red),
+        );
+      }
+    }
+  }
+
   Future<void> _showPhotoDialog(PmCompletedInstallationItem item) async {
     final inv = item.inverterRecord;
     if (inv == null) return;
@@ -265,7 +378,17 @@ class _PmInverterUploadScreenState extends State<PmInverterUploadScreen>
               ),
             const SizedBox(height: 10),
             Text('Manufacturer: ${inv.manufacturerName}'),
-            Text('Serial Number: ${inv.serialNumber}'),
+            Row(
+              children: [
+                Expanded(child: Text('Serial Number: ${inv.serialNumber}')),
+                IconButton(
+                  tooltip: 'Copy Serial No',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _copySerial(inv.serialNumber),
+                  icon: const Icon(Icons.copy_rounded, size: 17),
+                ),
+              ],
+            ),
             Text('Consumer No: ${item.normalizedConsumerNo}'),
             Text('Village: ${item.displayVillage}'),
             if (inv.uploadedByName != null && inv.uploadedByName!.trim().isNotEmpty)
@@ -273,6 +396,11 @@ class _PmInverterUploadScreenState extends State<PmInverterUploadScreen>
           ],
         ),
         actions: [
+          TextButton.icon(
+            onPressed: () => _downloadPhoto(item),
+            icon: const Icon(Icons.download_rounded, size: 16),
+            label: const Text('Download Photo'),
+          ),
           if (_canEdit)
             TextButton(
               onPressed: () {
@@ -507,6 +635,9 @@ class _PmInverterUploadScreenState extends State<PmInverterUploadScreen>
         itemBuilder: (_, idx) {
           final item = list[idx];
           final inv = item.inverterRecord;
+          final mobile = item.mobile.trim();
+          final dialUrl = SiteGpsHelper.buildPhoneDialUrl(mobile);
+          final isSavingThisGps = _savingGpsCustomerId == item.customerId;
           return Card(
             elevation: 0,
             margin: const EdgeInsets.only(bottom: 10),
@@ -563,15 +694,83 @@ class _PmInverterUploadScreenState extends State<PmInverterUploadScreen>
                       '${_isSubVendor && item.installationStatus.isNotEmpty ? " • ${item.installationStatus}" : ""}',
                       style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant),
                     ),
+                    if (mobile.isNotEmpty) ...[
+                      const SizedBox(height: 5),
+                      Row(
+                        children: [
+                          Text(
+                            'Mobile: $mobile',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          if (dialUrl != null) ...[
+                            const SizedBox(width: 8),
+                            InkWell(
+                              onTap: () => _openUrl(dialUrl, 'Unable to open phone dialer.'),
+                              borderRadius: BorderRadius.circular(999),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFECFDF5),
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(color: const Color(0xFF059669)),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.call_rounded, size: 13, color: Color(0xFF059669)),
+                                    SizedBox(width: 4),
+                                    Text(
+                                      'Call',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: Color(0xFF059669),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ],
+                    if (item.hasSiteGps) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'GPS: ${SiteGpsHelper.formatCoordinates(item.siteLatitude!, item.siteLongitude!)} '
+                        '(${SiteGpsHelper.accuracyQualityLabel(item.siteGpsAccuracyMeters, source: item.siteGpsSource)})',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF0284C7),
+                        ),
+                      ),
+                    ],
                     if (inv != null) ...[
                       const SizedBox(height: 6),
-                      Text(
-                        '${inv.manufacturerName} • S/N: ${inv.serialNumber}',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13,
-                          color: Color(0xFF0F766E),
-                        ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${inv.manufacturerName} • S/N: ${inv.serialNumber}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                                color: Color(0xFF0F766E),
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Copy Serial No',
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () => _copySerial(inv.serialNumber),
+                            icon: const Icon(Icons.copy_rounded, size: 17, color: Color(0xFF0F2D69)),
+                          ),
+                        ],
                       ),
                       if (inv.updatedAt != null)
                         Text(
@@ -580,17 +779,60 @@ class _PmInverterUploadScreenState extends State<PmInverterUploadScreen>
                           style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
                         ),
                     ],
-                    if (_canEdit || inv != null) ...[
+                    if (_canEdit || inv != null || item.hasSiteGps) ...[
                       const SizedBox(height: 8),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        alignment: WrapAlignment.end,
                         children: [
-                          if (inv != null)
+                          if (_canEdit)
+                            OutlinedButton.icon(
+                              onPressed: isSavingThisGps ? null : () => _captureAndSaveGps(item),
+                              icon: isSavingThisGps
+                                  ? const SizedBox(
+                                      width: 14,
+                                      height: 14,
+                                      child: CircularProgressIndicator(strokeWidth: 2),
+                                    )
+                                  : Icon(
+                                      item.hasSiteGps
+                                          ? Icons.edit_location_alt_outlined
+                                          : Icons.add_location_alt_rounded,
+                                      size: 16,
+                                    ),
+                              label: Text(
+                                isSavingThisGps
+                                    ? 'Capturing...'
+                                    : (item.hasSiteGps ? 'Update GPS' : 'Add GPS'),
+                              ),
+                            ),
+                          if (item.hasSiteGps)
+                            TextButton.icon(
+                              onPressed: () => _openUrl(
+                                item.googleMapsNavigateUrl!,
+                                'Unable to launch Google Maps.',
+                              ),
+                              icon: const Icon(Icons.directions_rounded, size: 16),
+                              label: const Text('Navigate'),
+                            ),
+                          if (inv != null) ...[
+                            TextButton.icon(
+                              onPressed: () => _copySerial(inv.serialNumber),
+                              icon: const Icon(Icons.copy_rounded, size: 15),
+                              label: const Text('Copy S/N'),
+                            ),
+                            TextButton.icon(
+                              onPressed: () => _downloadPhoto(item),
+                              icon: const Icon(Icons.download_rounded, size: 16),
+                              label: const Text('Download Photo'),
+                            ),
                             TextButton.icon(
                               onPressed: () => _showPhotoDialog(item),
                               icon: const Icon(Icons.photo_outlined, size: 16),
                               label: const Text('Preview Photo'),
                             ),
+                          ],
                           if (_canEdit)
                             FilledButton.tonalIcon(
                               onPressed: () => _openForm(item),

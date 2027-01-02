@@ -198,14 +198,19 @@ class DataCollectorRepository {
     }
   }
 
-  Future<List<ConsumerRecord>> _fetchEnrichedConsumerRecords() async {
+  Future<List<ConsumerRecord>> _fetchEnrichedConsumerRecords({
+    bool onlyExcelSheetCustomers = true,
+  }) async {
+    var consumerQuery = client
+        .from('consumer_records')
+        .select(_consumerCols)
+        .eq('deleted', false)
+        .eq('is_merged', false);
+    if (onlyExcelSheetCustomers) {
+      consumerQuery = consumerQuery.eq('inverter_collection_required', true);
+    }
     final results = await Future.wait<dynamic>([
-      client
-          .from('consumer_records')
-          .select(_consumerCols)
-          .eq('deleted', false)
-          .eq('is_merged', false)
-          .order('name', ascending: true),
+      consumerQuery.order('name', ascending: true),
       client
           .from('pm_surya_ghar_registrations')
           .select('customer_id, consumer_no, village_name, system_capacity')
@@ -357,14 +362,16 @@ class DataCollectorRepository {
     String? existingCustomerId,
     String? systemCapacity,
   }) async {
-    final err = DataCollectorEngine.validateSiteEntry(
-      name: name,
-      mobile: mobile,
-      consumerNo: consumerNo,
-      villageId: villageId,
-    );
-    if (err != null) {
-      throw Exception(err);
+    if (existingCustomerId == null || existingCustomerId.trim().isEmpty) {
+      final err = DataCollectorEngine.validateSiteEntry(
+        name: name,
+        mobile: mobile,
+        consumerNo: consumerNo,
+        villageId: villageId,
+      );
+      if (err != null) {
+        throw Exception(err);
+      }
     }
 
     final rpcResult = await client.rpc(

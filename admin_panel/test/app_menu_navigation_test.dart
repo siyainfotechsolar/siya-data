@@ -197,8 +197,42 @@ void main() {
 
       expect(find.byType(NavigationRail), findsNothing);
       expect(find.text('SIYA ONE — Data Collector Dashboard'), findsOneWidget);
-      expect(find.textContaining('Site GPS Location ('), findsNothing);
+      expect(find.textContaining('Site Collection & GPS ('), findsNothing);
       expect(find.textContaining('Inverter Data ('), findsOneWidget);
+    });
+
+    testWidgets('6. Office Staff granted pm_inverter & site_gps permissions sees Data Collector & Inverter menus',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: AdminDashboardScreen(
+            initialProfileForTesting: {
+              'id': 'staff-perm-1',
+              'full_name': 'Permitted Staff',
+              'email': 'staff1@siyasolar.com',
+              'role': 'office_staff',
+              'is_active': true,
+              'permissions': {
+                'pm_inverter': ['view', 'create', 'edit'],
+                'site_gps': ['view'],
+              },
+            },
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('Inverter Data'), findsOneWidget);
+      expect(find.text('Data Collector & Villages'), findsOneWidget);
+      expect(find.text('Users & Permissions'), findsNothing);
     });
   });
 }

@@ -93,6 +93,8 @@ class _DataCollectorSiteFormScreenState
   PmInverterRepository get _invRepo =>
       PmInverterRepository(SupabaseService.client);
 
+  bool get _isExistingCustomer => widget.existingCustomer != null;
+
   @override
   void initState() {
     super.initState();
@@ -458,23 +460,25 @@ class _DataCollectorSiteFormScreenState
     });
     if (!_formKey.currentState!.validate()) return;
 
-    if (_selectedVillageId == null || _selectedVillageId!.isEmpty) {
+    if (!_isExistingCustomer &&
+        (_selectedVillageId == null || _selectedVillageId!.isEmpty)) {
       setState(() => _formError = 'Please select an assigned Village.');
       return;
     }
 
-    // 1. Duplicate Consumer Number check locally first
-    final localDup = DataCollectorEngine.findDuplicateByConsumerNo(
-      widget.knownRecords,
-      _consumerNoCtrl.text.trim(),
-      excludeCustomerId: widget.existingCustomer?.id,
-    );
-    if (localDup != null) {
-      setState(() {
-        _duplicateCustomerError =
-            'Duplicate blocked: Consumer Number already belongs to ${localDup.name}.';
-      });
-      return;
+    // 1. Duplicate Consumer Number check locally first (only for new customers)
+    if (!_isExistingCustomer) {
+      final localDup = DataCollectorEngine.findDuplicateByConsumerNo(
+        widget.knownRecords,
+        _consumerNoCtrl.text.trim(),
+      );
+      if (localDup != null) {
+        setState(() {
+          _duplicateCustomerError =
+              'Duplicate blocked: Consumer Number already belongs to ${localDup.name}.';
+        });
+        return;
+      }
     }
 
     // 2. Validate GPS if any coordinate typed
@@ -516,19 +520,20 @@ class _DataCollectorSiteFormScreenState
 
     setState(() => _saving = true);
     try {
-      // Remote duplicate consumer check
-      final remoteDup = await _dcRepo.checkDuplicateConsumerNo(
-        _consumerNoCtrl.text.trim(),
-        excludeCustomerId: widget.existingCustomer?.id,
-      );
-      if (remoteDup != null) {
-        if (!mounted) return;
-        setState(() {
-          _saving = false;
-          _duplicateCustomerError =
-              'Duplicate blocked: Consumer Number already belongs to ${remoteDup.name}.';
-        });
-        return;
+      // Remote duplicate consumer check for newly added customers only
+      if (!_isExistingCustomer) {
+        final remoteDup = await _dcRepo.checkDuplicateConsumerNo(
+          _consumerNoCtrl.text.trim(),
+        );
+        if (remoteDup != null) {
+          if (!mounted) return;
+          setState(() {
+            _saving = false;
+            _duplicateCustomerError =
+                'Duplicate blocked: Consumer Number already belongs to ${remoteDup.name}.';
+          });
+          return;
+        }
       }
 
       if (saveInverter) {
@@ -676,37 +681,71 @@ class _DataCollectorSiteFormScreenState
 
             // SECTION 1: CUSTOMER DETAILS
             _sectionCard(
-              title: '1. Customer Details',
-              icon: Icons.person_pin_circle_rounded,
+              title: _isExistingCustomer
+                  ? '1. Customer Details (Locked — Read Only)'
+                  : '1. Customer Details',
+              icon: _isExistingCustomer ? Icons.lock_outline_rounded : Icons.person_pin_circle_rounded,
               accent: _navy,
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (_isExistingCustomer) ...[
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF1F5F9),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.blueGrey.shade200),
+                      ),
+                      child: const Row(
+                        children: [
+                          Icon(Icons.lock_rounded, size: 16, color: Color(0xFF475569)),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Existing customer details cannot be modified. Collect GPS and Inverter data below.',
+                              style: TextStyle(fontSize: 11.5, color: Color(0xFF334155), fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   DropdownButtonFormField<String>(
                     initialValue: _selectedVillageId,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'Village *',
-                      prefixIcon: Icon(Icons.location_city_outlined),
-                      border: OutlineInputBorder(),
+                      prefixIcon: const Icon(Icons.location_city_outlined),
+                      border: const OutlineInputBorder(),
+                      filled: _isExistingCustomer,
+                      fillColor: _isExistingCustomer ? const Color(0xFFF8FAFC) : null,
                     ),
                     items: widget.villages
                         .map((v) => DropdownMenuItem(value: v.id, child: Text(v.name)))
                         .toList(),
-                    onChanged: _saving
+                    onChanged: (_saving || _isExistingCustomer)
                         ? null
                         : (v) => setState(() => _selectedVillageId = v),
-                    validator: (v) =>
-                        (v == null || v.isEmpty) ? 'Village is required' : null,
+                    validator: (v) => _isExistingCustomer
+                        ? null
+                        : ((v == null || v.isEmpty) ? 'Village is required' : null),
                   ),
                   const SizedBox(height: 10),
                   TextFormField(
                     controller: _nameCtrl,
-                    decoration: const InputDecoration(
+                    readOnly: _isExistingCustomer,
+                    enabled: !_isExistingCustomer,
+                    decoration: InputDecoration(
                       labelText: 'Customer Name *',
-                      prefixIcon: Icon(Icons.person_outline),
-                      border: OutlineInputBorder(),
+                      prefixIcon: const Icon(Icons.person_outline),
+                      border: const OutlineInputBorder(),
+                      filled: _isExistingCustomer,
+                      fillColor: _isExistingCustomer ? const Color(0xFFF8FAFC) : null,
                     ),
-                    validator: (v) =>
-                        (v == null || v.trim().isEmpty) ? 'Required' : null,
+                    validator: (v) => _isExistingCustomer
+                        ? null
+                        : ((v == null || v.trim().isEmpty) ? 'Required' : null),
                   ),
                   const SizedBox(height: 10),
                   Row(
@@ -715,14 +754,19 @@ class _DataCollectorSiteFormScreenState
                       Expanded(
                         child: TextFormField(
                           controller: _mobileCtrl,
+                          readOnly: _isExistingCustomer,
+                          enabled: !_isExistingCustomer,
                           keyboardType: TextInputType.phone,
                           onChanged: (_) => setState(() {}),
-                          decoration: const InputDecoration(
+                          decoration: InputDecoration(
                             labelText: 'Mobile Number *',
-                            prefixIcon: Icon(Icons.phone_outlined),
-                            border: OutlineInputBorder(),
+                            prefixIcon: const Icon(Icons.phone_outlined),
+                            border: const OutlineInputBorder(),
+                            filled: _isExistingCustomer,
+                            fillColor: _isExistingCustomer ? const Color(0xFFF8FAFC) : null,
                           ),
                           validator: (v) {
+                            if (_isExistingCustomer) return null;
                             final d = (v ?? '').replaceAll(RegExp(r'[^0-9]'), '');
                             return d.length < 10 ? 'Enter 10-digit mobile' : null;
                           },
@@ -748,24 +792,33 @@ class _DataCollectorSiteFormScreenState
                   const SizedBox(height: 10),
                   TextFormField(
                     controller: _consumerNoCtrl,
-                    decoration: const InputDecoration(
+                    readOnly: _isExistingCustomer,
+                    enabled: !_isExistingCustomer,
+                    decoration: InputDecoration(
                       labelText: 'Consumer Number *',
-                      prefixIcon: Icon(Icons.confirmation_number_outlined),
-                      border: OutlineInputBorder(),
+                      prefixIcon: const Icon(Icons.confirmation_number_outlined),
+                      border: const OutlineInputBorder(),
+                      filled: _isExistingCustomer,
+                      fillColor: _isExistingCustomer ? const Color(0xFFF8FAFC) : null,
                     ),
-                    validator: (v) =>
-                        ConsumerNoNormalizer.normalize(v).isEmpty
+                    validator: (v) => _isExistingCustomer
+                        ? null
+                        : (ConsumerNoNormalizer.normalize(v).isEmpty
                             ? 'Required'
-                            : null,
+                            : null),
                   ),
                   const SizedBox(height: 10),
                   TextFormField(
                     controller: _addressCtrl,
+                    readOnly: _isExistingCustomer,
+                    enabled: !_isExistingCustomer,
                     maxLines: 2,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'Site Address',
-                      prefixIcon: Icon(Icons.home_work_outlined),
-                      border: OutlineInputBorder(),
+                      prefixIcon: const Icon(Icons.home_work_outlined),
+                      border: const OutlineInputBorder(),
+                      filled: _isExistingCustomer,
+                      fillColor: _isExistingCustomer ? const Color(0xFFF8FAFC) : null,
                     ),
                   ),
                 ],

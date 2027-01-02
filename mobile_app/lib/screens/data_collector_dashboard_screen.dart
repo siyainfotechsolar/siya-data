@@ -1132,52 +1132,161 @@ class _DataCollectorDashboardScreenState
           final item = items[idx];
           final inv = item.inverterRecord;
           final isDone = inv != null;
+          final gpsRec = _gpsRecords
+              .where((r) => r.id == item.customerId)
+              .firstOrNull;
+          final hasGps = (gpsRec?.hasSiteGps ?? false) || item.hasSiteGps;
+          final mobile = item.mobile.trim().isNotEmpty
+              ? item.mobile.trim()
+              : (gpsRec?.mobile?.trim() ?? '');
+          final dialUrl = SiteGpsHelper.buildPhoneDialUrl(mobile);
           return Card(
             margin: const EdgeInsets.only(bottom: 8),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            child: ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              leading: CircleAvatar(
-                backgroundColor:
-                    isDone ? _emerald.withValues(alpha: 0.14) : _amber.withValues(alpha: 0.15),
-                child: Icon(
-                  isDone ? Icons.verified_rounded : Icons.qr_code_scanner_rounded,
-                  color: isDone ? _emerald : _amber,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: _canEditInverter ? () => _openInverterForm(item) : null,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 18,
+                          backgroundColor: isDone
+                              ? _emerald.withValues(alpha: 0.14)
+                              : _amber.withValues(alpha: 0.15),
+                          child: Icon(
+                            isDone ? Icons.verified_rounded : Icons.qr_code_scanner_rounded,
+                            size: 18,
+                            color: isDone ? _emerald : _amber,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item.customerName,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 14.5,
+                                  color: _navy,
+                                ),
+                              ),
+                              Text(
+                                'C.No: ${item.normalizedConsumerNo} • ${item.displayVillage}'
+                                '${item.systemCapacity.isNotEmpty ? " • ${item.systemCapacity}" : ""}',
+                                style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        _pill(hasGps ? 'GPS Completed' : 'GPS Pending', done: hasGps),
+                        _pill(isDone ? 'Inverter Completed' : 'Inverter Pending', done: isDone),
+                      ],
+                    ),
+                    if (mobile.isNotEmpty) ...[
+                      const SizedBox(height: 5),
+                      Row(
+                        children: [
+                          Text(
+                            'Mobile: $mobile',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.grey.shade800,
+                            ),
+                          ),
+                          if (dialUrl != null) ...[
+                            const SizedBox(width: 8),
+                            InkWell(
+                              onTap: () => _openUrl(dialUrl, 'Unable to open phone dialer.'),
+                              borderRadius: BorderRadius.circular(999),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFECFDF5),
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(color: _emerald),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.call, size: 13, color: _emerald),
+                                    SizedBox(width: 4),
+                                    Text(
+                                      'Call',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: _emerald,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ],
+                    if (isDone) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        '${inv.manufacturerName} • S/N: ${inv.serialNumber}',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: _emerald,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        if (_canEditGps && gpsRec != null)
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            onPressed: () => _openGpsSheet(gpsRec),
+                            icon: Icon(
+                              hasGps ? Icons.edit_location_alt : Icons.add_location_alt_rounded,
+                              size: 16,
+                            ),
+                            label: Text(hasGps ? 'Update GPS' : 'Add GPS'),
+                          ),
+                        if (_canEditInverter)
+                          FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: isDone ? _navy : _emerald,
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            onPressed: () => _openInverterForm(item),
+                            icon: Icon(
+                              isDone ? Icons.edit_outlined : Icons.upload_rounded,
+                              size: 16,
+                            ),
+                            label: Text(isDone ? 'Edit Inverter' : 'Upload Inverter'),
+                          ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
-              title: Text(
-                item.customerName,
-                style: const TextStyle(fontWeight: FontWeight.w700, color: _navy),
-              ),
-              subtitle: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('C.No: ${item.normalizedConsumerNo} • ${item.displayVillage}'),
-                  if (item.systemCapacity.isNotEmpty) Text('Capacity: ${item.systemCapacity}'),
-                  if (isDone)
-                    Text(
-                      '${inv.manufacturerName} • S/N: ${inv.serialNumber}',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        color: _emerald,
-                      ),
-                    ),
-                ],
-              ),
-              trailing: _canEditInverter
-                  ? FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: isDone ? _navy : _emerald,
-                        visualDensity: VisualDensity.compact,
-                      ),
-                      onPressed: () => _openInverterForm(item),
-                      child: Text(isDone ? 'Edit' : 'Upload'),
-                    )
-                  : Chip(
-                      label: Text(isDone ? 'Saved' : 'Pending', style: const TextStyle(fontSize: 11)),
-                      visualDensity: VisualDensity.compact,
-                    ),
-              onTap: _canEditInverter ? () => _openInverterForm(item) : null,
             ),
           );
         },

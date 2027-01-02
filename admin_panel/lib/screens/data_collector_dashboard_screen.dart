@@ -301,18 +301,25 @@ class _DataCollectorWebDashboardScreenState
                         ),
                         child: Text(dialogError!, style: const TextStyle(color: Colors.red, fontSize: 12.5)),
                       ),
-                    const Text('1. Customer Details', style: TextStyle(fontWeight: FontWeight.w800, color: _navy)),
+                    Text(
+                      existing == null
+                          ? '1. Customer Details'
+                          : '1. Customer Details (Locked — Read Only)',
+                      style: const TextStyle(fontWeight: FontWeight.w800, color: _navy),
+                    ),
                     const SizedBox(height: 8),
                     DropdownButtonFormField<String>(
                       initialValue: villageId,
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         labelText: 'Assigned Village *',
-                        border: OutlineInputBorder(),
+                        border: const OutlineInputBorder(),
+                        filled: existing != null,
+                        fillColor: existing != null ? const Color(0xFFF8FAFC) : null,
                       ),
                       items: _assignedVillages
                           .map((v) => DropdownMenuItem(value: v.id, child: Text(v.name)))
                           .toList(),
-                      onChanged: saving
+                      onChanged: (saving || existing != null)
                           ? null
                           : (v) {
                               if (v != null) setS(() => villageId = v);
@@ -321,12 +328,17 @@ class _DataCollectorWebDashboardScreenState
                     const SizedBox(height: 10),
                     TextFormField(
                       controller: nameCtrl,
-                      decoration: const InputDecoration(
+                      readOnly: existing != null,
+                      enabled: existing == null,
+                      decoration: InputDecoration(
                         labelText: 'Customer Name *',
-                        border: OutlineInputBorder(),
+                        border: const OutlineInputBorder(),
+                        filled: existing != null,
+                        fillColor: existing != null ? const Color(0xFFF8FAFC) : null,
                       ),
-                      validator: (v) =>
-                          (v == null || v.trim().isEmpty) ? 'Required' : null,
+                      validator: (v) => existing != null
+                          ? null
+                          : ((v == null || v.trim().isEmpty) ? 'Required' : null),
                     ),
                     const SizedBox(height: 10),
                     Row(
@@ -334,12 +346,17 @@ class _DataCollectorWebDashboardScreenState
                         Expanded(
                           child: TextFormField(
                             controller: mobileCtrl,
+                            readOnly: existing != null,
+                            enabled: existing == null,
                             keyboardType: TextInputType.phone,
-                            decoration: const InputDecoration(
+                            decoration: InputDecoration(
                               labelText: 'Mobile Number *',
-                              border: OutlineInputBorder(),
+                              border: const OutlineInputBorder(),
+                              filled: existing != null,
+                              fillColor: existing != null ? const Color(0xFFF8FAFC) : null,
                             ),
                             validator: (v) {
+                              if (existing != null) return null;
                               final d = (v ?? '').replaceAll(RegExp(r'[^0-9]'), '');
                               return d.length < 10 ? 'Enter valid 10-digit mobile' : null;
                             },
@@ -349,12 +366,17 @@ class _DataCollectorWebDashboardScreenState
                         Expanded(
                           child: TextFormField(
                             controller: cnoCtrl,
-                            decoration: const InputDecoration(
+                            readOnly: existing != null,
+                            enabled: existing == null,
+                            decoration: InputDecoration(
                               labelText: 'Consumer Number *',
-                              border: OutlineInputBorder(),
+                              border: const OutlineInputBorder(),
+                              filled: existing != null,
+                              fillColor: existing != null ? const Color(0xFFF8FAFC) : null,
                             ),
-                            validator: (v) =>
-                                ConsumerNoNormalizer.normalize(v).isEmpty ? 'Required' : null,
+                            validator: (v) => existing != null
+                                ? null
+                                : (ConsumerNoNormalizer.normalize(v).isEmpty ? 'Required' : null),
                           ),
                         ),
                       ],
@@ -362,10 +384,14 @@ class _DataCollectorWebDashboardScreenState
                     const SizedBox(height: 10),
                     TextFormField(
                       controller: addressCtrl,
+                      readOnly: existing != null,
+                      enabled: existing == null,
                       maxLines: 2,
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         labelText: 'Site Address',
-                        border: OutlineInputBorder(),
+                        border: const OutlineInputBorder(),
+                        filled: existing != null,
+                        fillColor: existing != null ? const Color(0xFFF8FAFC) : null,
                       ),
                     ),
                     const SizedBox(height: 14),

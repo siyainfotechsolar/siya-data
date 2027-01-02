@@ -133,6 +133,20 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     // Check granular permissions from profile if available (empty {} = No Access)
     final perms = _userProfile?['permissions'];
     if (perms != null && perms is Map) {
+      if (item.id == 'pm_inverter') {
+        for (final key in const ['pm_inverter', 'pm_surya_ghar', 'installation']) {
+          final list = perms[key];
+          if (list is List && list.isNotEmpty) return true;
+        }
+        return false;
+      }
+      if (item.id == 'data_collector_hub') {
+        for (final key in const ['site_gps', 'pm_inverter', 'pm_surya_ghar']) {
+          final list = perms[key];
+          if (list is List && list.isNotEmpty) return true;
+        }
+        return false;
+      }
       final actions = perms[item.moduleKey];
       if (actions is List) {
         return actions.isNotEmpty;
@@ -142,6 +156,16 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
     // Default role-based fallback only when no custom permissions are configured
     final defaultPerms = UserRole.defaultPermissions(roleLower);
+    if (item.id == 'pm_inverter') {
+      return (defaultPerms['pm_inverter']?.isNotEmpty ?? false) ||
+          (defaultPerms['pm_surya_ghar']?.isNotEmpty ?? false) ||
+          (defaultPerms['installation']?.isNotEmpty ?? false);
+    }
+    if (item.id == 'data_collector_hub') {
+      return (defaultPerms['site_gps']?.isNotEmpty ?? false) ||
+          (defaultPerms['pm_inverter']?.isNotEmpty ?? false) ||
+          (defaultPerms['pm_surya_ghar']?.isNotEmpty ?? false);
+    }
     final roleActions = defaultPerms[item.moduleKey];
     return roleActions != null && roleActions.isNotEmpty;
   }
@@ -883,7 +907,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           userProfile: _userProfile,
         );
       case 'data_collector_hub':
-        return const AdminDataCollectorHubScreen();
+        return AdminDataCollectorHubScreen(
+          userRole: _userRole,
+          userProfile: _userProfile,
+        );
       case 'history':
         return const HistoryScreen();
       case 'audit':

@@ -1,16 +1,16 @@
 {
   "platform": "android",
   "package_name": "com.siyainfotech.mobile_app",
-  "latest_version_name": "1.0.74",
-  "latest_version_code": 75,
-  "minimum_supported_version_code": 75,
+  "latest_version_name": "1.0.75",
+  "latest_version_code": 76,
+  "minimum_supported_version_code": 76,
   "update_enabled": true,
   "update_type": "mandatory",
-  "update_title": "Mandatory SIYA ONE Update (v1.0.74)",
-  "update_message": "Update to SIYA ONE v1.0.74 for prominent Admin Data Collector & Village shortcuts right on the Home screen and assigned villages active on Data Collector login.",
-  "release_notes": "• Admin Home Quick Card: Prominent Data Collector Logins & Site Data / Villages shortcuts right on Home screen\n• Data Collector Login (data01): Pre-assigned all 9 active Betawad branch villages for immediate Combined GPS & Inverter collection\n• Combined Form & Separate Tracking: Collect Customer, GPS & Inverter Data in one screen with separate GPS Completed/Pending & Inverter Completed/Pending status",
-  "apk_download_url": "https://raw.githubusercontent.com/siyainfotechsolar/siya-data/main/docs/siya-solar-v1.0.74.apk",
-  "apk_sha256_checksum": "0f5c8bd012f9b45a471df31a59e8bded23e5f045074c11e27886b3277897f6c8",
-  "apk_file_size": 80398487,
-  "updated_at": "2027-01-02T14:00:00+05:30"
+  "update_title": "Mandatory SIYA ONE Update (v1.0.75)",
+  "update_message": "Update to SIYA ONE v1.0.75 for Excel-only Data Collection (287 sites), locked existing customer profiles, Add GPS + Customer Call inside Upload Inverter Data, and Copy S/N + Download Photo across Admin & permitted Staff.",
+  "release_notes": "• Excel-Only Data Collection (287 Sites): Shows only Excel-sheet customers across Data Collector & Village Reports with actual Pending/Total counts\n• Locked Customer Details: Protects existing customer Name, Mobile, Consumer No & Village while capturing GPS & Inverter Data\n• Upload Inverter Data + GPS & Call: Add/Update GPS location & Call Customer directly inside Inverter Upload\n• Admin & Staff Controls: Copy Serial No, Download Inverter Photo (JPEG), and Staff permission support",
+  "apk_download_url": "https://raw.githubusercontent.com/siyainfotechsolar/siya-data/main/docs/siya-solar-v1.0.75.apk",
+  "apk_sha256_checksum": "4da4b82071b78fef36f53717d663fb3ef008a46cb01a90bd77b8dccfda002d31",
+  "apk_file_size": 80513211,
+  "updated_at": "2027-01-02T15:11:00+05:30"
 }

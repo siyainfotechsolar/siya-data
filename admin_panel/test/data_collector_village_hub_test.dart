@@ -109,10 +109,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Tab 1: All Site Data with GPS + Inverter + Direct Call
+      // Tab 1: All Site Data with GPS + Inverter + Direct Call + Copy Serial + Download Photo
       expect(find.text('SIYA ONE — Data Collector & Village Management'), findsOneWidget);
       expect(find.text('Shankarrao Pawar'), findsOneWidget);
       expect(find.text('Polycab (5 kW) • PC-7788'), findsOneWidget);
+      expect(find.byIcon(Icons.copy_rounded), findsOneWidget);
+      expect(find.byTooltip('Download Inverter Photo'), findsOneWidget);
       expect(find.text('Inverter Pending'), findsOneWidget);
       expect(find.byIcon(Icons.call), findsNWidgets(2));
 

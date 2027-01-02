@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:siya_shared/siya_shared.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -174,6 +175,74 @@ class _PmInverterScreenState extends State<PmInverterScreen>
     }
   }
 
+  bool _downloadingPhoto = false;
+
+  Future<void> _copySerial(String serial) async {
+    final clean = serial.trim();
+    if (clean.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: clean));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Serial Number copied: $clean'),
+        backgroundColor: const Color(0xFF059669),
+      ),
+    );
+  }
+
+  Future<void> _downloadPhoto(PmCompletedInstallationItem item) async {
+    final inv = item.inverterRecord;
+    if (inv == null || _downloadingPhoto) return;
+    setState(() => _downloadingPhoto = true);
+    try {
+      final bytes = await _repo.downloadPhotoBytes(inv);
+      if (bytes == null || bytes.isEmpty) {
+        final url = await _repo.resolvePhotoSignedUrl(inv);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                url != null
+                    ? 'Direct download unavailable; open photo preview to save.'
+                    : 'Inverter photo file not found.',
+              ),
+              backgroundColor: Colors.orange.shade800,
+            ),
+          );
+        }
+        return;
+      }
+      final safeCustomer = item.customerName
+          .trim()
+          .replaceAll(RegExp(r'[^a-zA-Z0-9_-]+'), '_');
+      final safeSerial = inv.serialNumber
+          .trim()
+          .replaceAll(RegExp(r'[^a-zA-Z0-9_-]+'), '_');
+      final fileName = 'SIYA_ONE_${safeCustomer}_$safeSerial.jpg';
+      await PmSuryaGharService.exportBytes(
+        bytes: bytes,
+        fileName: fileName,
+        dialogTitle: 'Download Inverter Photo ($fileName)',
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Inverter photo downloaded: $fileName'),
+            backgroundColor: const Color(0xFF059669),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Photo download failed: $e'), backgroundColor: Colors.red),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _downloadingPhoto = false);
+    }
+  }
+
   Future<void> _openPhotoPreview(PmCompletedInstallationItem item) async {
     final inv = item.inverterRecord;
     if (inv == null) return;
@@ -212,6 +281,21 @@ class _PmInverterScreenState extends State<PmInverterScreen>
                   child: Text('No JPEG preview URL available.'),
                 ),
               const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Serial No: ${inv.serialNumber}',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => _copySerial(inv.serialNumber),
+                    icon: const Icon(Icons.copy_rounded, size: 16),
+                    label: const Text('Copy Serial'),
+                  ),
+                ],
+              ),
               Text('Consumer No: ${item.normalizedConsumerNo} • Village: ${item.displayVillage}'),
               Text('Photo File: ${inv.photoFileName}'),
               if (inv.uploadedByName != null && inv.uploadedByName!.trim().isNotEmpty)
@@ -220,6 +304,11 @@ class _PmInverterScreenState extends State<PmInverterScreen>
           ),
         ),
         actions: [
+          OutlinedButton.icon(
+            onPressed: () => _downloadPhoto(item),
+            icon: const Icon(Icons.download_rounded, size: 16),
+            label: const Text('Download Photo'),
+          ),
           if (_canEdit)
             TextButton.icon(
               onPressed: () {
@@ -537,7 +626,9 @@ class _PmInverterScreenState extends State<PmInverterScreen>
                   const SizedBox(height: 3),
                   Text(
                     'Village: ${item.displayVillage}'
-                    '${item.systemCapacity.isNotEmpty ? " • Capacity: ${item.systemCapacity}" : ""}',
+                    '${item.systemCapacity.isNotEmpty ? " • Capacity: ${item.systemCapacity}" : ""}'
+                    '${item.mobile.trim().isNotEmpty ? " • Mobile: ${item.mobile.trim()}" : ""}'
+                    '${item.hasSiteGps ? " • GPS: ${SiteGpsHelper.formatCoordinates(item.siteLatitude!, item.siteLongitude!)}" : " • GPS: Pending"}',
                   ),
                   if (inv != null) ...[
                     const SizedBox(height: 4),
@@ -549,9 +640,12 @@ class _PmInverterScreenState extends State<PmInverterScreen>
                           label: Text(inv.manufacturerName),
                           visualDensity: VisualDensity.compact,
                         ),
-                        Chip(
+                        ActionChip(
+                          avatar: const Icon(Icons.copy_rounded, size: 14),
+                          tooltip: 'Copy Inverter Serial Number',
                           label: Text('S/N: ${inv.serialNumber}'),
                           visualDensity: VisualDensity.compact,
+                          onPressed: () => _copySerial(inv.serialNumber),
                         ),
                         if (inv.updatedAt != null)
                           Text(
@@ -567,12 +661,23 @@ class _PmInverterScreenState extends State<PmInverterScreen>
               trailing: Wrap(
                 spacing: 8,
                 children: [
-                  if (inv != null)
+                  if (inv != null) ...[
+                    OutlinedButton.icon(
+                      onPressed: () => _copySerial(inv.serialNumber),
+                      icon: const Icon(Icons.copy_rounded, size: 15),
+                      label: const Text('Copy S/N'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => _downloadPhoto(item),
+                      icon: const Icon(Icons.download_rounded, size: 16),
+                      label: const Text('Download Photo'),
+                    ),
                     OutlinedButton.icon(
                       onPressed: () => _openPhotoPreview(item),
                       icon: const Icon(Icons.image_outlined, size: 16),
                       label: const Text('Photo'),
                     ),
+                  ],
                   if (_canEdit)
                     FilledButton.tonalIcon(
                       onPressed: () => _openForm(item),

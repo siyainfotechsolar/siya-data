@@ -2,7 +2,10 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:siya_shared/siya_shared.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../services/site_gps_capture_service.dart';
 import '../services/supabase_service.dart';
 import 'pm_barcode_scanner_screen.dart';
 
@@ -49,6 +52,8 @@ class _PmInverterFormMobileScreenState
   String? _duplicateError;
   bool _isCheckingDup = false;
   bool _isSaving = false;
+  bool _capturingGps = false;
+  bool _didUpdateGps = false;
 
   PmInverterRepository get _repo => PmInverterRepository(SupabaseService.client);
 
@@ -192,7 +197,8 @@ class _PmInverterFormMobileScreenState
                           style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
                         subtitle: Text(
-                          'Consumer: ${c.normalizedConsumerNo} • Village: ${c.displayVillage}',
+                          'Consumer: ${c.normalizedConsumerNo} • Village: ${c.displayVillage}'
+                          '${c.mobile.trim().isNotEmpty ? "\nMobile: ${c.mobile.trim()}" : ""}',
                         ),
                         trailing: c.systemCapacity.isNotEmpty
                             ? Chip(label: Text(c.systemCapacity))
@@ -377,12 +383,114 @@ class _PmInverterFormMobileScreenState
     }
   }
 
+  Future<void> _openUrl(String url, String fallbackError) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return;
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(fallbackError), backgroundColor: Colors.red),
+      );
+    }
+  }
+
+  Future<void> _callCustomer(String mobile) async {
+    final dialUrl = SiteGpsHelper.buildPhoneDialUrl(mobile);
+    if (dialUrl == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Valid customer mobile number is not available.'),
+            backgroundColor: Colors.orange,
+          ),
+        );
+      }
+      return;
+    }
+    await _openUrl(dialUrl, 'Unable to open phone dialer.');
+  }
+
+  Future<void> _captureAndSaveGps() async {
+    final cust = _selectedCustomer;
+    if (cust == null || _capturingGps || _isSaving) return;
+    setState(() => _capturingGps = true);
+    try {
+      final res = await SiteGpsCaptureService.captureLiveGps();
+      if (!mounted) return;
+      await _repo.saveCustomerSiteGps(
+        customerId: cust.customerId,
+        latitude: res.latitude,
+        longitude: res.longitude,
+        accuracyMeters: res.accuracyMeters,
+        source: 'gps',
+      );
+      if (!mounted) return;
+      setState(() {
+        _didUpdateGps = true;
+        _selectedCustomer = cust.copyWith(
+          siteLatitude: res.latitude,
+          siteLongitude: res.longitude,
+          siteGpsAccuracyMeters: res.accuracyMeters,
+          siteGpsSource: 'gps',
+        );
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'GPS saved: ${SiteGpsHelper.formatCoordinates(res.latitude, res.longitude)}',
+          ),
+          backgroundColor: const Color(0xFF059669),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('GPS save failed: ${e.toString().replaceAll("Exception: ", "")}'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _capturingGps = false);
+    }
+  }
+
+  Future<void> _shareCustomerGps() async {
+    final cust = _selectedCustomer;
+    if (cust == null || !cust.hasSiteGps) return;
+    final msg = SiteGpsHelper.buildShareLocationMessage(
+      customerName: cust.customerName,
+      consumerNo: cust.normalizedConsumerNo,
+      mobile: cust.mobile,
+      village: cust.displayVillage,
+      address: cust.address,
+      latitude: cust.siteLatitude!,
+      longitude: cust.siteLongitude!,
+    );
+    await SharePlus.instance.share(
+      ShareParams(
+        text: msg,
+        subject: 'SIYA ONE Site Location - ${cust.customerName}',
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final mfgOptions = PmInverterManufacturer.dropdownOptions(_manufacturer, _manufacturers);
+    final cust = _selectedCustomer;
+    final custMobile = cust?.mobile.trim() ?? '';
+    final dialUrl = SiteGpsHelper.buildPhoneDialUrl(custMobile);
 
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        Navigator.of(context).pop(_didUpdateGps);
+      },
+      child: Scaffold(
       appBar: AppBar(
         title: Text(_isEditing ? 'Edit Inverter Details' : 'Upload Inverter Data'),
       ),
@@ -391,33 +499,187 @@ class _PmInverterFormMobileScreenState
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            // 1. Customer Selection Card
+            // 1. Customer Selection + Mobile Call Card
             Card(
               elevation: 0,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
                 side: BorderSide(color: cs.outlineVariant),
               ),
-              child: ListTile(
-                leading: const CircleAvatar(
-                  backgroundColor: Color(0xFFE6FFFA),
-                  child: Icon(Icons.person_outline, color: Color(0xFF0F766E)),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    InkWell(
+                      onTap: widget.initialCustomer == null ? _pickCustomerSheet : null,
+                      borderRadius: BorderRadius.circular(8),
+                      child: Row(
+                        children: [
+                          const CircleAvatar(
+                            backgroundColor: Color(0xFFE6FFFA),
+                            child: Icon(Icons.person_outline, color: Color(0xFF0F766E)),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  cust?.customerName ?? 'Select Completed Customer *',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  cust != null
+                                      ? 'Consumer No: ${cust.normalizedConsumerNo} • Village: ${cust.displayVillage}'
+                                      : 'Tap to choose from completed PM Surya Ghar installations',
+                                  style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (widget.initialCustomer == null)
+                            const Icon(Icons.search_rounded),
+                        ],
+                      ),
+                    ),
+                    if (cust != null && custMobile.isNotEmpty) ...[
+                      const Divider(height: 16),
+                      Row(
+                        children: [
+                          Icon(Icons.phone_outlined, size: 16, color: cs.onSurfaceVariant),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Mobile: $custMobile',
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          if (dialUrl != null)
+                            FilledButton.tonalIcon(
+                              onPressed: () => _callCustomer(custMobile),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: const Color(0xFFECFDF5),
+                                foregroundColor: const Color(0xFF059669),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              icon: const Icon(Icons.call_rounded, size: 16),
+                              label: const Text('Call Customer'),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ],
                 ),
-                title: Text(
-                  _selectedCustomer?.customerName ?? 'Select Completed Customer *',
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-                subtitle: Text(
-                  _selectedCustomer != null
-                      ? 'Consumer No: ${_selectedCustomer!.normalizedConsumerNo}\nVillage: ${_selectedCustomer!.displayVillage}'
-                      : 'Tap to choose from completed PM Surya Ghar installations',
-                ),
-                trailing: widget.initialCustomer == null
-                    ? const Icon(Icons.search_rounded)
-                    : null,
-                onTap: widget.initialCustomer == null ? _pickCustomerSheet : null,
               ),
             ),
+            if (cust != null) ...[
+              const SizedBox(height: 12),
+              // 1B. Add / Update Site GPS Location Card
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: cust.hasSiteGps
+                      ? const Color(0xFFECFDF5)
+                      : const Color(0xFFFFFBEB),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: cust.hasSiteGps
+                        ? const Color(0xFF6EE7B7)
+                        : const Color(0xFFFCD34D),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          cust.hasSiteGps
+                              ? Icons.location_on_rounded
+                              : Icons.add_location_alt_outlined,
+                          size: 18,
+                          color: cust.hasSiteGps
+                              ? const Color(0xFF059669)
+                              : const Color(0xFFD97706),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            cust.hasSiteGps
+                                ? 'Site GPS Saved'
+                                : 'Site GPS Location (Optional)',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13.5,
+                              color: cust.hasSiteGps
+                                  ? const Color(0xFF065F46)
+                                  : const Color(0xFF92400E),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (cust.hasSiteGps) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        '${SiteGpsHelper.formatCoordinates(cust.siteLatitude!, cust.siteLongitude!)} '
+                        '(${SiteGpsHelper.accuracyQualityLabel(cust.siteGpsAccuracyMeters, source: cust.siteGpsSource)})',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF065F46),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        FilledButton.tonalIcon(
+                          onPressed: _capturingGps ? null : _captureAndSaveGps,
+                          icon: _capturingGps
+                              ? const SizedBox(
+                                  width: 15,
+                                  height: 15,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : const Icon(Icons.my_location_rounded, size: 16),
+                          label: Text(
+                            _capturingGps
+                                ? 'Capturing GPS...'
+                                : (cust.hasSiteGps ? 'Update GPS' : 'Add GPS'),
+                          ),
+                        ),
+                        if (cust.hasSiteGps) ...[
+                          OutlinedButton.icon(
+                            onPressed: () => _openUrl(
+                              cust.googleMapsNavigateUrl!,
+                              'Unable to launch Google Maps.',
+                            ),
+                            icon: const Icon(Icons.directions_rounded, size: 16),
+                            label: const Text('Navigate'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: _shareCustomerGps,
+                            icon: const Icon(Icons.share_rounded, size: 16),
+                            label: const Text('Share'),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 16),
 
             // 2. Manufacturer Name Dropdown + Add Company Option
@@ -663,6 +925,7 @@ class _PmInverterFormMobileScreenState
             ),
           ],
         ),
+      ),
       ),
     );
   }

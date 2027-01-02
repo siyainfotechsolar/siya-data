@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:siya_shared/siya_shared.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -10,10 +11,14 @@ import '../widgets/customer_gps_location_card.dart';
 /// Pending Report ("Not Available" when total site data is unavailable),
 /// Data Collector-wise Report, GPS Pending Report, Direct Call, and Excel Export.
 class AdminDataCollectorReportScreen extends StatefulWidget {
+  final String userRole;
+  final Map<String, dynamic>? userProfile;
   final AdminCollectorReportBundle? initialBundleForTesting;
 
   const AdminDataCollectorReportScreen({
     super.key,
+    this.userRole = 'admin',
+    this.userProfile,
     this.initialBundleForTesting,
   });
 
@@ -41,6 +46,13 @@ class _AdminDataCollectorReportScreenState
 
   DataCollectorRepository get _repo =>
       DataCollectorRepository(SupabaseService.client);
+  PmInverterRepository get _invRepo =>
+      PmInverterRepository(SupabaseService.client);
+
+  bool get _isAdmin {
+    final r = widget.userRole.trim().toLowerCase();
+    return r == 'admin' || r == 'super_admin' || r == 'owner';
+  }
 
   @override
   void initState() {
@@ -87,6 +99,47 @@ class _AdminDataCollectorReportScreenState
     final uri = Uri.tryParse(url);
     if (uri == null) return;
     await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  Future<void> _copySerial(String serial) async {
+    final clean = serial.trim();
+    if (clean.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: clean));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Serial Number copied: $clean'),
+        backgroundColor: _emerald,
+      ),
+    );
+  }
+
+  Future<void> _downloadInverterPhoto(ConsumerRecord r, PmInverterRecord inv) async {
+    try {
+      final bytes = await _invRepo.downloadPhotoBytes(inv);
+      if (bytes == null || bytes.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Inverter photo not found.'), backgroundColor: Colors.red),
+          );
+        }
+        return;
+      }
+      final safeCustomer = r.name.trim().replaceAll(RegExp(r'[^a-zA-Z0-9_-]+'), '_');
+      final safeSerial = inv.serialNumber.trim().replaceAll(RegExp(r'[^a-zA-Z0-9_-]+'), '_');
+      final fileName = 'SIYA_ONE_${safeCustomer}_$safeSerial.jpg';
+      await MobilePmSuryaGharService.exportAndShareBytes(
+        bytes: bytes,
+        fileName: fileName,
+        subject: 'SIYA ONE — Inverter Photo ($fileName)',
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Download failed: $e'), backgroundColor: Colors.red),
+        );
+      }
+    }
   }
 
   Future<void> _exportExcel() async {
@@ -403,7 +456,7 @@ class _AdminDataCollectorReportScreenState
                                               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: _navy),
                                             ),
                                           ),
-                                          if (vs.villageId.isNotEmpty)
+                                          if (_isAdmin && vs.villageId.isNotEmpty)
                                             TextButton.icon(
                                               onPressed: () => _editVillageTotal(vs),
                                               icon: const Icon(Icons.edit_outlined, size: 15),
@@ -502,10 +555,33 @@ class _AdminDataCollectorReportScreenState
             if (r.id != null && _bundle?.inverterByCustomerId[r.id!] != null) ...[
               Builder(builder: (_) {
                 final inv = _bundle!.inverterByCustomerId[r.id!]!;
-                return Text(
-                  'Inverter: ${inv.manufacturerName}'
-                  '${inv.systemCapacity.isNotEmpty ? " (${inv.systemCapacity})" : ""} • S/N: ${inv.serialNumber}',
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: _emerald),
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Inverter: ${inv.manufacturerName}'
+                            '${inv.systemCapacity.isNotEmpty ? " (${inv.systemCapacity})" : ""} • S/N: ${inv.serialNumber}',
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: _emerald),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Copy Serial No',
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => _copySerial(inv.serialNumber),
+                          icon: const Icon(Icons.copy_rounded, size: 16, color: _navy),
+                        ),
+                        IconButton(
+                          tooltip: 'Download Inverter Photo',
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => _downloadInverterPhoto(r, inv),
+                          icon: const Icon(Icons.download_rounded, size: 17, color: _emerald),
+                        ),
+                      ],
+                    ),
+                  ],
                 );
               }),
             ] else
@@ -535,6 +611,16 @@ class _AdminDataCollectorReportScreenState
                     onPressed: () => _openUrl(r.googleMapsViewUrl!),
                     icon: const Icon(Icons.map_rounded, size: 15),
                     label: const Text('Google Maps'),
+                  ),
+                if (r.id != null && _bundle?.inverterByCustomerId[r.id!] != null)
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+                    onPressed: () => _downloadInverterPhoto(
+                      r,
+                      _bundle!.inverterByCustomerId[r.id!]!,
+                    ),
+                    icon: const Icon(Icons.download_rounded, size: 15),
+                    label: const Text('Inverter Photo'),
                   ),
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),

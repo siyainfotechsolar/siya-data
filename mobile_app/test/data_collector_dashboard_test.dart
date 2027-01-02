@@ -102,7 +102,9 @@ void main() {
       await tester.tap(find.text('Inverter Data'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Upload'), findsOneWidget);
+      expect(find.text('Upload Inverter'), findsOneWidget);
+      expect(find.text('Add GPS'), findsOneWidget);
+      expect(find.text('Call'), findsOneWidget);
       expect(find.text('Shankarrao Pawar'), findsOneWidget);
     });
 
@@ -219,7 +221,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('1. Customer Details'), findsOneWidget);
+      expect(find.text('1. Customer Details (Locked — Read Only)'), findsOneWidget);
+      expect(find.text('Existing customer details cannot be modified. Collect GPS and Inverter data below.'), findsOneWidget);
       expect(find.text('GPS Pending'), findsOneWidget);
       expect(find.text('Inverter Pending'), findsOneWidget);
       expect(find.text('Call'), findsOneWidget);
@@ -229,6 +232,45 @@ void main() {
       expect(find.text('Camera Photo'), findsOneWidget);
       expect(find.text('Upload JPEG'), findsOneWidget);
       expect(find.text('Save Customer Site Data'), findsOneWidget);
+
+      // Verify existing customer TextFields are read-only / disabled
+      final nameField = tester.widget<TextFormField>(
+        find.widgetWithText(TextFormField, 'Customer Name *'),
+      );
+      expect(nameField.enabled, isFalse);
+    });
+
+    testWidgets('6. New Customer in DataCollectorSiteFormScreen keeps Customer Details editable',
+        (tester) async {
+      tester.view.physicalSize = const Size(500, 1600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DataCollectorSiteFormScreen(
+            villages: const [
+              PmVillage(
+                id: 'v-1',
+                branchId: 'b-1',
+                name: 'Betawad',
+                expectedTotalSites: 12,
+              ),
+            ],
+            knownRecords: sampleGpsRecords,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('1. Customer Details'), findsOneWidget);
+      final nameField = tester.widget<TextFormField>(
+        find.widgetWithText(TextFormField, 'Customer Name *'),
+      );
+      expect(nameField.enabled, isTrue);
     });
   });
 }

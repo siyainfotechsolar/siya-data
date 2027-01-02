@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:siya_shared/siya_shared.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -10,10 +11,14 @@ import '../widgets/customer_gps_location_card.dart';
 /// counts, All Collected Site Data, Collector-wise Reports, Pending & GPS Pending
 /// Reports, and Excel Export.
 class AdminDataCollectorHubScreen extends StatefulWidget {
+  final String userRole;
+  final Map<String, dynamic>? userProfile;
   final AdminCollectorReportBundle? initialBundleForTesting;
 
   const AdminDataCollectorHubScreen({
     super.key,
+    this.userRole = 'admin',
+    this.userProfile,
     this.initialBundleForTesting,
   });
 
@@ -46,6 +51,13 @@ class _AdminDataCollectorHubScreenState
 
   DataCollectorRepository get _repo =>
       DataCollectorRepository(SupabaseService.client);
+  PmInverterRepository get _invRepo =>
+      PmInverterRepository(SupabaseService.client);
+
+  bool get _isAdmin {
+    final r = widget.userRole.trim().toLowerCase();
+    return r == 'admin' || r == 'super_admin' || r == 'owner';
+  }
 
   @override
   void initState() {
@@ -92,6 +104,122 @@ class _AdminDataCollectorHubScreenState
     final uri = Uri.tryParse(url);
     if (uri == null) return;
     await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  Future<void> _copySerial(String serial) async {
+    final clean = serial.trim();
+    if (clean.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: clean));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Serial Number copied: $clean'),
+        backgroundColor: _emerald,
+      ),
+    );
+  }
+
+  Future<void> _downloadInverterPhoto(ConsumerRecord r, PmInverterRecord inv) async {
+    try {
+      final bytes = await _invRepo.downloadPhotoBytes(inv);
+      if (bytes == null || bytes.isEmpty) {
+        final url = await _invRepo.resolvePhotoSignedUrl(inv);
+        if (url != null && url.isNotEmpty) {
+          await _openUrl(url);
+          return;
+        }
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Inverter photo not found.'), backgroundColor: Colors.red),
+          );
+        }
+        return;
+      }
+      final safeCustomer = r.name.trim().replaceAll(RegExp(r'[^a-zA-Z0-9_-]+'), '_');
+      final safeSerial = inv.serialNumber.trim().replaceAll(RegExp(r'[^a-zA-Z0-9_-]+'), '_');
+      final fileName = 'SIYA_ONE_${safeCustomer}_$safeSerial.jpg';
+      await PmSuryaGharService.exportBytes(
+        bytes: bytes,
+        fileName: fileName,
+        dialogTitle: 'Download Inverter Photo ($fileName)',
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Inverter photo downloaded: $fileName'),
+            backgroundColor: _emerald,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Photo download failed: $e'), backgroundColor: Colors.red),
+        );
+      }
+    }
+  }
+
+  Future<void> _openInverterPhotoDialog(ConsumerRecord r, PmInverterRecord inv) async {
+    String? url = inv.photoFileUrl;
+    try {
+      url = await _invRepo.resolvePhotoSignedUrl(inv) ?? url;
+    } catch (_) {}
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('${r.name} — ${inv.manufacturerName} (${inv.serialNumber})'),
+        content: SizedBox(
+          width: 480,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (url != null && url.isNotEmpty)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.network(
+                    url,
+                    height: 300,
+                    width: double.infinity,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, __, ___) => const Text('Unable to load JPEG preview.'),
+                  ),
+                ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Serial No: ${inv.serialNumber}',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => _copySerial(inv.serialNumber),
+                    icon: const Icon(Icons.copy_rounded, size: 16),
+                    label: const Text('Copy Serial'),
+                  ),
+                ],
+              ),
+              Text('Capacity: ${inv.systemCapacity.isNotEmpty ? inv.systemCapacity : (r.systemCapacity ?? "-")}'),
+            ],
+          ),
+        ),
+        actions: [
+          OutlinedButton.icon(
+            onPressed: () => _downloadInverterPhoto(r, inv),
+            icon: const Icon(Icons.download_rounded, size: 16),
+            label: const Text('Download Photo'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _exportExcel() async {
@@ -523,11 +651,12 @@ class _AdminDataCollectorHubScreenState
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  OutlinedButton.icon(
-                    onPressed: _isLoading ? null : _openAddVillageDialog,
-                    icon: const Icon(Icons.add_location_alt_outlined, size: 18),
-                    label: const Text('Add Village'),
-                  ),
+                  if (_isAdmin)
+                    OutlinedButton.icon(
+                      onPressed: _isLoading ? null : _openAddVillageDialog,
+                      icon: const Icon(Icons.add_location_alt_outlined, size: 18),
+                      label: const Text('Add Village'),
+                    ),
                   FilledButton.icon(
                     style: FilledButton.styleFrom(backgroundColor: _emerald),
                     onPressed: _isExporting || b == null ? null : _exportExcel,
@@ -798,10 +927,34 @@ class _AdminDataCollectorHubScreenState
                                   if (inv == null) {
                                     return const Text('Inverter Pending', style: TextStyle(color: _amber));
                                   }
-                                  return Text(
-                                    '${inv.manufacturerName}'
-                                    '${inv.systemCapacity.isNotEmpty ? " (${inv.systemCapacity})" : ""} • ${inv.serialNumber}',
-                                    style: const TextStyle(color: _emerald, fontWeight: FontWeight.w600),
+                                  return Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        '${inv.manufacturerName}'
+                                        '${inv.systemCapacity.isNotEmpty ? " (${inv.systemCapacity})" : ""} • ${inv.serialNumber}',
+                                        style: const TextStyle(color: _emerald, fontWeight: FontWeight.w600),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      IconButton(
+                                        tooltip: 'Copy Serial No',
+                                        visualDensity: VisualDensity.compact,
+                                        icon: const Icon(Icons.copy_rounded, size: 15, color: _navy),
+                                        onPressed: () => _copySerial(inv.serialNumber),
+                                      ),
+                                      IconButton(
+                                        tooltip: 'Download Inverter Photo',
+                                        visualDensity: VisualDensity.compact,
+                                        icon: const Icon(Icons.download_rounded, size: 16, color: _emerald),
+                                        onPressed: () => _downloadInverterPhoto(r, inv),
+                                      ),
+                                      IconButton(
+                                        tooltip: 'Preview Inverter Photo',
+                                        visualDensity: VisualDensity.compact,
+                                        icon: const Icon(Icons.image_outlined, size: 16, color: _sky),
+                                        onPressed: () => _openInverterPhotoDialog(r, inv),
+                                      ),
+                                    ],
                                   );
                                 }),
                               ),
@@ -897,7 +1050,7 @@ class _AdminDataCollectorHubScreenState
                     ),
                   ),
                   DataCell(
-                    v.villageId.isEmpty
+                    v.villageId.isEmpty || !_isAdmin
                         ? const Text('-')
                         : OutlinedButton.icon(
                             onPressed: () => _openEditVillageTotalDialog(v),
@@ -971,11 +1124,13 @@ class _AdminDataCollectorHubScreenState
                   DataCell(Text('${c.inverterCollected}', style: const TextStyle(fontWeight: FontWeight.w700, color: _emerald))),
                   DataCell(Text(c.lastCollectionDate != null ? _df.format(c.lastCollectionDate!.toLocal()) : '-')),
                   DataCell(
-                    OutlinedButton.icon(
-                      onPressed: () => _openAssignVillagesDialog(c),
-                      icon: const Icon(Icons.location_on_outlined, size: 15),
-                      label: const Text('Assign Villages'),
-                    ),
+                    !_isAdmin
+                        ? const Text('-')
+                        : OutlinedButton.icon(
+                            onPressed: () => _openAssignVillagesDialog(c),
+                            icon: const Icon(Icons.location_on_outlined, size: 15),
+                            label: const Text('Assign Villages'),
+                          ),
                   ),
                 ],
               );

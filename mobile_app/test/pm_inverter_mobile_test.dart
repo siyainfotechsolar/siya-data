@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:siya_shared/siya_shared.dart';
 import 'package:mobile_app/screens/pm_inverter_upload_screen.dart';
@@ -7,11 +8,31 @@ import 'package:mobile_app/screens/pm_inverter_form_mobile_screen.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  String? copiedClipboardText;
+
+  setUp(() {
+    copiedClipboardText = null;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        final args = call.arguments as Map<dynamic, dynamic>?;
+        copiedClipboardText = args?['text']?.toString();
+      }
+      return null;
+    });
+  });
+
+  tearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, null);
+  });
+
   final sampleItems = [
     const PmCompletedInstallationItem(
       customerId: 'c-pending-1',
       consumerNo: '097030010799',
       customerName: 'Shankarrao Pawar',
+      mobile: '9876543210',
       villageName: 'Betawad',
       systemCapacity: '5 kW',
     ),
@@ -19,6 +40,7 @@ void main() {
       customerId: 'c-done-1',
       consumerNo: '096580018570',
       customerName: 'Vishwas Patil',
+      mobile: '9123456789',
       villageName: 'Nardana',
       systemCapacity: '3 kW',
       inverterRecord: PmInverterRecord(
@@ -57,11 +79,22 @@ void main() {
       expect(find.text('Pending (1)'), findsOneWidget);
       expect(find.text('Completed (1)'), findsOneWidget);
       expect(find.text('Shankarrao Pawar'), findsOneWidget);
+      expect(find.text('Mobile: 9876543210'), findsOneWidget);
+      expect(find.text('Call'), findsOneWidget);
+      expect(find.text('Add GPS'), findsOneWidget);
 
       await tester.tap(find.text('Completed (1)'));
       await tester.pumpAndSettle();
       expect(find.text('Vishwas Patil'), findsOneWidget);
       expect(find.text('Polycab • S/N: PC-554433'), findsOneWidget);
+      expect(find.text('Copy S/N'), findsOneWidget);
+      expect(find.text('Download Photo'), findsOneWidget);
+
+      await tester.tap(find.text('Copy S/N'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(copiedClipboardText, equals('PC-554433'));
+      expect(find.text('Serial Number copied: PC-554433'), findsOneWidget);
     });
 
     testWidgets('2. Form exposes Manufacturer dropdown, Scan Barcode/QR, Camera & JPEG upload',
@@ -77,11 +110,17 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      expect(find.text('Shankarrao Pawar'), findsOneWidget);
+      expect(find.text('Mobile: 9876543210'), findsOneWidget);
+      expect(find.text('Call Customer'), findsOneWidget);
+      expect(find.text('Add GPS'), findsOneWidget);
       expect(find.text('Manufacturer Name *'), findsOneWidget);
       expect(find.text('Add'), findsOneWidget);
       expect(find.text('Scan'), findsOneWidget);
       expect(find.text('Camera Photo'), findsOneWidget);
       expect(find.text('Upload JPEG'), findsOneWidget);
+      await tester.drag(find.byType(ListView), const Offset(0, -400));
+      await tester.pumpAndSettle();
       expect(find.text('Submit Inverter Data'), findsOneWidget);
     });
 

@@ -1,4 +1,5 @@
 import '../utils/consumer_no_utils.dart';
+import '../utils/site_gps_helper.dart';
 
 /// Standard Solar Inverter Manufacturers used across SIYA ONE PM Surya Ghar sites.
 class PmInverterManufacturer {
@@ -174,6 +175,10 @@ class PmCompletedInstallationItem {
   final String systemCapacity;
   final String installationStatus;
   final DateTime? installationDate;
+  final double? siteLatitude;
+  final double? siteLongitude;
+  final double? siteGpsAccuracyMeters;
+  final String? siteGpsSource;
   final PmInverterRecord? inverterRecord;
 
   const PmCompletedInstallationItem({
@@ -187,11 +192,28 @@ class PmCompletedInstallationItem {
     this.systemCapacity = '',
     this.installationStatus = 'Installation Completed',
     this.installationDate,
+    this.siteLatitude,
+    this.siteLongitude,
+    this.siteGpsAccuracyMeters,
+    this.siteGpsSource,
     this.inverterRecord,
   });
 
   bool get hasInverterDetails =>
       inverterRecord != null && inverterRecord!.isActive;
+
+  bool get hasSiteGps =>
+      siteLatitude != null &&
+      siteLongitude != null &&
+      !(siteLatitude == 0 && siteLongitude == 0);
+
+  String? get googleMapsViewUrl => hasSiteGps
+      ? SiteGpsHelper.buildGoogleMapsViewUrl(siteLatitude!, siteLongitude!)
+      : null;
+
+  String? get googleMapsNavigateUrl => hasSiteGps
+      ? SiteGpsHelper.buildGoogleMapsNavigateUrl(siteLatitude!, siteLongitude!)
+      : null;
 
   String get normalizedConsumerNo => ConsumerNoNormalizer.normalize(consumerNo);
 
@@ -205,6 +227,10 @@ class PmCompletedInstallationItem {
 
   PmCompletedInstallationItem copyWith({
     PmInverterRecord? inverterRecord,
+    double? siteLatitude,
+    double? siteLongitude,
+    double? siteGpsAccuracyMeters,
+    String? siteGpsSource,
   }) {
     return PmCompletedInstallationItem(
       customerId: customerId,
@@ -217,6 +243,10 @@ class PmCompletedInstallationItem {
       systemCapacity: systemCapacity,
       installationStatus: installationStatus,
       installationDate: installationDate,
+      siteLatitude: siteLatitude ?? this.siteLatitude,
+      siteLongitude: siteLongitude ?? this.siteLongitude,
+      siteGpsAccuracyMeters: siteGpsAccuracyMeters ?? this.siteGpsAccuracyMeters,
+      siteGpsSource: siteGpsSource ?? this.siteGpsSource,
       inverterRecord: inverterRecord ?? this.inverterRecord,
     );
   }
