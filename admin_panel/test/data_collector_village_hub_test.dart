@@ -126,6 +126,30 @@ void main() {
       expect(find.text('Nardana'), findsOneWidget);
       expect(find.text('Not Available'), findsAtLeastNWidgets(3));
       expect(find.text('Set Total Sites'), findsNWidgets(2));
+      expect(find.text('View Sites'), findsNWidgets(2));
+
+      // Tapping Village View Sites opens Village Details modal with customer list
+      await tester.ensureVisible(find.text('View Sites').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('View Sites').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Betawad (Betawad) — 1 Sites'), findsOneWidget);
+      expect(find.text('Shankarrao Pawar (097030010799)'), findsOneWidget);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+
+      // Tab 3: Data Collector Report row View Sites opens Collector Collection Details
+      await tester.tap(find.widgetWithText(Tab, 'Data Collector Report (1)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Data Collector 01'), findsOneWidget);
+      await tester.ensureVisible(find.text('View Sites').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('View Sites').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Data Collector 01 — Collection Details'), findsOneWidget);
+      expect(find.text('Vishwas Patil (096580018570)'), findsOneWidget);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
     });
 
     testWidgets('2. DataCollectorWebDashboardScreen shows scoped assigned villages, combined dialog & separate statuses',

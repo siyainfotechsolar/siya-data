@@ -476,11 +476,42 @@ class PmInverterRepository {
     final actorName = await _resolveActorName();
     final uid = _currentUserId;
 
-    // 2. Upload JPEG photo if newly captured/selected
+    // Resolve any existing active record by id OR customer_id so re-updating
+    // an already-uploaded customer never fails with unique constraint 23505.
+    String? targetRecordId =
+        (existing != null && existing.id.isNotEmpty) ? existing.id : null;
     String storagePath = existing?.photoStoragePath ?? '';
     String fileName = existing?.photoFileName ?? '';
     String? fileUrl = existing?.photoFileUrl;
 
+    if (targetRecordId == null) {
+      try {
+        final found = await client
+            .from('pm_inverter_records')
+            .select('id, photo_storage_path, photo_file_name, photo_file_url')
+            .eq('customer_id', customer.customerId)
+            .eq('is_active', true)
+            .maybeSingle();
+        if (found != null) {
+          targetRecordId = found['id']?.toString();
+          if (storagePath.isEmpty) {
+            storagePath = found['photo_storage_path']?.toString() ?? '';
+          }
+          if (fileName.isEmpty) {
+            fileName = found['photo_file_name']?.toString() ?? '';
+          }
+          fileUrl ??= found['photo_file_url']?.toString();
+        }
+      } catch (_) {}
+    }
+
+    if (targetRecordId != null && targetRecordId.isNotEmpty && !isAdmin) {
+      throw Exception(
+        'Inverter Data is already uploaded and locked. Ask Admin to delete an invalid serial number first.',
+      );
+    }
+
+    // 2. Upload JPEG photo if newly captured/selected
     if (newJpegBytes != null && newJpegBytes.isNotEmpty) {
       final safeSerial = PmInverterEngine.normalizeSerial(cleanSerial)
           .replaceAll(RegExp(r'[^A-Z0-9_-]'), '_');
@@ -491,7 +522,7 @@ class PmInverterRepository {
       await client.storage.from('customer-documents').uploadBinary(
             newPath,
             newJpegBytes,
-            fileOptions: const FileOptions(contentType: 'image/jpeg', upsert: false),
+            fileOptions: const FileOptions(contentType: 'image/jpeg', upsert: true),
           );
 
       storagePath = newPath;
@@ -504,6 +535,11 @@ class PmInverterRepository {
 
       // Record cleanly in customer_documents for cross-module visibility
       try {
+        await client
+            .from('customer_documents')
+            .update({'is_current': false})
+            .eq('customer_id', customer.customerId)
+            .eq('module_tag', 'pm_inverter');
         await client.from('customer_documents').insert({
           'customer_id': customer.customerId,
           'consumer_no': customer.normalizedConsumerNo.isNotEmpty
@@ -559,11 +595,11 @@ class PmInverterRepository {
 
     try {
       Map<String, dynamic> savedRow;
-      if (existing != null && existing.id.isNotEmpty) {
+      if (targetRecordId != null && targetRecordId.isNotEmpty) {
         savedRow = await client
             .from('pm_inverter_records')
             .update(payload)
-            .eq('id', existing.id)
+            .eq('id', targetRecordId)
             .select()
             .single();
       } else {
@@ -606,6 +642,72 @@ class PmInverterRepository {
       defaultBucket: 'customer-documents',
       expiresInSeconds: expiresInSeconds,
     );
+  }
+
+  /// Deletes an invalid uploaded Inverter record (Admin only).
+  /// Protected at the database layer by the `"PM Inverter delete by Admin"` RLS policy.
+  Future<void> deleteInverterRecord({
+    required PmCompletedInstallationItem customer,
+    required bool isAdmin,
+  }) async {
+    if (!isAdmin) {
+      throw Exception('Only Admins can delete inverter records.');
+    }
+    final inv = customer.inverterRecord;
+    String? targetId = (inv != null && inv.id.isNotEmpty) ? inv.id : null;
+    String storagePath = inv?.photoStoragePath.trim() ?? '';
+
+    if (targetId == null) {
+      final found = await client
+          .from('pm_inverter_records')
+          .select('id, photo_storage_path')
+          .eq('customer_id', customer.customerId)
+          .eq('is_active', true)
+          .maybeSingle();
+      if (found != null) {
+        targetId = found['id']?.toString();
+        if (storagePath.isEmpty) {
+          storagePath = found['photo_storage_path']?.toString().trim() ?? '';
+        }
+      }
+    }
+
+    if (targetId == null || targetId.isEmpty) {
+      throw Exception('No active inverter record found to delete.');
+    }
+
+    await client.from('pm_inverter_records').delete().eq('id', targetId);
+
+    if (storagePath.isNotEmpty) {
+      try {
+        await client.storage.from('customer-documents').remove([storagePath]);
+      } catch (_) {}
+    }
+
+    try {
+      await client
+          .from('customer_documents')
+          .update({'is_current': false})
+          .eq('customer_id', customer.customerId)
+          .eq('module_tag', 'pm_inverter');
+    } catch (_) {}
+
+    try {
+      await client.from('audit_logs').insert({
+        'record_id': customer.customerId,
+        'consumer_no': customer.normalizedConsumerNo.isNotEmpty
+            ? customer.normalizedConsumerNo
+            : customer.consumerNo,
+        'action': 'INVERTER_RECORD_DELETED',
+        'field_name': 'pm_inverter_records',
+        'old_value': inv != null
+            ? '${inv.manufacturerName} | S/N: ${inv.serialNumber}'
+            : targetId,
+        'new_value': 'Deleted invalid serial/photo by Admin',
+        'changed_by': _currentUserId,
+        'source': 'SIYA ONE Inverter Data',
+      });
+    } catch (_) {}
   }
 
   /// Saves or updates GPS coordinates for a customer site directly from

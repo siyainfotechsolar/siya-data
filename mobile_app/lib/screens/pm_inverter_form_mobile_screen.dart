@@ -22,6 +22,7 @@ class PmInverterFormMobileScreen extends StatefulWidget {
   final List<PmCompletedInstallationItem> pendingCustomers;
   final List<String> initialManufacturers;
   final bool isAdmin;
+  final bool requireSiteGps;
 
   const PmInverterFormMobileScreen({
     super.key,
@@ -29,6 +30,7 @@ class PmInverterFormMobileScreen extends StatefulWidget {
     this.pendingCustomers = const [],
     this.initialManufacturers = PmInverterManufacturer.defaultList,
     required this.isAdmin,
+    this.requireSiteGps = false,
   });
 
   @override
@@ -58,6 +60,7 @@ class _PmInverterFormMobileScreenState
   PmInverterRepository get _repo => PmInverterRepository(SupabaseService.client);
 
   bool get _isEditing => widget.initialCustomer?.hasInverterDetails == true;
+  bool get _isInverterLocked => _isEditing && !widget.isAdmin;
 
   @override
   void initState() {
@@ -329,6 +332,27 @@ class _PmInverterFormMobileScreenState
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
     final cust = _selectedCustomer;
+    if (_isInverterLocked) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Inverter Data is already uploaded and locked. Ask Admin to delete if invalid.',
+          ),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
+    if (widget.requireSiteGps && cust != null && !cust.hasSiteGps) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Site GPS Location is compulsory. Please tap "Add GPS" first.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+
     final validationErr = PmInverterEngine.validateSubmission(
       customerId: cust?.customerId,
       manufacturerName: _manufacturer,
@@ -615,7 +639,9 @@ class _PmInverterFormMobileScreenState
                           child: Text(
                             cust.hasSiteGps
                                 ? 'Site GPS Saved'
-                                : 'Site GPS Location (Optional)',
+                                : (widget.requireSiteGps
+                                    ? 'Site GPS Location * (Compulsory)'
+                                    : 'Site GPS Location (Optional)'),
                             style: TextStyle(
                               fontWeight: FontWeight.w700,
                               fontSize: 13.5,
@@ -683,6 +709,33 @@ class _PmInverterFormMobileScreenState
             const SizedBox(height: 16),
 
             // 2. Manufacturer Name Dropdown + Add Company Option
+            if (_isInverterLocked) ...[
+              Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFECFDF5),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFF6EE7B7)),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.lock_outline_rounded, color: Color(0xFF065F46), size: 18),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Inverter Data Uploaded & Locked. Only Admin can delete an invalid serial number. You can still Add/Update GPS and Call Customer above.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF065F46),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -697,20 +750,24 @@ class _PmInverterFormMobileScreenState
                     items: mfgOptions
                         .map((m) => DropdownMenuItem(value: m, child: Text(m)))
                         .toList(),
-                    onChanged: (v) => setState(() => _manufacturer = v),
+                    onChanged: _isInverterLocked
+                        ? null
+                        : (v) => setState(() => _manufacturer = v),
                     validator: (v) =>
                         (v == null || v.trim().isEmpty) ? 'Manufacturer Name is required' : null,
                   ),
                 ),
-                const SizedBox(width: 8),
-                SizedBox(
-                  height: 56,
-                  child: OutlinedButton.icon(
-                    onPressed: _isSaving ? null : _openAddCompanyDialog,
-                    icon: const Icon(Icons.add_business_outlined, size: 18),
-                    label: const Text('Add'),
+                if (!_isInverterLocked) ...[
+                  const SizedBox(width: 8),
+                  SizedBox(
+                    height: 56,
+                    child: OutlinedButton.icon(
+                      onPressed: _isSaving ? null : _openAddCompanyDialog,
+                      icon: const Icon(Icons.add_business_outlined, size: 18),
+                      label: const Text('Add'),
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
             const SizedBox(height: 16),
@@ -722,33 +779,39 @@ class _PmInverterFormMobileScreenState
                 Expanded(
                   child: TextFormField(
                     controller: _serialCtrl,
+                    readOnly: _isInverterLocked,
+                    enabled: !_isInverterLocked,
                     textCapitalization: TextCapitalization.characters,
                     decoration: InputDecoration(
                       labelText: 'Inverter Serial Number *',
                       hintText: 'Scan barcode or type manually',
                       prefixIcon: const Icon(Icons.numbers_rounded),
                       border: const OutlineInputBorder(),
-                      suffixIcon: _isCheckingDup
-                          ? const Padding(
-                              padding: EdgeInsets.all(12),
-                              child: SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(strokeWidth: 2),
-                              ),
-                            )
-                          : IconButton(
-                              tooltip: 'Verify duplicate',
-                              onPressed: _checkDuplicate,
-                              icon: const Icon(Icons.verified_outlined),
-                            ),
+                      suffixIcon: _isInverterLocked
+                          ? const Icon(Icons.lock_outline_rounded, color: Color(0xFF059669))
+                          : (_isCheckingDup
+                              ? const Padding(
+                                  padding: EdgeInsets.all(12),
+                                  child: SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                  ),
+                                )
+                              : IconButton(
+                                  tooltip: 'Verify duplicate',
+                                  onPressed: _checkDuplicate,
+                                  icon: const Icon(Icons.verified_outlined),
+                                )),
                     ),
-                    onChanged: (_) {
-                      if (_duplicateError != null) {
-                        setState(() => _duplicateError = null);
-                      }
-                    },
-                    onEditingComplete: _checkDuplicate,
+                    onChanged: _isInverterLocked
+                        ? null
+                        : (_) {
+                            if (_duplicateError != null) {
+                              setState(() => _duplicateError = null);
+                            }
+                          },
+                    onEditingComplete: _isInverterLocked ? null : _checkDuplicate,
                     validator: (v) {
                       if (PmInverterEngine.normalizeSerial(v ?? '').length < 3) {
                         return 'Serial number is required';
@@ -757,18 +820,20 @@ class _PmInverterFormMobileScreenState
                     },
                   ),
                 ),
-                const SizedBox(width: 10),
-                SizedBox(
-                  height: 56,
-                  child: FilledButton.icon(
-                    onPressed: _isSaving ? null : _scanBarcodeOrQr,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF0F766E),
+                if (!_isInverterLocked) ...[
+                  const SizedBox(width: 10),
+                  SizedBox(
+                    height: 56,
+                    child: FilledButton.icon(
+                      onPressed: _isSaving ? null : _scanBarcodeOrQr,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF0F766E),
+                      ),
+                      icon: const Icon(Icons.qr_code_scanner_rounded),
+                      label: const Text('Scan'),
                     ),
-                    icon: const Icon(Icons.qr_code_scanner_rounded),
-                    label: const Text('Scan'),
                   ),
-                ),
+                ],
               ],
             ),
 
@@ -812,34 +877,38 @@ class _PmInverterFormMobileScreenState
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'Inverter Serial Number Photo (JPEG) *',
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                  Text(
+                    _isInverterLocked
+                        ? 'Inverter Serial Number Photo (JPEG — Locked)'
+                        : 'Inverter Serial Number Photo (JPEG) *',
+                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
                   ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: FilledButton.icon(
-                          onPressed: _isSaving
-                              ? null
-                              : () => _captureOrPickJpeg(ImageSource.camera),
-                          icon: const Icon(Icons.camera_alt_rounded, size: 18),
-                          label: const Text('Camera Photo'),
+                  if (!_isInverterLocked) ...[
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: FilledButton.icon(
+                            onPressed: _isSaving
+                                ? null
+                                : () => _captureOrPickJpeg(ImageSource.camera),
+                            icon: const Icon(Icons.camera_alt_rounded, size: 18),
+                            label: Text(_isEditing ? 'Replace Camera' : 'Camera Photo'),
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: _isSaving
-                              ? null
-                              : () => _captureOrPickJpeg(ImageSource.gallery),
-                          icon: const Icon(Icons.photo_library_outlined, size: 18),
-                          label: const Text('Upload JPEG'),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: _isSaving
+                                ? null
+                                : () => _captureOrPickJpeg(ImageSource.gallery),
+                            icon: const Icon(Icons.photo_library_outlined, size: 18),
+                            label: Text(_isEditing ? 'Replace JPEG' : 'Upload JPEG'),
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   if (_newJpegBytes != null) ...[
                     GestureDetector(
@@ -893,6 +962,8 @@ class _PmInverterFormMobileScreenState
 
             TextFormField(
               controller: _remarksCtrl,
+              readOnly: _isInverterLocked,
+              enabled: !_isInverterLocked,
               maxLines: 2,
               decoration: const InputDecoration(
                 labelText: 'Remarks (Optional)',
@@ -904,7 +975,7 @@ class _PmInverterFormMobileScreenState
             SizedBox(
               height: 50,
               child: FilledButton.icon(
-                onPressed: _isSaving ? null : _submit,
+                onPressed: (_isSaving || _isInverterLocked) ? null : _submit,
                 icon: _isSaving
                     ? const SizedBox(
                         width: 18,
@@ -914,11 +985,17 @@ class _PmInverterFormMobileScreenState
                           color: Colors.white,
                         ),
                       )
-                    : const Icon(Icons.cloud_upload_rounded),
+                    : Icon(
+                        _isInverterLocked
+                            ? Icons.lock_outline_rounded
+                            : Icons.cloud_upload_rounded,
+                      ),
                 label: Text(
-                  _isSaving
-                      ? 'Saving...'
-                      : (_isEditing ? 'Update Inverter Data' : 'Submit Inverter Data'),
+                  _isInverterLocked
+                      ? 'Inverter Data Uploaded & Locked'
+                      : (_isSaving
+                          ? 'Saving...'
+                          : (_isEditing ? 'Update Inverter Data' : 'Submit Inverter Data')),
                   style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                 ),
               ),

@@ -428,7 +428,7 @@ class _DataCollectorWebDashboardScreenState
                         ),
                       ],
                     ),
-                    if (_canEditInverter) ...[
+                    if (_canEditInverter && existingInv == null) ...[
                       const SizedBox(height: 14),
                       const Text(
                         '3. Inverter Details (Optional — leave empty if pending)',
@@ -532,6 +532,11 @@ class _DataCollectorWebDashboardScreenState
                       }
                       final latText = latCtrl.text.trim();
                       final lngText = lngCtrl.text.trim();
+                      if (_canEditGps && (latText.isEmpty || lngText.isEmpty)) {
+                        setS(() => dialogError =
+                            'Site GPS Location is compulsory. Please enter valid Latitude and Longitude.');
+                        return;
+                      }
                       double? lat;
                       double? lng;
                       if (latText.isNotEmpty || lngText.isNotEmpty) {
@@ -549,10 +554,10 @@ class _DataCollectorWebDashboardScreenState
                       }
 
                       final saveInv = _canEditInverter &&
+                          existingInv == null &&
                           (manufacturer != null ||
                               serialCtrl.text.trim().isNotEmpty ||
-                              newJpegBytes != null ||
-                              existingInv != null);
+                              newJpegBytes != null);
                       if (saveInv) {
                         final invErr = PmInverterEngine.validateSubmission(
                           customerId: existing?.id ?? 'pending-new',

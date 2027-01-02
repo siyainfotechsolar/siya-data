@@ -94,6 +94,8 @@ class _DataCollectorSiteFormScreenState
       PmInverterRepository(SupabaseService.client);
 
   bool get _isExistingCustomer => widget.existingCustomer != null;
+  bool get _isInverterLocked =>
+      widget.existingInverterRecord != null && !widget.isAdmin;
 
   @override
   void initState() {
@@ -481,11 +483,18 @@ class _DataCollectorSiteFormScreenState
       }
     }
 
-    // 2. Validate GPS if any coordinate typed
+    // 2. GPS Coordinates — Compulsory when Data Collector can edit GPS
     final latText = _latCtrl.text.trim();
     final lngText = _lngCtrl.text.trim();
     double? lat;
     double? lng;
+    if (widget.canEditGps && (latText.isEmpty || lngText.isEmpty)) {
+      setState(() {
+        _formError =
+            'Site GPS Location is compulsory. Please capture live GPS or enter valid coordinates.';
+      });
+      return;
+    }
     if (latText.isNotEmpty || lngText.isNotEmpty) {
       lat = double.tryParse(latText);
       lng = double.tryParse(lngText);
@@ -501,8 +510,9 @@ class _DataCollectorSiteFormScreenState
       }
     }
 
-    // 3. Validate Inverter Details if Collector started filling Inverter section
-    final saveInverter = widget.canEditInverter && _hasAnyInverterInput;
+    // 3. Validate Inverter Details only when unlocked & Collector started filling
+    final saveInverter =
+        widget.canEditInverter && !_isInverterLocked && _hasAnyInverterInput;
     if (saveInverter) {
       final invErr = PmInverterEngine.validateSubmission(
         customerId: widget.existingCustomer?.id ?? 'pending-new-customer',
@@ -829,7 +839,9 @@ class _DataCollectorSiteFormScreenState
             // SECTION 2: GPS DETAILS
             if (widget.canEditGps || _hasValidGps)
               _sectionCard(
-                title: '2. GPS Details (Saveable even if Inverter pending)',
+                title: widget.canEditGps
+                    ? '2. GPS Details * (Compulsory)'
+                    : '2. GPS Details',
                 icon: Icons.location_on_rounded,
                 accent: _sky,
                 child: Column(
@@ -968,12 +980,36 @@ class _DataCollectorSiteFormScreenState
             // SECTION 3: INVERTER DETAILS
             if (widget.canEditInverter || widget.existingInverterRecord != null)
               _sectionCard(
-                title: '3. Inverter Details (Optional — fill when available)',
+                title: _isInverterLocked
+                    ? '3. Inverter Details (Uploaded & Locked)'
+                    : '3. Inverter Details (Optional — fill when available)',
                 icon: Icons.solar_power_rounded,
                 accent: _emerald,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (_isInverterLocked)
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFECFDF5),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: const Color(0xFF6EE7B7)),
+                        ),
+                        child: const Row(
+                          children: [
+                            Icon(Icons.lock_outline_rounded, size: 16, color: Color(0xFF065F46)),
+                            SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Photo & Serial No already uploaded (Locked). Only Admin can delete an invalid serial number. You can still update GPS above.',
+                                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFF065F46)),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -987,12 +1023,12 @@ class _DataCollectorSiteFormScreenState
                             items: _manufacturers
                                 .map((m) => DropdownMenuItem(value: m, child: Text(m)))
                                 .toList(),
-                            onChanged: widget.canEditInverter && !_saving
+                            onChanged: (widget.canEditInverter && !_isInverterLocked && !_saving)
                                 ? (v) => setState(() => _manufacturer = v)
                                 : null,
                           ),
                         ),
-                        if (widget.canEditInverter) ...[
+                        if (widget.canEditInverter && !_isInverterLocked) ...[
                           const SizedBox(width: 8),
                           SizedBox(
                             height: 54,
@@ -1008,7 +1044,8 @@ class _DataCollectorSiteFormScreenState
                     const SizedBox(height: 10),
                     TextFormField(
                       controller: _capacityCtrl,
-                      readOnly: !widget.canEditInverter,
+                      readOnly: !widget.canEditInverter || _isInverterLocked,
+                      enabled: widget.canEditInverter && !_isInverterLocked,
                       decoration: const InputDecoration(
                         labelText: 'Inverter Capacity (kW)',
                         hintText: 'e.g. 3 kW, 5 kW, 6 kW',
@@ -1017,19 +1054,20 @@ class _DataCollectorSiteFormScreenState
                       ),
                     ),
                     const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: const ['2 kW', '3 kW', '5 kW', '6 kW', '8 kW', '10 kW']
-                          .map((c) => ActionChip(
-                                label: Text(c, style: const TextStyle(fontSize: 11.5)),
-                                visualDensity: VisualDensity.compact,
-                                onPressed: widget.canEditInverter && !_saving
-                                    ? () => setState(() => _capacityCtrl.text = c)
-                                    : null,
-                              ))
-                          .toList(),
-                    ),
+                    if (!_isInverterLocked)
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: const ['2 kW', '3 kW', '5 kW', '6 kW', '8 kW', '10 kW']
+                            .map((c) => ActionChip(
+                                  label: Text(c, style: const TextStyle(fontSize: 11.5)),
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: widget.canEditInverter && !_saving
+                                      ? () => setState(() => _capacityCtrl.text = c)
+                                      : null,
+                                ))
+                            .toList(),
+                      ),
                     const SizedBox(height: 10),
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1037,7 +1075,8 @@ class _DataCollectorSiteFormScreenState
                         Expanded(
                           child: TextFormField(
                             controller: _serialCtrl,
-                            readOnly: !widget.canEditInverter,
+                            readOnly: !widget.canEditInverter || _isInverterLocked,
+                            enabled: widget.canEditInverter && !_isInverterLocked,
                             onChanged: (_) => setState(() => _duplicateSerialError = null),
                             onEditingComplete: _checkSerialDuplicate,
                             decoration: const InputDecoration(
@@ -1047,7 +1086,7 @@ class _DataCollectorSiteFormScreenState
                             ),
                           ),
                         ),
-                        if (widget.canEditInverter) ...[
+                        if (widget.canEditInverter && !_isInverterLocked) ...[
                           const SizedBox(width: 8),
                           SizedBox(
                             height: 54,
@@ -1085,7 +1124,7 @@ class _DataCollectorSiteFormScreenState
                       ),
                     if (_newJpegBytes != null || _existingSignedPhotoUrl != null)
                       const SizedBox(height: 8),
-                    if (widget.canEditInverter)
+                    if (widget.canEditInverter && !_isInverterLocked)
                       Row(
                         children: [
                           Expanded(

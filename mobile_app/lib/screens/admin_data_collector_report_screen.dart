@@ -114,6 +114,62 @@ class _AdminDataCollectorReportScreenState
     );
   }
 
+  Future<void> _deleteInverter(ConsumerRecord r, PmInverterRecord inv) async {
+    if (!_isAdmin || r.id == null) return;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Invalid Inverter Data?'),
+        content: Text(
+          'Customer: ${r.name} (${r.consumerNo})\n'
+          'Manufacturer: ${inv.manufacturerName}\n'
+          'Serial No: ${inv.serialNumber}\n\n'
+          'Delete this invalid inverter entry so a corrected serial & photo can be uploaded?',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            icon: const Icon(Icons.delete_outline_rounded, size: 17),
+            label: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    try {
+      await _invRepo.deleteInverterRecord(
+        customer: PmCompletedInstallationItem(
+          customerId: r.id!,
+          consumerNo: r.consumerNo,
+          customerName: r.name,
+          mobile: r.mobile ?? '',
+          villageName: DataCollectorEngine.recordVillageDisplay(r),
+          inverterRecord: inv,
+        ),
+        isAdmin: _isAdmin,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Deleted invalid inverter S/N ${inv.serialNumber} for ${r.name}.'),
+          backgroundColor: _emerald,
+        ),
+      );
+      await _load();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Delete failed: ${e.toString().replaceAll("Exception: ", "")}'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  }
+
   Future<void> _downloadInverterPhoto(ConsumerRecord r, PmInverterRecord inv) async {
     try {
       final bytes = await _invRepo.downloadPhotoBytes(inv);
@@ -264,6 +320,158 @@ class _AdminDataCollectorReportScreenState
       ),
     );
     ctrl.dispose();
+  }
+
+  Future<void> _openVillageDetailsSheet(
+    AdminCollectorReportBundle b,
+    DataCollectorVillageStats vs,
+  ) async {
+    final targetKey = DataCollectorEngine.normalizeVillageKey(vs.villageName);
+    final villageSites = b.records
+        .where((r) => DataCollectorEngine.recordVillageKey(r) == targetKey)
+        .toList();
+    String filter = 'all';
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) {
+          final list = villageSites.where((r) {
+            final inv = r.id != null ? b.inverterByCustomerId[r.id!] : null;
+            final collected = DataCollectorEngine.isSiteCollected(
+              r,
+              inverterByCustomerId: b.inverterByCustomerId,
+            );
+            if (filter == 'collected') return collected;
+            if (filter == 'pending') return !collected;
+            if (filter == 'gps_pending') return !r.hasSiteGps;
+            return true;
+          }).toList();
+          return DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.85,
+            minChildSize: 0.5,
+            maxChildSize: 0.95,
+            builder: (_, sc) => Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${vs.villageName} (${villageSites.length} Sites)',
+                        style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: _navy),
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        children: [
+                          ChoiceChip(
+                            label: Text('All (${villageSites.length})'),
+                            selected: filter == 'all',
+                            onSelected: (_) => setS(() => filter = 'all'),
+                          ),
+                          ChoiceChip(
+                            label: Text('Collected (${vs.sitesCollected})'),
+                            selected: filter == 'collected',
+                            onSelected: (_) => setS(() => filter = 'collected'),
+                          ),
+                          ChoiceChip(
+                            label: Text('Pending (${vs.sitesPendingLabel})'),
+                            selected: filter == 'pending',
+                            onSelected: (_) => setS(() => filter = 'pending'),
+                          ),
+                          ChoiceChip(
+                            label: Text('GPS Pending (${vs.gpsPendingLabel})'),
+                            selected: filter == 'gps_pending',
+                            onSelected: (_) => setS(() => filter = 'gps_pending'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: list.isEmpty
+                      ? const Center(child: Text('No sites match this filter.'))
+                      : ListView.builder(
+                          controller: sc,
+                          padding: const EdgeInsets.all(12),
+                          itemCount: list.length,
+                          itemBuilder: (_, idx) => _buildSiteCard(list[idx]),
+                        ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _openCollectorDetailsSheet(
+    AdminCollectorReportBundle b,
+    DataCollectorPerformanceRow c,
+  ) async {
+    final collectorSites = b.records.where((r) {
+      final inv = r.id != null ? b.inverterByCustomerId[r.id!] : null;
+      return r.dataCollectorId == c.collectorId ||
+          r.siteGpsCapturedBy == c.collectorId ||
+          inv?.uploadedBy == c.collectorId ||
+          inv?.updatedBy == c.collectorId;
+    }).toList();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.85,
+        minChildSize: 0.5,
+        maxChildSize: 0.95,
+        builder: (_, sc) => Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${c.collectorName} (${collectorSites.length} Sites)',
+                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: _navy),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Collected: ${c.sitesCollected} • GPS: ${c.gpsCollected} • Inverter: ${c.inverterCollected}',
+                    style: const TextStyle(fontSize: 12.5, color: Colors.black54),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: collectorSites.isEmpty
+                  ? const Center(child: Text('No sites collected yet.'))
+                  : ListView.builder(
+                      controller: sc,
+                      padding: const EdgeInsets.all(12),
+                      itemCount: collectorSites.length,
+                      itemBuilder: (_, idx) => _buildSiteCard(collectorSites[idx]),
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _openGpsSheet(ConsumerRecord record) async {
@@ -443,7 +651,10 @@ class _AdminDataCollectorReportScreenState
                               final vs = villageStats[idx];
                               return Card(
                                 margin: const EdgeInsets.only(bottom: 10),
-                                child: Padding(
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(12),
+                                  onTap: () => _openVillageDetailsSheet(b!, vs),
+                                  child: Padding(
                                   padding: const EdgeInsets.all(12),
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -478,6 +689,7 @@ class _AdminDataCollectorReportScreenState
                                     ],
                                   ),
                                 ),
+                                ),
                               );
                             },
                           ),
@@ -493,6 +705,7 @@ class _AdminDataCollectorReportScreenState
                               return Card(
                                 margin: const EdgeInsets.only(bottom: 10),
                                 child: ListTile(
+                                  onTap: () => _openCollectorDetailsSheet(b!, c),
                                   title: Text(c.collectorName, style: const TextStyle(fontWeight: FontWeight.w800, color: _navy)),
                                   subtitle: Text(
                                     'ID: ${c.employeeId} • Mob: ${c.mobile}\n'
@@ -579,6 +792,13 @@ class _AdminDataCollectorReportScreenState
                           onPressed: () => _downloadInverterPhoto(r, inv),
                           icon: const Icon(Icons.download_rounded, size: 17, color: _emerald),
                         ),
+                        if (_isAdmin)
+                          IconButton(
+                            tooltip: 'Delete Invalid Inverter S/N',
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () => _deleteInverter(r, inv),
+                            icon: const Icon(Icons.delete_outline_rounded, size: 17, color: Colors.red),
+                          ),
                       ],
                     ),
                   ],

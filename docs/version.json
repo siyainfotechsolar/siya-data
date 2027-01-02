@@ -1,16 +1,16 @@
 {
   "platform": "android",
   "package_name": "com.siyainfotech.mobile_app",
-  "latest_version_name": "1.0.75",
-  "latest_version_code": 76,
-  "minimum_supported_version_code": 76,
+  "latest_version_name": "1.0.76",
+  "latest_version_code": 77,
+  "minimum_supported_version_code": 77,
   "update_enabled": true,
   "update_type": "mandatory",
-  "update_title": "Mandatory SIYA ONE Update (v1.0.75)",
-  "update_message": "Update to SIYA ONE v1.0.75 for Excel-only Data Collection (287 sites), locked existing customer profiles, Add GPS + Customer Call inside Upload Inverter Data, and Copy S/N + Download Photo across Admin & permitted Staff.",
-  "release_notes": "• Excel-Only Data Collection (287 Sites): Shows only Excel-sheet customers across Data Collector & Village Reports with actual Pending/Total counts\n• Locked Customer Details: Protects existing customer Name, Mobile, Consumer No & Village while capturing GPS & Inverter Data\n• Upload Inverter Data + GPS & Call: Add/Update GPS location & Call Customer directly inside Inverter Upload\n• Admin & Staff Controls: Copy Serial No, Download Inverter Photo (JPEG), and Staff permission support",
-  "apk_download_url": "https://raw.githubusercontent.com/siyainfotechsolar/siya-data/main/docs/siya-solar-v1.0.75.apk",
-  "apk_sha256_checksum": "4da4b82071b78fef36f53717d663fb3ef008a46cb01a90bd77b8dccfda002d31",
-  "apk_file_size": 80513211,
-  "updated_at": "2027-01-02T15:11:00+05:30"
+  "update_title": "Mandatory SIYA ONE Update (v1.0.76)",
+  "update_message": "Update to SIYA ONE v1.0.76 for compulsory GPS validation, one-time locked Inverter Data submission (with GPS always collectible), clickable village & collector drilldowns, and Admin-only Delete.",
+  "release_notes": "• Compulsory GPS Validation: Requires live/valid Site GPS coordinates when saving GPS & Data Collector forms\n• One-Time Inverter Lock: Once Photo & Serial No are saved, the Inverter tab locks for non-Admins while GPS collection stays open\n• Interactive Drilldowns & Admin Delete: Tap Villages or Collectors to view full site details; Admin can Delete invalid serial entries",
+  "apk_download_url": "https://raw.githubusercontent.com/siyainfotechsolar/siya-data/main/docs/siya-solar-v1.0.76.apk",
+  "apk_sha256_checksum": "924113a2a864ea2c77e2cc7b7c6e5478a8a82674d42e5bea69cb7bb366999276",
+  "apk_file_size": 80545979,
+  "updated_at": "2027-01-02T17:12:00+05:30"
 }

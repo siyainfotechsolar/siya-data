@@ -190,6 +190,53 @@ class _PmInverterScreenState extends State<PmInverterScreen>
     );
   }
 
+  Future<void> _deleteInverter(PmCompletedInstallationItem item) async {
+    if (!_isAdmin || item.inverterRecord == null) return;
+    final inv = item.inverterRecord!;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Invalid Inverter Record?'),
+        content: Text(
+          'Customer: ${item.customerName} (${item.normalizedConsumerNo})\n'
+          'Manufacturer: ${inv.manufacturerName}\n'
+          'Serial No: ${inv.serialNumber}\n\n'
+          'Are you sure you want to delete this invalid serial number? The customer will move back to Pending so a corrected photo & serial number can be uploaded.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            icon: const Icon(Icons.delete_outline_rounded, size: 17),
+            label: const Text('Delete Record'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    try {
+      await _repo.deleteInverterRecord(customer: item, isAdmin: _isAdmin);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Deleted inverter S/N ${inv.serialNumber} for ${item.customerName}.'),
+          backgroundColor: const Color(0xFF059669),
+        ),
+      );
+      await _loadAll();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Delete failed: ${e.toString().replaceAll("Exception: ", "")}'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  }
+
   Future<void> _downloadPhoto(PmCompletedInstallationItem item) async {
     final inv = item.inverterRecord;
     if (inv == null || _downloadingPhoto) return;
@@ -309,7 +356,7 @@ class _PmInverterScreenState extends State<PmInverterScreen>
             icon: const Icon(Icons.download_rounded, size: 16),
             label: const Text('Download Photo'),
           ),
-          if (_canEdit)
+          if (_isAdmin)
             TextButton.icon(
               onPressed: () {
                 Navigator.pop(context);
@@ -317,6 +364,16 @@ class _PmInverterScreenState extends State<PmInverterScreen>
               },
               icon: const Icon(Icons.edit_outlined, size: 16),
               label: const Text('Edit Details'),
+            ),
+          if (_isAdmin)
+            TextButton.icon(
+              style: TextButton.styleFrom(foregroundColor: Colors.red),
+              onPressed: () {
+                Navigator.pop(context);
+                _deleteInverter(item);
+              },
+              icon: const Icon(Icons.delete_outline_rounded, size: 16),
+              label: const Text('Delete'),
             ),
           FilledButton(
             onPressed: () => Navigator.pop(context),
@@ -678,7 +735,7 @@ class _PmInverterScreenState extends State<PmInverterScreen>
                       label: const Text('Photo'),
                     ),
                   ],
-                  if (_canEdit)
+                  if (_isAdmin || (_canEdit && isPending))
                     FilledButton.tonalIcon(
                       onPressed: () => _openForm(item),
                       icon: Icon(
@@ -686,6 +743,16 @@ class _PmInverterScreenState extends State<PmInverterScreen>
                         size: 16,
                       ),
                       label: Text(isPending ? 'Upload' : 'Edit'),
+                    ),
+                  if (_isAdmin && inv != null)
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.red,
+                        side: const BorderSide(color: Colors.redAccent),
+                      ),
+                      onPressed: () => _deleteInverter(item),
+                      icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                      label: const Text('Delete'),
                     ),
                 ],
               ),

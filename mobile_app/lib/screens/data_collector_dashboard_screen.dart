@@ -369,15 +369,25 @@ class _DataCollectorDashboardScreenState
   }
 
   Future<void> _openInverterForm(PmCompletedInstallationItem item) async {
+    final gpsRec = _gpsRecords.where((r) => r.id == item.customerId).firstOrNull;
+    final hydrated = (gpsRec != null && gpsRec.hasSiteGps && !item.hasSiteGps)
+        ? item.copyWith(
+            siteLatitude: gpsRec.siteLatitude,
+            siteLongitude: gpsRec.siteLongitude,
+            siteGpsAccuracyMeters: gpsRec.siteGpsAccuracyMeters,
+            siteGpsSource: gpsRec.siteGpsSource,
+          )
+        : item;
     final pendingList =
         _inverterItems.where((i) => i.inverterRecord == null).toList();
     final saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => PmInverterFormMobileScreen(
-          initialCustomer: item,
-          pendingCustomers: pendingList.isNotEmpty ? pendingList : [item],
+          initialCustomer: hydrated,
+          pendingCustomers: pendingList.isNotEmpty ? pendingList : [hydrated],
           initialManufacturers: _manufacturers,
           isAdmin: false,
+          requireSiteGps: _canEditGps,
         ),
       ),
     );
@@ -1145,7 +1155,7 @@ class _DataCollectorDashboardScreenState
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             child: InkWell(
               borderRadius: BorderRadius.circular(12),
-              onTap: _canEditInverter ? () => _openInverterForm(item) : null,
+              onTap: (_canEditInverter && !isDone) ? () => _openInverterForm(item) : null,
               child: Padding(
                 padding: const EdgeInsets.all(12),
                 child: Column(
@@ -1269,18 +1279,21 @@ class _DataCollectorDashboardScreenState
                             ),
                             label: Text(hasGps ? 'Update GPS' : 'Add GPS'),
                           ),
-                        if (_canEditInverter)
+                        if (_canEditInverter && !isDone)
                           FilledButton.icon(
                             style: FilledButton.styleFrom(
-                              backgroundColor: isDone ? _navy : _emerald,
+                              backgroundColor: _emerald,
                               visualDensity: VisualDensity.compact,
                             ),
                             onPressed: () => _openInverterForm(item),
-                            icon: Icon(
-                              isDone ? Icons.edit_outlined : Icons.upload_rounded,
-                              size: 16,
-                            ),
-                            label: Text(isDone ? 'Edit Inverter' : 'Upload Inverter'),
+                            icon: const Icon(Icons.upload_rounded, size: 16),
+                            label: const Text('Upload Inverter'),
+                          )
+                        else if (isDone)
+                          const Chip(
+                            avatar: Icon(Icons.lock_outline_rounded, size: 14, color: Color(0xFF065F46)),
+                            label: Text('Inverter Locked', style: TextStyle(fontSize: 11)),
+                            visualDensity: VisualDensity.compact,
                           ),
                       ],
                     ),

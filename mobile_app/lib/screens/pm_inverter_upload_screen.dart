@@ -164,10 +164,58 @@ class _PmInverterUploadScreenState extends State<PmInverterUploadScreen>
           pendingCustomers: summary.pendingList,
           initialManufacturers: _manufacturers,
           isAdmin: _isAdmin,
+          requireSiteGps: _isInverterCollector,
         ),
       ),
     );
     if (saved == true) _loadAll();
+  }
+
+  Future<void> _deleteInverter(PmCompletedInstallationItem item) async {
+    if (!_isAdmin || item.inverterRecord == null) return;
+    final inv = item.inverterRecord!;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Invalid Inverter Data?'),
+        content: Text(
+          'Customer: ${item.customerName}\n'
+          'Serial No: ${inv.serialNumber}\n'
+          'Manufacturer: ${inv.manufacturerName}\n\n'
+          'This will remove the invalid inverter record and move the customer back to Pending so a fresh photo & serial number can be uploaded.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            icon: const Icon(Icons.delete_outline_rounded, size: 17),
+            label: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    try {
+      await _repo.deleteInverterRecord(customer: item, isAdmin: _isAdmin);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Deleted inverter S/N ${inv.serialNumber} for ${item.customerName}.'),
+          backgroundColor: const Color(0xFF059669),
+        ),
+      );
+      await _loadAll();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Delete failed: ${e.toString().replaceAll("Exception: ", "")}'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
   }
 
   void _maybeOpenInitialCustomer(List<PmCompletedInstallationItem> loadedItems) {
@@ -401,13 +449,23 @@ class _PmInverterUploadScreenState extends State<PmInverterUploadScreen>
             icon: const Icon(Icons.download_rounded, size: 16),
             label: const Text('Download Photo'),
           ),
-          if (_canEdit)
+          if (_isAdmin)
             TextButton(
               onPressed: () {
                 Navigator.pop(context);
                 _openForm(item);
               },
               child: const Text('Edit'),
+            ),
+          if (_isAdmin)
+            TextButton.icon(
+              style: TextButton.styleFrom(foregroundColor: Colors.red),
+              onPressed: () {
+                Navigator.pop(context);
+                _deleteInverter(item);
+              },
+              icon: const Icon(Icons.delete_outline_rounded, size: 16),
+              label: const Text('Delete'),
             ),
           FilledButton(
             onPressed: () => Navigator.pop(context),
@@ -833,7 +891,7 @@ class _PmInverterUploadScreenState extends State<PmInverterUploadScreen>
                               label: const Text('Preview Photo'),
                             ),
                           ],
-                          if (_canEdit)
+                          if (_canEdit && (isPending || _isAdmin))
                             FilledButton.tonalIcon(
                               onPressed: () => _openForm(item),
                               icon: Icon(
@@ -841,6 +899,22 @@ class _PmInverterUploadScreenState extends State<PmInverterUploadScreen>
                                 size: 16,
                               ),
                               label: Text(isPending ? 'Upload Inverter' : 'Edit'),
+                            )
+                          else if (inv != null)
+                            const Chip(
+                              avatar: Icon(Icons.lock_outline_rounded, size: 14, color: Color(0xFF065F46)),
+                              label: Text('Uploaded (Locked)', style: TextStyle(fontSize: 11.5)),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                          if (_isAdmin && inv != null)
+                            OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: Colors.red,
+                                side: const BorderSide(color: Colors.redAccent),
+                              ),
+                              onPressed: () => _deleteInverter(item),
+                              icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                              label: const Text('Delete'),
                             ),
                         ],
                       ),

@@ -90,6 +90,7 @@ void main() {
       expect(find.text('S/N: GW-778899'), findsOneWidget);
       expect(find.text('Copy S/N'), findsOneWidget);
       expect(find.text('Download Photo'), findsOneWidget);
+      expect(find.text('Delete'), findsOneWidget);
 
       await tester.tap(find.text('Copy S/N'));
       await tester.pump();
@@ -226,7 +227,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Copy S/N'), findsOneWidget);
       expect(find.text('Download Photo'), findsOneWidget);
-      expect(find.text('Edit'), findsOneWidget);
+      expect(find.text('Edit'), findsNothing);
+      expect(find.text('Delete'), findsNothing);
     });
   });
 }

@@ -158,5 +158,58 @@ void main() {
       expect(find.byIcon(Icons.logout_rounded), findsOneWidget);
       expect(find.text('Upload Inverter'), findsNWidgets(2));
     });
+
+    testWidgets('5. Admin sees Edit & Delete while Staff sees Uploaded (Locked) on Completed; Data Collector requires GPS',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PmInverterUploadScreen(
+            userRole: 'admin',
+            initialItemsForTesting: sampleItems,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Completed (1)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Edit'), findsOneWidget);
+      expect(find.text('Delete'), findsOneWidget);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PmInverterUploadScreen(
+            userRole: 'office_staff',
+            userProfile: const {
+              'id': 'staff-1',
+              'role': 'office_staff',
+              'permissions': {'pm_inverter': ['view', 'create', 'edit']},
+            },
+            initialItemsForTesting: sampleItems,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Completed (1)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Uploaded (Locked)'), findsOneWidget);
+      expect(find.text('Add GPS'), findsOneWidget);
+      expect(find.text('Delete'), findsNothing);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PmInverterFormMobileScreen(
+            initialCustomer: sampleItems[1],
+            pendingCustomers: [sampleItems[0]],
+            isAdmin: false,
+            requireSiteGps: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Site GPS Location * (Compulsory)'), findsOneWidget);
+      await tester.drag(find.byType(ListView), const Offset(0, -400));
+      await tester.pumpAndSettle();
+      expect(find.text('Inverter Data Uploaded & Locked'), findsOneWidget);
+    });
   });
 }
