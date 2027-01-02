@@ -161,7 +161,7 @@ class _DataCollectorWebDashboardScreenState
           .toSet();
       final invItems = (results[1] as List<PmCompletedInstallationItem>)
           .where((i) =>
-              assignedKeys.isEmpty ||
+              assignedKeys.isNotEmpty &&
               assignedKeys.contains(
                 DataCollectorEngine.normalizeVillageKey(i.villageName),
               ))

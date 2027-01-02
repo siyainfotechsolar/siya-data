@@ -286,7 +286,7 @@ class _AppInformationScreenState extends State<AppInformationScreen> {
 
   /// App Update Card
   Widget _buildUpdateCard(ThemeData theme, bool isDark) {
-    final ver = _diagnostics?.version ?? '1.0.73';
+    final ver = _diagnostics?.version ?? '1.0.74';
     return Card(
       elevation: 1,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),

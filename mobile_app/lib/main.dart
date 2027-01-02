@@ -400,6 +400,7 @@ class _AuthenticatedRoleRouter extends StatefulWidget {
 
 class _AuthenticatedRoleRouterState extends State<_AuthenticatedRoleRouter> {
   String? _resolvedRole;
+  Map<String, dynamic>? _resolvedProfile;
   bool _accessBlocked = false;
 
   @override
@@ -435,7 +436,10 @@ class _AuthenticatedRoleRouterState extends State<_AuthenticatedRoleRouter> {
         }
       }
       if (mounted) {
-        setState(() => _resolvedRole = role ?? (profile == null ? 'login' : 'staff'));
+        setState(() {
+          _resolvedProfile = profile;
+          _resolvedRole = role ?? (profile == null ? 'login' : 'staff');
+        });
       }
     } catch (_) {
       final metaRole = SupabaseService.currentUser?.userMetadata?['role']?.toString().toLowerCase();
@@ -473,6 +477,7 @@ class _AuthenticatedRoleRouterState extends State<_AuthenticatedRoleRouter> {
     if (UserRole.isInverterCollector(_resolvedRole!)) {
       return DataCollectorDashboardScreen(
         userRole: _resolvedRole!,
+        userProfile: _resolvedProfile,
       );
     }
     return const MobileHomeScreen();

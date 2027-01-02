@@ -175,7 +175,7 @@ class _DataCollectorDashboardScreenState
           .toSet();
       final scopedInv = (results[1] as List<PmCompletedInstallationItem>)
           .where((i) =>
-              assignedKeys.isEmpty ||
+              assignedKeys.isNotEmpty &&
               assignedKeys.contains(
                 DataCollectorEngine.normalizeVillageKey(i.villageName),
               ))
@@ -864,15 +864,26 @@ class _DataCollectorDashboardScreenState
 
   Widget _buildGpsListSliver() {
     if (_assignedVillages.isEmpty && widget.initialGpsRecordsForTesting == null) {
-      return const SliverFillRemaining(
+      return SliverFillRemaining(
         hasScrollBody: false,
         child: Center(
           child: Padding(
-            padding: EdgeInsets.all(24),
-            child: Text(
-              'No villages assigned yet.\nPlease ask Admin to assign your villages.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.black54, fontSize: 14),
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'No villages assigned yet.\nPlease ask Admin to assign your villages in Data Collector Logins.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.black54, fontSize: 14),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: _loadAll,
+                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  label: const Text('Refresh Villages'),
+                ),
+              ],
             ),
           ),
         ),
