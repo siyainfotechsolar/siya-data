@@ -104,7 +104,7 @@ BEGIN
       'https://raw.githubusercontent.com/siyainfotechsolar/siya-data/main/docs/siya-solar-v1.0.70.apk',
       'e57dad0665ed3c313581b3188ce08a9a1ba72d51d7e70e456695d482521355bb',
       79757788,
-      'publish',
+      'published',
       now(),
       'System Release'
     );
