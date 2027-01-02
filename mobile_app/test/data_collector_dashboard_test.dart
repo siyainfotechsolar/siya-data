@@ -272,5 +272,134 @@ void main() {
       );
       expect(nameField.enabled, isTrue);
     });
+
+    testWidgets('7. Tapping an assigned village card scopes Site GPS, Sites Pending & Inverter Data counts and lists',
+        (tester) async {
+      final invBetawad = PmInverterRecord(
+        id: 'inv-b1',
+        customerId: 'c-b2',
+        consumerNo: '097030010800',
+        customerName: 'AALIEM BABUMIYA PATEL',
+        villageName: 'Jatode',
+        systemCapacity: '4 kW',
+        manufacturerName: 'Polycab',
+        serialNumber: '2610-033709659P',
+        normalizedSerialNo: '2610-033709659P',
+        photoStoragePath: 'pm_inverter/c-b2/photo.jpg',
+        photoFileName: 'photo.jpg',
+        updatedAt: DateTime(2027, 1, 2, 11, 0),
+      );
+
+      final jatodeRecs = [
+        ConsumerRecord(
+          id: 'c-j1',
+          consumerNo: '096570000826',
+          name: 'JAKIR BHIKAN PATEL',
+          mobile: '9970520052',
+          villageCity: 'Jatode',
+          systemCapacity: '3 kW',
+        ),
+        ConsumerRecord(
+          id: 'c-b2',
+          consumerNo: '096570003663',
+          name: 'AALIEM BABUMIYA PATEL',
+          mobile: '8698551504',
+          villageCity: 'Jatode',
+          systemCapacity: '4 kW',
+        ),
+        ConsumerRecord(
+          id: 'c-n1',
+          consumerNo: '096580018570',
+          name: 'Vishwas Patil',
+          mobile: '9123456789',
+          villageCity: 'Nardana',
+          systemCapacity: '3 kW',
+        ),
+      ];
+
+      final jatodeInvItems = [
+        const PmCompletedInstallationItem(
+          customerId: 'c-j1',
+          consumerNo: '096570000826',
+          customerName: 'JAKIR BHIKAN PATEL',
+          villageName: 'Jatode',
+          systemCapacity: '3 kW',
+        ),
+        PmCompletedInstallationItem(
+          customerId: 'c-b2',
+          consumerNo: '096570003663',
+          customerName: 'AALIEM BABUMIYA PATEL',
+          villageName: 'Jatode',
+          systemCapacity: '4 kW',
+          inverterRecord: invBetawad,
+        ),
+        const PmCompletedInstallationItem(
+          customerId: 'c-n1',
+          consumerNo: '096580018570',
+          customerName: 'Vishwas Patil',
+          villageName: 'Nardana',
+          systemCapacity: '3 kW',
+        ),
+      ];
+
+      final ws = CollectorAssignedWorkspace(
+        assignedVillages: const [
+          PmVillage(id: 'v-j', branchId: 'b-1', name: 'Jatode', expectedTotalSites: 2),
+          PmVillage(id: 'v-n', branchId: 'b-1', name: 'Nardana', expectedTotalSites: 1),
+        ],
+        branches: const [PmBranch(id: 'b-1', name: 'Shirpur', code: 'SHP')],
+        sites: jatodeRecs,
+        inverterByCustomerId: {'c-b2': invBetawad},
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DataCollectorDashboardScreen(
+            userRole: 'inverter_data',
+            userProfile: const {
+              'id': 'dc-1',
+              'role': 'inverter_data',
+              'permissions': {
+                'site_gps': ['view', 'create', 'edit'],
+                'pm_inverter': ['view', 'create', 'edit'],
+              },
+            },
+            initialWorkspaceForTesting: ws,
+            initialInverterItemsForTesting: jatodeInvItems,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Unscoped initially: 3 total
+      expect(find.text('All Sites (3)'), findsOneWidget);
+      expect(find.text('Sites Pending (2)'), findsOneWidget);
+
+      // Tap Jatode village card
+      await tester.tap(find.text('Jatode'));
+      await tester.pumpAndSettle();
+
+      // Counts & chips now scope strictly to Jatode (2 total, 1 collected, 1 pending)
+      expect(find.text('All Sites (2)'), findsOneWidget);
+      expect(find.text('Sites Pending (1)'), findsOneWidget);
+      expect(find.text('GPS Pending (2)'), findsOneWidget);
+      expect(find.text('1 pending'), findsOneWidget); // Inverter Data module scoped to Jatode!
+
+      // Tapping Sites Pending (1) isolates JAKIR BHIKAN PATEL immediately
+      await tester.tap(find.text('Sites Pending (1)'));
+      await tester.pumpAndSettle();
+      expect(find.text('JAKIR BHIKAN PATEL'), findsOneWidget);
+      expect(find.text('AALIEM BABUMIYA PATEL'), findsNothing);
+      expect(find.text('Vishwas Patil'), findsNothing);
+
+      // Switching to Inverter Data preserves Jatode scope cleanly
+      await tester.tap(find.text('Inverter Data'));
+      await tester.pumpAndSettle();
+      expect(find.text('Pending (1)'), findsOneWidget);
+      expect(find.text('Completed (1)'), findsOneWidget);
+      expect(find.text('All (2)'), findsOneWidget);
+      expect(find.text('JAKIR BHIKAN PATEL'), findsOneWidget);
+      expect(find.text('Vishwas Patil'), findsNothing);
+    });
   });
 }

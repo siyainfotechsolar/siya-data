@@ -1,16 +1,16 @@
 {
   "platform": "android",
   "package_name": "com.siyainfotech.mobile_app",
-  "latest_version_name": "1.0.76",
-  "latest_version_code": 77,
-  "minimum_supported_version_code": 77,
+  "latest_version_name": "1.0.77",
+  "latest_version_code": 78,
+  "minimum_supported_version_code": 78,
   "update_enabled": true,
   "update_type": "mandatory",
-  "update_title": "Mandatory SIYA ONE Update (v1.0.76)",
-  "update_message": "Update to SIYA ONE v1.0.76 for compulsory GPS validation, one-time locked Inverter Data submission (with GPS always collectible), clickable village & collector drilldowns, and Admin-only Delete.",
-  "release_notes": "• Compulsory GPS Validation: Requires live/valid Site GPS coordinates when saving GPS & Data Collector forms\n• One-Time Inverter Lock: Once Photo & Serial No are saved, the Inverter tab locks for non-Admins while GPS collection stays open\n• Interactive Drilldowns & Admin Delete: Tap Villages or Collectors to view full site details; Admin can Delete invalid serial entries",
-  "apk_download_url": "https://raw.githubusercontent.com/siyainfotechsolar/siya-data/main/docs/siya-solar-v1.0.76.apk",
-  "apk_sha256_checksum": "924113a2a864ea2c77e2cc7b7c6e5478a8a82674d42e5bea69cb7bb366999276",
+  "update_title": "Mandatory SIYA ONE Update (v1.0.77)",
+  "update_message": "Update to SIYA ONE v1.0.77 for Village-scoped Data Collector counts & Inverter Data filtering, direct Sites Pending chip, compulsory GPS, and one-time Inverter lock.",
+  "release_notes": "• Village-Scoped Pending View: Tapping any Village (e.g. Jatode) now scopes all counts, Site GPS, Sites Pending chip, and Inverter Data list to that village\n• Pending Sites Sorted First: Uncollected sites appear at the very top of the village list\n• Compulsory GPS, One-Time Inverter Lock & Admin Delete included",
+  "apk_download_url": "https://raw.githubusercontent.com/siyainfotechsolar/siya-data/main/docs/siya-solar-v1.0.77.apk",
+  "apk_sha256_checksum": "e4166f3d8edf908dacf11f3def837fea0582d3bc7bfa0d54a54f7822160f1aab",
   "apk_file_size": 80545979,
-  "updated_at": "2027-01-02T17:12:00+05:30"
+  "updated_at": "2027-01-02T17:40:00+05:30"
 }

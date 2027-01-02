@@ -205,6 +205,13 @@ class _DataCollectorDashboardScreenState
           DataCollectorEngine.recordVillageKey(r) != _selectedVillageKey) {
         return false;
       }
+      if (_gpsFilter == 'site_pending' &&
+          DataCollectorEngine.isSiteCollected(
+            r,
+            inverterByCustomerId: _inverterByCustomerId,
+          )) {
+        return false;
+      }
       if (_gpsFilter == 'pending' && r.hasSiteGps) return false;
       if (_gpsFilter == 'saved' && !r.hasSiteGps) return false;
       final q = _query.trim().toLowerCase();
@@ -219,6 +226,19 @@ class _DataCollectorDashboardScreenState
     }).toList();
 
     list.sort((a, b) {
+      final ac = DataCollectorEngine.isSiteCollected(
+        a,
+        inverterByCustomerId: _inverterByCustomerId,
+      )
+          ? 1
+          : 0;
+      final bc = DataCollectorEngine.isSiteCollected(
+        b,
+        inverterByCustomerId: _inverterByCustomerId,
+      )
+          ? 1
+          : 0;
+      if (ac != bc) return ac.compareTo(bc);
       final ap = a.hasSiteGps ? 1 : 0;
       final bp = b.hasSiteGps ? 1 : 0;
       if (ap != bp) return ap.compareTo(bp);
@@ -228,7 +248,14 @@ class _DataCollectorDashboardScreenState
   }
 
   List<PmCompletedInstallationItem> get _filteredInverterItems {
-    final searched = PmInverterEngine.searchItems(_inverterItems, _query);
+    final villageScoped = _selectedVillageKey == null
+        ? _inverterItems
+        : _inverterItems
+            .where((i) =>
+                DataCollectorEngine.normalizeVillageKey(i.villageName) ==
+                _selectedVillageKey)
+            .toList();
+    final searched = PmInverterEngine.searchItems(villageScoped, _query);
     if (_invFilter == 'pending') {
       return searched.where((i) => i.inverterRecord == null).toList();
     }
@@ -429,20 +456,43 @@ class _DataCollectorDashboardScreenState
   @override
   Widget build(BuildContext context) {
     final hasAnyModule = _canViewGps || _canViewInverter;
-    final gpsSavedCount = _gpsRecords.where((r) => r.hasSiteGps).length;
-    final gpsPendingCount = _gpsRecords.length - gpsSavedCount;
-    final invCompletedCount = _gpsRecords
+    final scopedGpsRecords = _selectedVillageKey == null
+        ? _gpsRecords
+        : _gpsRecords
+            .where((r) =>
+                DataCollectorEngine.recordVillageKey(r) == _selectedVillageKey)
+            .toList();
+    final scopedInverterItems = _selectedVillageKey == null
+        ? _inverterItems
+        : _inverterItems
+            .where((i) =>
+                DataCollectorEngine.normalizeVillageKey(i.villageName) ==
+                _selectedVillageKey)
+            .toList();
+    final gpsSavedCount = scopedGpsRecords.where((r) => r.hasSiteGps).length;
+    final gpsPendingCount = scopedGpsRecords.length - gpsSavedCount;
+    final sitesPendingCount = scopedGpsRecords
+        .where((r) => !DataCollectorEngine.isSiteCollected(
+              r,
+              inverterByCustomerId: _inverterByCustomerId,
+            ))
+        .length;
+    final invCompletedCount = scopedGpsRecords
         .where((r) => r.id != null && _inverterByCustomerId.containsKey(r.id!))
         .length;
-    final invTabCompleted = _inverterItems.isNotEmpty
-        ? _inverterItems.where((i) => i.inverterRecord != null).length
-        : invCompletedCount;
+    final invTabCompleted =
+        (scopedInverterItems.isNotEmpty || _selectedVillageKey != null)
+            ? scopedInverterItems.where((i) => i.inverterRecord != null).length
+            : invCompletedCount;
     final invTabTotal =
-        _inverterItems.isNotEmpty ? _inverterItems.length : _gpsRecords.length;
+        (scopedInverterItems.isNotEmpty || _selectedVillageKey != null)
+            ? scopedInverterItems.length
+            : scopedGpsRecords.length;
     final invPendingCount = math.max(0, invTabTotal - invTabCompleted);
-    final totalSitesCount = _gpsRecords.isNotEmpty || _inverterItems.isNotEmpty
-        ? math.max(_gpsRecords.length, _inverterItems.length)
-        : 0;
+    final totalSitesCount =
+        scopedGpsRecords.isNotEmpty || scopedInverterItems.isNotEmpty
+            ? math.max(scopedGpsRecords.length, scopedInverterItems.length)
+            : 0;
     final villageStats = _assignedVillages.isEmpty
         ? const <DataCollectorVillageStats>[]
         : DataCollectorEngine.computeVillageStats(
@@ -568,7 +618,7 @@ class _DataCollectorDashboardScreenState
                                   const SizedBox(width: 8),
                                   _kpiTile(
                                     'GPS Saved',
-                                    '$gpsSavedCount/${_gpsRecords.length}',
+                                    '$gpsSavedCount/${scopedGpsRecords.length}',
                                     _sky,
                                   ),
                                 ],
@@ -620,7 +670,6 @@ class _DataCollectorDashboardScreenState
                                       child: InkWell(
                                         onTap: () => setState(() {
                                           _selectedVillageKey = selected ? null : k;
-                                          _activeModule = _CollectorModule.siteGps;
                                         }),
                                         borderRadius: BorderRadius.circular(12),
                                         child: Container(
@@ -769,9 +818,16 @@ class _DataCollectorDashboardScreenState
                                 child: Row(
                                   children: [
                                     ChoiceChip(
-                                      label: Text('All Sites (${_gpsRecords.length})'),
+                                      label: Text('All Sites (${scopedGpsRecords.length})'),
                                       selected: _gpsFilter == 'all',
                                       onSelected: (_) => setState(() => _gpsFilter = 'all'),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    ChoiceChip(
+                                      label: Text('Sites Pending ($sitesPendingCount)'),
+                                      selected: _gpsFilter == 'site_pending',
+                                      onSelected: (_) =>
+                                          setState(() => _gpsFilter = 'site_pending'),
                                     ),
                                     const SizedBox(width: 8),
                                     ChoiceChip(
@@ -810,7 +866,7 @@ class _DataCollectorDashboardScreenState
                                           ),
                                           const SizedBox(width: 6),
                                           ChoiceChip(
-                                            label: Text('All (${_inverterItems.length})'),
+                                            label: Text('All ($invTabTotal)'),
                                             selected: _invFilter == 'all',
                                             onSelected: (_) => setState(() => _invFilter = 'all'),
                                           ),

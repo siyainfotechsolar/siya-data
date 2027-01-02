@@ -240,8 +240,8 @@ class SystemInfoService {
       ),
     ];
 
-    String liveVersion = '1.0.76';
-    String liveBuild = '77';
+    String liveVersion = '1.0.77';
+    String liveBuild = '78';
     final cachedInstalled = AppUpdateService.instance.state.installedInfo;
     if (cachedInstalled != null && cachedInstalled.versionName.isNotEmpty) {
       liveVersion = cachedInstalled.versionName;

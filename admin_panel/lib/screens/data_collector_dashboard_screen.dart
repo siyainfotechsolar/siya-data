@@ -192,6 +192,13 @@ class _DataCollectorWebDashboardScreenState
           DataCollectorEngine.recordVillageKey(r) != _selectedVillageKey) {
         return false;
       }
+      if (_gpsFilter == 'site_pending' &&
+          DataCollectorEngine.isSiteCollected(
+            r,
+            inverterByCustomerId: _inverterByCustomerId,
+          )) {
+        return false;
+      }
       if (_gpsFilter == 'pending' && r.hasSiteGps) return false;
       if (_gpsFilter == 'saved' && !r.hasSiteGps) return false;
       if (q.isEmpty) return true;
@@ -202,6 +209,19 @@ class _DataCollectorWebDashboardScreenState
     }).toList();
 
     list.sort((a, b) {
+      final ac = DataCollectorEngine.isSiteCollected(
+        a,
+        inverterByCustomerId: _inverterByCustomerId,
+      )
+          ? 1
+          : 0;
+      final bc = DataCollectorEngine.isSiteCollected(
+        b,
+        inverterByCustomerId: _inverterByCustomerId,
+      )
+          ? 1
+          : 0;
+      if (ac != bc) return ac.compareTo(bc);
       final ap = a.hasSiteGps ? 1 : 0;
       final bp = b.hasSiteGps ? 1 : 0;
       if (ap != bp) return ap.compareTo(bp);
@@ -671,12 +691,31 @@ class _DataCollectorWebDashboardScreenState
   @override
   Widget build(BuildContext context) {
     final hasAnyModule = _canViewGps || _canViewInverter;
-    final gpsSaved = _gpsRecords.where((r) => r.hasSiteGps).length;
-    final gpsPending = _gpsRecords.length - gpsSaved;
-    final invDone = _inverterItems.where((i) => i.inverterRecord != null).length;
-    final invPending = _inverterItems.length - invDone;
-    final totalSites = _gpsRecords.isNotEmpty || _inverterItems.isNotEmpty
-        ? math.max(_gpsRecords.length, _inverterItems.length)
+    final scopedGpsRecords = _selectedVillageKey == null
+        ? _gpsRecords
+        : _gpsRecords
+            .where((r) =>
+                DataCollectorEngine.recordVillageKey(r) == _selectedVillageKey)
+            .toList();
+    final scopedInverterItems = _selectedVillageKey == null
+        ? _inverterItems
+        : _inverterItems
+            .where((i) =>
+                DataCollectorEngine.normalizeVillageKey(i.villageName) ==
+                _selectedVillageKey)
+            .toList();
+    final gpsSaved = scopedGpsRecords.where((r) => r.hasSiteGps).length;
+    final gpsPending = scopedGpsRecords.length - gpsSaved;
+    final sitesPending = scopedGpsRecords
+        .where((r) => !DataCollectorEngine.isSiteCollected(
+              r,
+              inverterByCustomerId: _inverterByCustomerId,
+            ))
+        .length;
+    final invDone = scopedInverterItems.where((i) => i.inverterRecord != null).length;
+    final invPending = scopedInverterItems.length - invDone;
+    final totalSites = scopedGpsRecords.isNotEmpty || scopedInverterItems.isNotEmpty
+        ? math.max(scopedGpsRecords.length, scopedInverterItems.length)
         : 0;
     final villageStats = _assignedVillages.isEmpty
         ? const <DataCollectorVillageStats>[]
@@ -796,7 +835,6 @@ class _DataCollectorWebDashboardScreenState
                       child: InkWell(
                         onTap: () => setState(() {
                           _selectedVillageKey = selected ? null : k;
-                          _activeModule = _WebCollectorModule.siteCollection;
                         }),
                         borderRadius: BorderRadius.circular(12),
                         child: Container(
@@ -860,7 +898,7 @@ class _DataCollectorWebDashboardScreenState
                           ? Colors.white
                           : _sky,
                     ),
-                    label: Text('Site Collection & GPS (${_gpsRecords.length})'),
+                    label: Text('Site Collection & GPS (${scopedGpsRecords.length})'),
                     selected: _activeModule == _WebCollectorModule.siteCollection,
                     selectedColor: _sky,
                     labelStyle: TextStyle(
@@ -881,7 +919,7 @@ class _DataCollectorWebDashboardScreenState
                           ? Colors.white
                           : _emerald,
                     ),
-                    label: Text('Inverter Data (${_inverterItems.length})'),
+                    label: Text('Inverter Data (${scopedInverterItems.length})'),
                     selected: _activeModule == _WebCollectorModule.inverterData,
                     selectedColor: _emerald,
                     labelStyle: TextStyle(
@@ -912,7 +950,7 @@ class _DataCollectorWebDashboardScreenState
                           ),
                         )
                       : (_activeModule == _WebCollectorModule.siteCollection && _canViewGps)
-                          ? _buildGpsTableView(gpsSaved, gpsPending)
+                          ? _buildGpsTableView(scopedGpsRecords.length, sitesPending, gpsSaved, gpsPending)
                           : PmInverterScreen(
                               userRole: widget.userRole,
                               userProfile: widget.userProfile,
@@ -925,7 +963,7 @@ class _DataCollectorWebDashboardScreenState
     );
   }
 
-  Widget _buildGpsTableView(int gpsSaved, int gpsPending) {
+  Widget _buildGpsTableView(int scopedTotal, int sitesPending, int gpsSaved, int gpsPending) {
     final rows = _filteredGpsRecords;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -949,9 +987,14 @@ class _DataCollectorWebDashboardScreenState
               ),
             ),
             ChoiceChip(
-              label: Text('All Sites (${_gpsRecords.length})'),
+              label: Text('All Sites ($scopedTotal)'),
               selected: _gpsFilter == 'all',
               onSelected: (_) => setState(() => _gpsFilter = 'all'),
+            ),
+            ChoiceChip(
+              label: Text('Sites Pending ($sitesPending)'),
+              selected: _gpsFilter == 'site_pending',
+              onSelected: (_) => setState(() => _gpsFilter = 'site_pending'),
             ),
             ChoiceChip(
               label: Text('GPS Pending ($gpsPending)'),

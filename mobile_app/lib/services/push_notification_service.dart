@@ -213,7 +213,7 @@ class PushNotificationService {
         if (info.versionName.trim().isNotEmpty) return info.versionName.trim();
       }
     } catch (_) {}
-    return '1.0.76';
+    return '1.0.77';
   }
 
   /// Registers or refreshes the signed-in user's FCM token in Supabase `user_push_tokens`.
