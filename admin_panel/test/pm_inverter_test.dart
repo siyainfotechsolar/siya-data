@@ -105,6 +105,20 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       expect(copiedClipboardText, equals('GW-778899'));
       expect(find.text('Serial Number copied: GW-778899'), findsOneWidget);
+
+      // Tick as Uploaded on PM Surya Ghar Portal
+      expect(find.text('Tick PM Portal'), findsOneWidget);
+      expect(find.text('PM Portal Pending'), findsOneWidget);
+      expect(find.text('Portal Pending (1)'), findsOneWidget);
+      expect(find.text('Portal Done ✓ (0)'), findsOneWidget);
+
+      await tester.tap(find.text('Tick PM Portal'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('PM Portal Done ✓'), findsWidgets);
+      expect(find.text('Portal Pending (0)'), findsOneWidget);
+      expect(find.text('Portal Done ✓ (1)'), findsOneWidget);
+      expect(find.text('Ticked PM Portal Done: Vishwas Patil'), findsOneWidget);
     });
 
     testWidgets('2. Viewer role hides Upload/Edit actions while keeping dashboard read access',

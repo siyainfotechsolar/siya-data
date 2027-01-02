@@ -36,6 +36,8 @@ class _PmInverterScreenState extends State<PmInverterScreen>
   List<PmCompletedInstallationItem> _items = [];
   List<String> _manufacturers = List<String>.of(PmInverterManufacturer.defaultList);
   String _query = '';
+  String _portalFilter = 'all'; // 'all', 'pending', 'done'
+  final Set<String> _portalUpdatingIds = {};
   RealtimeChannel? _rtChannel;
 
   PmInverterRepository get _repo => PmInverterRepository(SupabaseService.client);
@@ -176,6 +178,66 @@ class _PmInverterScreenState extends State<PmInverterScreen>
   }
 
   bool _downloadingPhoto = false;
+
+  bool get _canTickPortal {
+    if (_isSubVendor) return false;
+    return _isAdmin || _canEdit;
+  }
+
+  Future<void> _togglePmPortalUploaded(
+    PmCompletedInstallationItem item,
+    bool uploaded,
+  ) async {
+    final inv = item.inverterRecord;
+    if (inv == null || !_canTickPortal) return;
+    if (_portalUpdatingIds.contains(inv.id)) return;
+    setState(() => _portalUpdatingIds.add(inv.id));
+    try {
+      final updatedInv = widget.initialItemsForTesting != null
+          ? inv.copyWith(
+              pmPortalUploaded: uploaded,
+              pmPortalUploadedAt: uploaded ? DateTime.now() : null,
+              clearPmPortalUploadedAt: !uploaded,
+              pmPortalUploadedByName: uploaded ? 'Admin' : null,
+            )
+          : await _repo.setPmPortalUploaded(record: inv, uploaded: uploaded);
+      if (!mounted) return;
+      setState(() {
+        _items = _items
+            .map((e) => e.customerId == item.customerId
+                ? e.copyWith(inverterRecord: updatedInv)
+                : e)
+            .toList();
+      });
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              uploaded
+                  ? 'Ticked PM Portal Done: ${item.customerName}'
+                  : 'Unmarked PM Portal Done: ${item.customerName}',
+            ),
+            backgroundColor:
+                uploaded ? const Color(0xFF059669) : const Color(0xFFD97706),
+          ),
+        );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('Could not update PM Portal tick: ${e.toString().replaceAll("Exception: ", "")}'),
+            backgroundColor: Colors.red,
+          ),
+        );
+    } finally {
+      if (mounted) {
+        setState(() => _portalUpdatingIds.remove(inv.id));
+      }
+    }
+  }
 
   Future<void> _copyValue(String label, String value) async {
     final clean = value.trim();
@@ -371,6 +433,30 @@ class _PmInverterScreenState extends State<PmInverterScreen>
           ),
         ),
         actions: [
+          if (_canTickPortal)
+            FilledButton.tonalIcon(
+              style: FilledButton.styleFrom(
+                backgroundColor: inv.pmPortalUploaded
+                    ? const Color(0xFFD1FAE5)
+                    : const Color(0xFFFEF3C7),
+                foregroundColor: inv.pmPortalUploaded
+                    ? const Color(0xFF065F46)
+                    : const Color(0xFF92400E),
+              ),
+              onPressed: () {
+                Navigator.pop(context);
+                _togglePmPortalUploaded(item, !inv.pmPortalUploaded);
+              },
+              icon: Icon(
+                inv.pmPortalUploaded
+                    ? Icons.check_box_rounded
+                    : Icons.check_box_outline_blank_rounded,
+                size: 17,
+              ),
+              label: Text(
+                inv.pmPortalUploaded ? 'PM Portal Done ✓' : 'Tick PM Portal',
+              ),
+            ),
           OutlinedButton.icon(
             onPressed: () => _downloadPhoto(item),
             icon: const Icon(Icons.download_rounded, size: 16),
@@ -421,7 +507,16 @@ class _PmInverterScreenState extends State<PmInverterScreen>
     final cs = Theme.of(context).colorScheme;
     final summary = PmInverterEngine.computeDashboardSummary(_items);
     final pendingFiltered = PmInverterEngine.searchItems(summary.pendingList, _query);
-    final updatedFiltered = PmInverterEngine.searchItems(summary.updatedList, _query);
+    final updatedBaseFiltered = PmInverterEngine.searchItems(summary.updatedList, _query);
+    final portalDoneCount =
+        updatedBaseFiltered.where((e) => e.inverterRecord?.pmPortalUploaded ?? false).length;
+    final portalPendingCount = updatedBaseFiltered.length - portalDoneCount;
+    final updatedFiltered = updatedBaseFiltered.where((e) {
+      final done = e.inverterRecord?.pmPortalUploaded ?? false;
+      if (_portalFilter == 'done') return done;
+      if (_portalFilter == 'pending') return !done;
+      return true;
+    }).toList();
 
     return Scaffold(
       backgroundColor: cs.surface,
@@ -539,9 +634,10 @@ class _PmInverterScreenState extends State<PmInverterScreen>
                       child: TabBar(
                         controller: _tabController,
                         isScrollable: true,
+                        onTap: (_) => setState(() {}),
                         tabs: [
                           Tab(text: 'Pending (${pendingFiltered.length})'),
-                          Tab(text: 'Completed / Updated (${updatedFiltered.length})'),
+                          Tab(text: 'Completed / Updated (${updatedBaseFiltered.length})'),
                         ],
                       ),
                     ),
@@ -571,6 +667,45 @@ class _PmInverterScreenState extends State<PmInverterScreen>
                     ),
                   ],
                 ),
+                if (summary.updatedList.isNotEmpty && !_isSubVendor) ...[
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      const Text(
+                        'PM Surya Ghar Portal:',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                      ),
+                      ChoiceChip(
+                        label: Text('All Updated (${updatedBaseFiltered.length})'),
+                        selected: _portalFilter == 'all',
+                        onSelected: (_) {
+                          setState(() => _portalFilter = 'all');
+                          _tabController.animateTo(1);
+                        },
+                      ),
+                      ChoiceChip(
+                        label: Text('Portal Pending ($portalPendingCount)'),
+                        selected: _portalFilter == 'pending',
+                        onSelected: (_) {
+                          setState(() => _portalFilter = 'pending');
+                          _tabController.animateTo(1);
+                        },
+                      ),
+                      ChoiceChip(
+                        avatar: const Icon(Icons.check_circle_rounded, size: 15, color: Color(0xFF059669)),
+                        label: Text('Portal Done ✓ ($portalDoneCount)'),
+                        selected: _portalFilter == 'done',
+                        onSelected: (_) {
+                          setState(() => _portalFilter = 'done');
+                          _tabController.animateTo(1);
+                        },
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
@@ -681,109 +816,201 @@ class _PmInverterScreenState extends State<PmInverterScreen>
                 color: Theme.of(context).colorScheme.outlineVariant,
               ),
             ),
-            child: ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              leading: CircleAvatar(
-                backgroundColor: (isPending
-                        ? const Color(0xFFD97706)
-                        : const Color(0xFF059669))
-                    .withValues(alpha: 0.14),
-                child: Icon(
-                  isPending ? Icons.pending_outlined : Icons.verified_outlined,
-                  color: isPending ? const Color(0xFFD97706) : const Color(0xFF059669),
-                ),
-              ),
-              title: Text(
-                '${item.customerName} (${item.normalizedConsumerNo})',
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
-              subtitle: Column(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const SizedBox(height: 3),
-                  Text(
-                    'Village: ${item.displayVillage}'
-                    '${item.systemCapacity.isNotEmpty ? " • Capacity: ${item.systemCapacity}" : ""}'
-                    '${item.mobile.trim().isNotEmpty ? " • Mobile: ${item.mobile.trim()}" : ""}'
-                    '${item.hasSiteGps ? " • GPS: ${SiteGpsHelper.formatCoordinates(item.siteLatitude!, item.siteLongitude!)}" : " • GPS: Pending"}',
+                  CircleAvatar(
+                    backgroundColor: (isPending
+                            ? const Color(0xFFD97706)
+                            : const Color(0xFF059669))
+                        .withValues(alpha: 0.14),
+                    child: Icon(
+                      isPending ? Icons.pending_outlined : Icons.verified_outlined,
+                      color: isPending
+                          ? const Color(0xFFD97706)
+                          : const Color(0xFF059669),
+                    ),
                   ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      if (item.normalizedConsumerNo.trim().isNotEmpty)
-                        ActionChip(
-                          avatar: const Icon(Icons.copy_rounded, size: 14),
-                          tooltip: 'Copy Consumer Number',
-                          label: Text('C.No: ${item.normalizedConsumerNo}'),
-                          visualDensity: VisualDensity.compact,
-                          onPressed: () =>
-                              _copyConsumerNo(item.normalizedConsumerNo),
-                        ),
-                      if (inv != null) ...[
-                        Chip(
-                          label: Text(inv.manufacturerName),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        ActionChip(
-                          avatar: const Icon(Icons.copy_rounded, size: 14),
-                          tooltip: 'Copy Inverter Serial Number',
-                          label: Text('S/N: ${inv.serialNumber}'),
-                          visualDensity: VisualDensity.compact,
-                          onPressed: () => _copySerial(inv.serialNumber),
-                        ),
-                        if (inv.updatedAt != null)
-                          Text(
-                            'Updated: ${_dtf.format(inv.updatedAt!.toLocal())}'
-                            '${inv.uploadedByName != null && inv.uploadedByName!.trim().isNotEmpty ? " • ${inv.uploadedByName}" : ""}',
-                            style: const TextStyle(fontSize: 11.5),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${item.customerName} (${item.normalizedConsumerNo})',
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
                           ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          'Village: ${item.displayVillage}'
+                          '${item.systemCapacity.isNotEmpty ? " • Capacity: ${item.systemCapacity}" : ""}'
+                          '${item.mobile.trim().isNotEmpty ? " • Mobile: ${item.mobile.trim()}" : ""}'
+                          '${item.hasSiteGps ? " • GPS: ${SiteGpsHelper.formatCoordinates(item.siteLatitude!, item.siteLongitude!)}" : " • GPS: Pending"}',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            if (item.normalizedConsumerNo.trim().isNotEmpty)
+                              ActionChip(
+                                avatar: const Icon(Icons.copy_rounded, size: 14),
+                                tooltip: 'Copy Consumer Number',
+                                label: Text('C.No: ${item.normalizedConsumerNo}'),
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () =>
+                                    _copyConsumerNo(item.normalizedConsumerNo),
+                              ),
+                            if (inv != null) ...[
+                              Chip(
+                                label: Text(inv.manufacturerName),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              ActionChip(
+                                avatar: const Icon(Icons.copy_rounded, size: 14),
+                                tooltip: 'Copy Inverter Serial Number',
+                                label: Text('S/N: ${inv.serialNumber}'),
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () => _copySerial(inv.serialNumber),
+                              ),
+                              if (!_isSubVendor)
+                                Chip(
+                                  avatar: Icon(
+                                    inv.pmPortalUploaded
+                                        ? Icons.check_circle_rounded
+                                        : Icons.pending_outlined,
+                                    size: 14,
+                                    color: inv.pmPortalUploaded
+                                        ? const Color(0xFF059669)
+                                        : const Color(0xFFD97706),
+                                  ),
+                                  backgroundColor: inv.pmPortalUploaded
+                                      ? const Color(0xFFD1FAE5)
+                                      : const Color(0xFFFEF3C7),
+                                  label: Text(
+                                    inv.pmPortalUploaded
+                                        ? 'PM Portal Done ✓'
+                                        : 'PM Portal Pending',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: inv.pmPortalUploaded
+                                          ? const Color(0xFF065F46)
+                                          : const Color(0xFF92400E),
+                                    ),
+                                  ),
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                              if (inv.updatedAt != null)
+                                Text(
+                                  'Updated: ${_dtf.format(inv.updatedAt!.toLocal())}'
+                                  '${inv.uploadedByName != null && inv.uploadedByName!.trim().isNotEmpty ? " • ${inv.uploadedByName}" : ""}',
+                                  style: const TextStyle(fontSize: 11.5),
+                                ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            if (inv != null) ...[
+                              if (_canTickPortal)
+                                FilterChip(
+                                  selected: inv.pmPortalUploaded,
+                                  showCheckmark: false,
+                                  selectedColor: const Color(0xFFD1FAE5),
+                                  backgroundColor: Colors.grey.shade100,
+                                  avatar: _portalUpdatingIds.contains(inv.id)
+                                      ? const SizedBox(
+                                          width: 14,
+                                          height: 14,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : Icon(
+                                          inv.pmPortalUploaded
+                                              ? Icons.check_box_rounded
+                                              : Icons.check_box_outline_blank_rounded,
+                                          size: 17,
+                                          color: inv.pmPortalUploaded
+                                              ? const Color(0xFF059669)
+                                              : Colors.black54,
+                                        ),
+                                  label: Text(
+                                    inv.pmPortalUploaded
+                                        ? 'PM Portal Done ✓'
+                                        : 'Tick PM Portal',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      color: inv.pmPortalUploaded
+                                          ? const Color(0xFF065F46)
+                                          : const Color(0xFF0F2D69),
+                                    ),
+                                  ),
+                                  onSelected: _portalUpdatingIds.contains(inv.id)
+                                      ? null
+                                      : (val) =>
+                                          _togglePmPortalUploaded(item, val),
+                                ),
+                              OutlinedButton.icon(
+                                onPressed: () => _copySerial(inv.serialNumber),
+                                icon: const Icon(Icons.copy_rounded, size: 15),
+                                label: const Text('Copy S/N'),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: () => _downloadPhoto(item),
+                                icon: const Icon(Icons.download_rounded, size: 16),
+                                label: const Text('Download Photo'),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: () => _openPhotoPreview(item),
+                                icon: const Icon(Icons.image_outlined, size: 16),
+                                label: const Text('Photo'),
+                              ),
+                            ],
+                            if (_isAdmin || (_canEdit && isPending))
+                              FilledButton.tonalIcon(
+                                onPressed: () => _openForm(item),
+                                icon: Icon(
+                                  isPending
+                                      ? Icons.upload_rounded
+                                      : Icons.edit_outlined,
+                                  size: 16,
+                                ),
+                                label: Text(isPending ? 'Upload' : 'Edit'),
+                              ),
+                            if (_isAdmin && inv != null)
+                              OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: Colors.red,
+                                  side: const BorderSide(color: Colors.redAccent),
+                                ),
+                                onPressed: () => _deleteInverter(item),
+                                icon: const Icon(
+                                  Icons.delete_outline_rounded,
+                                  size: 16,
+                                ),
+                                label: const Text('Delete'),
+                              ),
+                          ],
+                        ),
                       ],
-                    ],
+                    ),
                   ),
-                ],
-              ),
-              trailing: Wrap(
-                spacing: 8,
-                children: [
-                  if (inv != null) ...[
-                    OutlinedButton.icon(
-                      onPressed: () => _copySerial(inv.serialNumber),
-                      icon: const Icon(Icons.copy_rounded, size: 15),
-                      label: const Text('Copy S/N'),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: () => _downloadPhoto(item),
-                      icon: const Icon(Icons.download_rounded, size: 16),
-                      label: const Text('Download Photo'),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: () => _openPhotoPreview(item),
-                      icon: const Icon(Icons.image_outlined, size: 16),
-                      label: const Text('Photo'),
-                    ),
-                  ],
-                  if (_isAdmin || (_canEdit && isPending))
-                    FilledButton.tonalIcon(
-                      onPressed: () => _openForm(item),
-                      icon: Icon(
-                        isPending ? Icons.upload_rounded : Icons.edit_outlined,
-                        size: 16,
-                      ),
-                      label: Text(isPending ? 'Upload' : 'Edit'),
-                    ),
-                  if (_isAdmin && inv != null)
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.red,
-                        side: const BorderSide(color: Colors.redAccent),
-                      ),
-                      onPressed: () => _deleteInverter(item),
-                      icon: const Icon(Icons.delete_outline_rounded, size: 16),
-                      label: const Text('Delete'),
-                    ),
                 ],
               ),
             ),

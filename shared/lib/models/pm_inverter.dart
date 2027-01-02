@@ -67,6 +67,10 @@ class PmInverterRecord {
   final String? photoFileUrl;
   final String? remarks;
   final bool isActive;
+  final bool pmPortalUploaded;
+  final DateTime? pmPortalUploadedAt;
+  final String? pmPortalUploadedBy;
+  final String? pmPortalUploadedByName;
   final String? uploadedBy;
   final String? uploadedByName;
   final DateTime? createdAt;
@@ -89,6 +93,10 @@ class PmInverterRecord {
     this.photoFileUrl,
     this.remarks,
     this.isActive = true,
+    this.pmPortalUploaded = false,
+    this.pmPortalUploadedAt,
+    this.pmPortalUploadedBy,
+    this.pmPortalUploadedByName,
     this.uploadedBy,
     this.uploadedByName,
     this.createdAt,
@@ -124,6 +132,12 @@ class PmInverterRecord {
       photoFileUrl: json['photo_file_url']?.toString(),
       remarks: json['remarks']?.toString(),
       isActive: json['is_active'] as bool? ?? true,
+      pmPortalUploaded: json['pm_portal_uploaded'] as bool? ?? false,
+      pmPortalUploadedAt: json['pm_portal_uploaded_at'] != null
+          ? DateTime.tryParse(json['pm_portal_uploaded_at'].toString())
+          : null,
+      pmPortalUploadedBy: json['pm_portal_uploaded_by']?.toString(),
+      pmPortalUploadedByName: json['pm_portal_uploaded_by_name']?.toString(),
       uploadedBy: json['uploaded_by']?.toString(),
       uploadedByName: json['uploaded_by_name']?.toString(),
       createdAt: json['created_at'] != null
@@ -153,6 +167,10 @@ class PmInverterRecord {
       'photo_file_url': photoFileUrl,
       'remarks': remarks,
       'is_active': isActive,
+      'pm_portal_uploaded': pmPortalUploaded,
+      'pm_portal_uploaded_at': pmPortalUploadedAt?.toUtc().toIso8601String(),
+      'pm_portal_uploaded_by': pmPortalUploadedBy,
+      'pm_portal_uploaded_by_name': pmPortalUploadedByName,
       'uploaded_by': uploadedBy,
       'uploaded_by_name': uploadedByName,
       'created_at': createdAt?.toUtc().toIso8601String(),
@@ -160,6 +178,47 @@ class PmInverterRecord {
       'updated_by_name': updatedByName,
       'updated_at': updatedAt?.toUtc().toIso8601String(),
     };
+  }
+
+  PmInverterRecord copyWith({
+    bool? pmPortalUploaded,
+    DateTime? pmPortalUploadedAt,
+    bool clearPmPortalUploadedAt = false,
+    String? pmPortalUploadedBy,
+    String? pmPortalUploadedByName,
+  }) {
+    return PmInverterRecord(
+      id: id,
+      customerId: customerId,
+      consumerNo: consumerNo,
+      customerName: customerName,
+      villageName: villageName,
+      systemCapacity: systemCapacity,
+      manufacturerName: manufacturerName,
+      serialNumber: serialNumber,
+      normalizedSerialNo: normalizedSerialNo,
+      photoStoragePath: photoStoragePath,
+      photoFileName: photoFileName,
+      photoFileUrl: photoFileUrl,
+      remarks: remarks,
+      isActive: isActive,
+      pmPortalUploaded: pmPortalUploaded ?? this.pmPortalUploaded,
+      pmPortalUploadedAt: clearPmPortalUploadedAt
+          ? null
+          : (pmPortalUploadedAt ?? this.pmPortalUploadedAt),
+      pmPortalUploadedBy: clearPmPortalUploadedAt
+          ? null
+          : (pmPortalUploadedBy ?? this.pmPortalUploadedBy),
+      pmPortalUploadedByName: clearPmPortalUploadedAt
+          ? null
+          : (pmPortalUploadedByName ?? this.pmPortalUploadedByName),
+      uploadedBy: uploadedBy,
+      uploadedByName: uploadedByName,
+      createdAt: createdAt,
+      updatedBy: updatedBy,
+      updatedByName: updatedByName,
+      updatedAt: updatedAt,
+    );
   }
 }
 

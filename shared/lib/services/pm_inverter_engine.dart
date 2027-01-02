@@ -222,6 +222,7 @@ class PmInverterEngine {
       'Photo Reference',
       'System Capacity',
       'Inverter Status',
+      'PM Portal Uploaded',
       'Updated At',
     ];
     sheet.appendRow(headers.map((h) => TextCellValue(h)).toList());
@@ -246,6 +247,11 @@ class PmInverterEngine {
         TextCellValue(photoRef),
         TextCellValue(item.systemCapacity.isNotEmpty ? item.systemCapacity : '-'),
         TextCellValue(item.hasInverterDetails ? 'Updated' : 'Pending'),
+        TextCellValue(
+          !item.hasInverterDetails
+              ? '-'
+              : (inv!.pmPortalUploaded ? 'Done (Ticked)' : 'Pending'),
+        ),
         TextCellValue(
           inv?.updatedAt != null ? _dtf.format(inv!.updatedAt!.toLocal()) : '-',
         ),

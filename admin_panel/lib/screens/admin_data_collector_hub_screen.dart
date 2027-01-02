@@ -127,6 +127,61 @@ class _AdminDataCollectorHubScreenState
   Future<void> _copyConsumerNo(String consumerNo) =>
       _copyValue('Consumer Number', consumerNo);
 
+  Future<void> _togglePmPortalUploaded(
+    ConsumerRecord r,
+    PmInverterRecord inv,
+    bool uploaded,
+  ) async {
+    try {
+      final updated = widget.initialBundleForTesting != null
+          ? inv.copyWith(
+              pmPortalUploaded: uploaded,
+              pmPortalUploadedAt: uploaded ? DateTime.now() : null,
+              clearPmPortalUploadedAt: !uploaded,
+            )
+          : await _invRepo.setPmPortalUploaded(record: inv, uploaded: uploaded);
+      if (!mounted) return;
+      setState(() {
+        if (_bundle != null && r.id != null) {
+          final updatedMap = Map<String, PmInverterRecord>.of(
+            _bundle!.inverterByCustomerId,
+          );
+          updatedMap[r.id!] = updated;
+          _bundle = AdminCollectorReportBundle(
+            villages: _bundle!.villages,
+            branches: _bundle!.branches,
+            collectors: _bundle!.collectors,
+            villageAccess: _bundle!.villageAccess,
+            records: _bundle!.records,
+            inverterByCustomerId: updatedMap,
+          );
+        }
+      });
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              uploaded
+                  ? 'Ticked PM Portal Done: ${r.name}'
+                  : 'Unmarked PM Portal Done: ${r.name}',
+            ),
+            backgroundColor: uploaded ? _emerald : _amber,
+          ),
+        );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('Update failed: ${e.toString().replaceAll("Exception: ", "")}'),
+            backgroundColor: Colors.red,
+          ),
+        );
+    }
+  }
+
   Future<void> _deleteInverter(ConsumerRecord r, PmInverterRecord inv) async {
     if (!_isAdmin || r.id == null) return;
     final confirm = await showDialog<bool>(
@@ -1100,6 +1155,24 @@ class _AdminDataCollectorHubScreenState
                                       ),
                                       const SizedBox(width: 4),
                                       IconButton(
+                                        tooltip: inv.pmPortalUploaded
+                                            ? 'PM Portal Done ✓ (Click to Undo)'
+                                            : 'Tick PM Portal Uploaded',
+                                        visualDensity: VisualDensity.compact,
+                                        icon: Icon(
+                                          inv.pmPortalUploaded
+                                              ? Icons.check_box_rounded
+                                              : Icons.check_box_outline_blank_rounded,
+                                          size: 17,
+                                          color: inv.pmPortalUploaded ? _emerald : _amber,
+                                        ),
+                                        onPressed: () => _togglePmPortalUploaded(
+                                          r,
+                                          inv,
+                                          !inv.pmPortalUploaded,
+                                        ),
+                                      ),
+                                      IconButton(
                                         tooltip: 'Copy Serial No',
                                         visualDensity: VisualDensity.compact,
                                         icon: const Icon(Icons.copy_rounded, size: 15, color: _navy),
@@ -1419,6 +1492,23 @@ class _AdminDataCollectorHubScreenState
               onPressed: () => _copyConsumerNo(r.consumerNo),
             ),
           if (inv != null) ...[
+            IconButton(
+              tooltip: inv.pmPortalUploaded
+                  ? 'PM Portal Done ✓ (Click to Undo)'
+                  : 'Tick PM Portal Uploaded',
+              icon: Icon(
+                inv.pmPortalUploaded
+                    ? Icons.check_box_rounded
+                    : Icons.check_box_outline_blank_rounded,
+                size: 18,
+                color: inv.pmPortalUploaded ? _emerald : _amber,
+              ),
+              onPressed: () => _togglePmPortalUploaded(
+                r,
+                inv,
+                !inv.pmPortalUploaded,
+              ),
+            ),
             IconButton(
               tooltip: 'Copy Serial No',
               icon: const Icon(Icons.copy_rounded, size: 17, color: _navy),

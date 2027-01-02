@@ -142,6 +142,7 @@ void main() {
         normalizedSerialNo: 'GW1001',
         photoStoragePath: 'pm_inverter/cust-1/photo.jpg',
         photoFileName: 'photo.jpg',
+        pmPortalUploaded: true,
         updatedAt: DateTime(2027, 1, 2, 10, 0),
       );
 
@@ -193,6 +194,7 @@ void main() {
         'Manufacturer',
         'Serial Number',
         'Photo Reference',
+        'PM Portal Uploaded',
       ]));
 
       final updatedDataRow = sheet.rows[5].map((c) => c?.value?.toString() ?? '').toList();
@@ -202,6 +204,11 @@ void main() {
       expect(updatedDataRow, contains('Growatt'));
       expect(updatedDataRow, contains('GW1001'));
       expect(updatedDataRow, contains('https://signed.example/photo.jpg'));
+      expect(updatedDataRow, contains('Done (Ticked)'));
+
+      final toggled = inv1.copyWith(pmPortalUploaded: false, clearPmPortalUploadedAt: true);
+      expect(toggled.pmPortalUploaded, isFalse);
+      expect(PmInverterRecord.fromJson(inv1.toJson()).pmPortalUploaded, isTrue);
     });
 
     test('5. Manufacturer defaults match requested 7 brands & mergeOptions deduplicates custom additions', () {

@@ -630,6 +630,33 @@ class PmInverterRepository {
     }
   }
 
+  /// Marks or unmarks an uploaded Inverter record as entered on the
+  /// official PM Surya Ghar portal (`pm_portal_uploaded` tick).
+  /// Protected at DB layer by `set_pm_inverter_portal_uploaded`.
+  Future<PmInverterRecord> setPmPortalUploaded({
+    required PmInverterRecord record,
+    required bool uploaded,
+  }) async {
+    final res = await client.rpc(
+      'set_pm_inverter_portal_uploaded',
+      params: {
+        'p_record_id': record.id,
+        'p_uploaded': uploaded,
+      },
+    );
+    if (res is Map) {
+      return PmInverterRecord.fromJson(Map<String, dynamic>.from(res));
+    }
+    if (res is List && res.isNotEmpty && res.first is Map) {
+      return PmInverterRecord.fromJson(Map<String, dynamic>.from(res.first as Map));
+    }
+    return record.copyWith(
+      pmPortalUploaded: uploaded,
+      pmPortalUploadedAt: uploaded ? DateTime.now() : null,
+      clearPmPortalUploadedAt: !uploaded,
+    );
+  }
+
   /// Resolves a short-lived signed URL for displaying or downloading the JPEG photo.
   Future<String?> resolvePhotoSignedUrl(
     PmInverterRecord record, {
