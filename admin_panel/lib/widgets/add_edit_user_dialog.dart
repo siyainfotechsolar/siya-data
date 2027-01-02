@@ -4,6 +4,7 @@ import 'package:siya_shared/siya_shared.dart';
 import '../models/user_profile.dart';
 import '../models/app_module_permission.dart';
 import '../services/pm_surya_ghar_service.dart';
+import '../services/supabase_service.dart';
 import '../services/user_management_service.dart';
 
 class AddEditUserDialog extends StatefulWidget {
@@ -41,6 +42,8 @@ class _AddEditUserDialogState extends State<AddEditUserDialog> with SingleTicker
   late Map<String, List<String>> _permissions;
   List<PmBranch> _branches = [];
   Set<String> _selectedBranchIds = {};
+  List<PmVillage> _villages = [];
+  Set<String> _selectedVillageIds = {};
   bool _loadingBranches = false;
   bool _isSaving = false;
   bool _obscurePassword = true;
@@ -91,16 +94,29 @@ class _AddEditUserDialogState extends State<AddEditUserDialog> with SingleTicker
   Future<void> _loadBranchAssignments() async {
     setState(() => _loadingBranches = true);
     try {
-      final branches = await PmSuryaGharService.repo.fetchBranches(activeOnly: true);
-      Set<String> assigned = {};
-      if (widget.user != null) {
-        final access = await PmSuryaGharService.repo.fetchStaffBranchAccess(widget.user!.id);
-        assigned = access.map((e) => e.branchId).toSet();
-      }
+      final dcRepo = DataCollectorRepository(SupabaseService.client);
+      final futures = await Future.wait<dynamic>([
+        PmSuryaGharService.repo.fetchBranches(activeOnly: true),
+        dcRepo.fetchVillages(activeOnly: true).catchError((_) => <PmVillage>[]),
+        if (widget.user != null)
+          PmSuryaGharService.repo.fetchStaffBranchAccess(widget.user!.id)
+        else
+          Future.value(<PmStaffBranchAccess>[]),
+        if (widget.user != null)
+          dcRepo.fetchCollectorVillageAccess(widget.user!.id)
+        else
+          Future.value(<DataCollectorVillageAccess>[]),
+      ]);
+      final branches = futures[0] as List<PmBranch>;
+      final villages = futures[1] as List<PmVillage>;
+      final branchAccess = futures[2] as List<PmStaffBranchAccess>;
+      final villageAccess = futures[3] as List<DataCollectorVillageAccess>;
       if (mounted) {
         setState(() {
           _branches = branches;
-          _selectedBranchIds = assigned;
+          _villages = villages;
+          _selectedBranchIds = branchAccess.map((e) => e.branchId).toSet();
+          _selectedVillageIds = villageAccess.map((e) => e.villageId).toSet();
           _loadingBranches = false;
         });
       }
@@ -210,6 +226,17 @@ class _AddEditUserDialogState extends State<AddEditUserDialog> with SingleTicker
           await PmSuryaGharService.repo.setStaffBranches(
             userId: targetUserId,
             branchIds: _selectedBranchIds.toList(),
+          );
+        } catch (_) {}
+      }
+
+      if (targetUserId != null &&
+          targetUserId.isNotEmpty &&
+          UserRole.isInverterCollector(_selectedRole)) {
+        try {
+          await DataCollectorRepository(SupabaseService.client).setCollectorVillages(
+            userId: targetUserId,
+            villageIds: _selectedVillageIds.toList(),
           );
         } catch (_) {}
       }
@@ -940,6 +967,52 @@ Password: $password''';
                       ),
                     );
                   }),
+                  const SizedBox(height: 10),
+                  const Divider(height: 16),
+                  const Row(
+                    children: [
+                      Icon(Icons.location_city_rounded, size: 18, color: Color(0xFF0F766E)),
+                      SizedBox(width: 8),
+                      Text(
+                        'Assigned Villages (Data Collector Access)',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  if (_loadingBranches)
+                    const LinearProgressIndicator(minHeight: 2)
+                  else if (_villages.isEmpty)
+                    const Text(
+                      'No active villages found. Add villages from Data Collector & Villages.',
+                      style: TextStyle(fontSize: 12, color: Colors.black54),
+                    )
+                  else
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: _villages.map((v) {
+                        final selected = _selectedVillageIds.contains(v.id);
+                        return FilterChip(
+                          selected: selected,
+                          label: Text(
+                            v.expectedTotalSites != null
+                                ? '${v.name} (${v.expectedTotalSites})'
+                                : v.name,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          onSelected: (val) {
+                            setState(() {
+                              if (val) {
+                                _selectedVillageIds.add(v.id);
+                              } else {
+                                _selectedVillageIds.remove(v.id);
+                              }
+                            });
+                          },
+                        );
+                      }).toList(),
+                    ),
                 ],
               ),
             ),

@@ -34,6 +34,8 @@ class _AdminSalesLoginScreenState extends State<AdminSalesLoginScreen> {
 
   List<Map<String, dynamic>> _users = [];
   List<PmBranch> _branches = [];
+  List<PmVillage> _villages = [];
+  List<DataCollectorVillageAccess> _villageAccess = [];
   String _roleFilter = 'sales'; // 'sales', 'inverter_data', 'all'
   final TextEditingController _searchCtrl = TextEditingController();
 
@@ -98,19 +100,33 @@ class _AdminSalesLoginScreenState extends State<AdminSalesLoginScreen> {
           .from('profiles')
           .select('*')
           .order('created_at', ascending: false);
+      final dcRepo = DataCollectorRepository(SupabaseService.client);
       final branchesFuture = MobilePmSuryaGharService.repo
           .fetchBranches(activeOnly: true)
           .catchError((_) => <PmBranch>[]);
+      final villagesFuture =
+          dcRepo.fetchVillages(activeOnly: true).catchError((_) => <PmVillage>[]);
+      final accessFuture =
+          dcRepo.fetchAllVillageAccess().catchError((_) => <DataCollectorVillageAccess>[]);
 
-      final res = await Future.wait<dynamic>([profilesFuture, branchesFuture]);
+      final res = await Future.wait<dynamic>([
+        profilesFuture,
+        branchesFuture,
+        villagesFuture,
+        accessFuture,
+      ]);
       if (!mounted) return;
       final rawProfiles = (res[0] as List)
           .map((e) => Map<String, dynamic>.from(e as Map))
           .toList();
       final branches = res[1] as List<PmBranch>;
+      final villages = res[2] as List<PmVillage>;
+      final access = res[3] as List<DataCollectorVillageAccess>;
       setState(() {
         _users = rawProfiles;
         _branches = branches;
+        _villages = villages;
+        _villageAccess = access;
         _isLoading = false;
       });
     } catch (e) {
@@ -161,6 +177,7 @@ class _AdminSalesLoginScreenState extends State<AdminSalesLoginScreen> {
     bool saving = false;
     String? dialogError;
     final selectedBranchIds = <String>{};
+    final selectedVillageIds = <String>{};
     final collectorPermissions = <String, List<String>>{
       for (final m in UserRole.dataCollectorModules)
         m.key: ['view', 'create', 'edit'],
@@ -432,6 +449,35 @@ class _AdminSalesLoginScreenState extends State<AdminSalesLoginScreen> {
                               ),
                             );
                           }),
+                          if (_villages.isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            const Text(
+                              'Assign Villages (Data Collector Access)',
+                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                            ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: _villages.map((v) {
+                                final sel = selectedVillageIds.contains(v.id);
+                                return FilterChip(
+                                  selected: sel,
+                                  label: Text(v.name, style: const TextStyle(fontSize: 12)),
+                                  visualDensity: VisualDensity.compact,
+                                  onSelected: saving
+                                      ? null
+                                      : (val) => setS(() {
+                                            if (val) {
+                                              selectedVillageIds.add(v.id);
+                                            } else {
+                                              selectedVillageIds.remove(v.id);
+                                            }
+                                          }),
+                                );
+                              }).toList(),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -508,6 +554,16 @@ class _AdminSalesLoginScreenState extends State<AdminSalesLoginScreen> {
                                   await MobilePmSuryaGharService.repo.setStaffBranches(
                                     userId: uidStr,
                                     branchIds: selectedBranchIds.toList(),
+                                  );
+                                } catch (_) {}
+                              }
+                              if (uidStr.isNotEmpty &&
+                                  UserRole.isInverterCollector(selectedRole)) {
+                                try {
+                                  await DataCollectorRepository(SupabaseService.client)
+                                      .setCollectorVillages(
+                                    userId: uidStr,
+                                    villageIds: selectedVillageIds.toList(),
                                   );
                                 } catch (_) {}
                               }
@@ -699,6 +755,98 @@ Password: $password''';
     );
     passCtrl.dispose();
     confirmCtrl.dispose();
+  }
+
+  Future<void> _openAssignVillagesDialog(Map<String, dynamic> user) async {
+    final userId = user['id']?.toString() ?? '';
+    final userName = (user['full_name'] ?? user['employee_id'] ?? 'Collector').toString();
+    final selectedIds = _villageAccess
+        .where((a) => a.userId == userId)
+        .map((a) => a.villageId)
+        .toSet();
+    bool saving = false;
+    String? err;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: Text('Assign Villages: $userName', style: const TextStyle(fontSize: 16)),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (err != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(err!, style: const TextStyle(color: Colors.red, fontSize: 12)),
+                  ),
+                if (_villages.isEmpty)
+                  const Text('No active villages configured yet.')
+                else
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: _villages.map((v) {
+                      final sel = selectedIds.contains(v.id);
+                      return FilterChip(
+                        selected: sel,
+                        label: Text(v.name),
+                        onSelected: saving
+                            ? null
+                            : (val) => setS(() {
+                                  if (val) {
+                                    selectedIds.add(v.id);
+                                  } else {
+                                    selectedIds.remove(v.id);
+                                  }
+                                }),
+                      );
+                    }).toList(),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: saving ? null : () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      setS(() {
+                        saving = true;
+                        err = null;
+                      });
+                      try {
+                        await DataCollectorRepository(SupabaseService.client)
+                            .setCollectorVillages(
+                          userId: userId,
+                          villageIds: selectedIds.toList(),
+                        );
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        await _loadData();
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('Assigned ${selectedIds.length} village(s) to $userName.'),
+                              backgroundColor: _emerald,
+                            ),
+                          );
+                        }
+                      } catch (e) {
+                        setS(() {
+                          saving = false;
+                          err = e.toString().replaceAll('Exception: ', '');
+                        });
+                      }
+                    },
+              child: Text(saving ? 'Saving...' : 'Save Villages'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _openEditPermissionsDialog(Map<String, dynamic> user) async {
@@ -1078,6 +1226,28 @@ Password: $password''';
                                             );
                                           }).toList(),
                                         ),
+                                        const SizedBox(height: 4),
+                                        Builder(builder: (_) {
+                                          final uid = u['id']?.toString() ?? '';
+                                          final vIds = _villageAccess
+                                              .where((a) => a.userId == uid)
+                                              .map((a) => a.villageId)
+                                              .toSet();
+                                          final names = _villages
+                                              .where((v) => vIds.contains(v.id))
+                                              .map((v) => v.name)
+                                              .toList();
+                                          return Text(
+                                            'Villages: ${names.isEmpty ? "None assigned" : names.join(", ")}',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: names.isEmpty
+                                                  ? const Color(0xFFD97706)
+                                                  : const Color(0xFF0F2D69),
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          );
+                                        }),
                                       ],
                                       const SizedBox(height: 8),
                                       Wrap(
@@ -1102,6 +1272,12 @@ Password: $password''';
                                               ),
                                             ],
                                           ),
+                                          if (isCollector)
+                                            OutlinedButton.icon(
+                                              onPressed: () => _openAssignVillagesDialog(u),
+                                              icon: const Icon(Icons.location_city_rounded, size: 16),
+                                              label: const Text('Assign Villages'),
+                                            ),
                                           if (role.toLowerCase() != 'admin' &&
                                               role.toLowerCase() != 'super_admin' &&
                                               role.toLowerCase() != 'owner')

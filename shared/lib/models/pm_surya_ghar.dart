@@ -254,6 +254,7 @@ class PmVillage {
   final String? taluka;
   final String? district;
   final String? pincode;
+  final int? expectedTotalSites;
   final bool isActive;
 
   const PmVillage({
@@ -263,10 +264,12 @@ class PmVillage {
     this.taluka,
     this.district,
     this.pincode,
+    this.expectedTotalSites,
     this.isActive = true,
   });
 
   factory PmVillage.fromJson(Map<String, dynamic> json) {
+    final rawTotal = json['expected_total_sites'];
     return PmVillage(
       id: json['id']?.toString() ?? '',
       branchId: json['branch_id']?.toString() ?? '',
@@ -274,7 +277,35 @@ class PmVillage {
       taluka: json['taluka']?.toString(),
       district: json['district']?.toString(),
       pincode: json['pincode']?.toString(),
+      expectedTotalSites: rawTotal is int
+          ? rawTotal
+          : int.tryParse(rawTotal?.toString() ?? ''),
       isActive: json['is_active'] as bool? ?? true,
+    );
+  }
+}
+
+class DataCollectorVillageAccess {
+  final String id;
+  final String userId;
+  final String villageId;
+  final DateTime? createdAt;
+
+  const DataCollectorVillageAccess({
+    required this.id,
+    required this.userId,
+    required this.villageId,
+    this.createdAt,
+  });
+
+  factory DataCollectorVillageAccess.fromJson(Map<String, dynamic> json) {
+    return DataCollectorVillageAccess(
+      id: json['id']?.toString() ?? '',
+      userId: json['user_id']?.toString() ?? '',
+      villageId: json['village_id']?.toString() ?? '',
+      createdAt: json['created_at'] != null
+          ? DateTime.tryParse(json['created_at'].toString())
+          : null,
     );
   }
 }

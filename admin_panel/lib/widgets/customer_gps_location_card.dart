@@ -309,10 +309,46 @@ class _WebCustomerGpsLocationCardState extends State<WebCustomerGpsLocationCard>
             const SizedBox(height: 8),
             Wrap(
               spacing: 18,
-              runSpacing: 4,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text('Customer: ${r.name}', style: const TextStyle(fontSize: 12.5)),
-                Text('Mobile: ${r.mobile ?? "—"}', style: const TextStyle(fontSize: 12.5)),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('Mobile: ${r.mobile ?? "—"}', style: const TextStyle(fontSize: 12.5)),
+                    if (SiteGpsHelper.buildPhoneDialUrl(r.mobile) != null) ...[
+                      const SizedBox(width: 6),
+                      InkWell(
+                        onTap: () => _openUrl(SiteGpsHelper.buildPhoneDialUrl(r.mobile)!),
+                        borderRadius: BorderRadius.circular(999),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFECFDF5),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: const Color(0xFF10B981)),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.call, size: 13, color: Color(0xFF059669)),
+                              SizedBox(width: 4),
+                              Text(
+                                'Call',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF059669),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
                 Text('Village: ${r.displayVillage}', style: const TextStyle(fontSize: 12.5)),
                 Text('Address: ${r.address ?? "—"}', style: const TextStyle(fontSize: 12.5)),
               ],

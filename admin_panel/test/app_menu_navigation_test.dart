@@ -157,7 +157,7 @@ void main() {
       expect(find.byType(NavigationRail), findsNothing);
       expect(find.text('PM Surya Ghar — My Customer Inverter Data'), findsNothing);
       expect(find.text('SIYA ONE — Data Collector Dashboard'), findsOneWidget);
-      expect(find.textContaining('Site GPS Location'), findsWidgets);
+      expect(find.textContaining('Site Collection & GPS'), findsWidgets);
       expect(find.textContaining('Inverter Data'), findsWidgets);
       expect(find.text('Dashboard'), findsNothing);
       expect(find.text('Customers'), findsNothing);

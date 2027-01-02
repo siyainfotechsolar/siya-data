@@ -9,19 +9,20 @@ import '../services/push_notification_service.dart';
 import '../services/supabase_service.dart';
 import '../utils/back_navigation_helper.dart';
 import '../widgets/customer_gps_location_card.dart';
+import 'data_collector_site_form_screen.dart';
 import 'login_screen.dart';
 import 'pm_inverter_form_mobile_screen.dart';
 
 enum _CollectorModule { siteGps, inverterData }
 
 /// Simple, modular SIYA ONE Data Collector Dashboard focused strictly on
-/// field data collection (Customer Site GPS Location & Inverter Data, with
-/// room for future modules) without exposing CRM, Payments, Leads, or Admin screens.
+/// assigned villages & combined/separate GPS + Inverter Data collection.
 class DataCollectorDashboardScreen extends StatefulWidget {
   final String userRole;
   final Map<String, dynamic>? userProfile;
   final List<ConsumerRecord>? initialGpsRecordsForTesting;
   final List<PmCompletedInstallationItem>? initialInverterItemsForTesting;
+  final CollectorAssignedWorkspace? initialWorkspaceForTesting;
 
   const DataCollectorDashboardScreen({
     super.key,
@@ -29,6 +30,7 @@ class DataCollectorDashboardScreen extends StatefulWidget {
     this.userProfile,
     this.initialGpsRecordsForTesting,
     this.initialInverterItemsForTesting,
+    this.initialWorkspaceForTesting,
   });
 
   @override
@@ -47,6 +49,7 @@ class _DataCollectorDashboardScreenState
 
   late _CollectorModule _activeModule;
   String _gpsFilter = 'all'; // 'all', 'pending', 'saved'
+  String? _selectedVillageKey;
   String _invFilter = 'pending'; // 'pending', 'completed', 'all'
   String _query = '';
 
@@ -54,14 +57,18 @@ class _DataCollectorDashboardScreenState
   bool _isExporting = false;
   String? _error;
 
+  List<PmVillage> _assignedVillages = [];
+  List<PmBranch> _branches = [];
   List<ConsumerRecord> _gpsRecords = [];
+  Map<String, PmInverterRecord> _inverterByCustomerId = {};
   List<PmCompletedInstallationItem> _inverterItems = [];
   List<String> _manufacturers = List<String>.of(PmInverterManufacturer.defaultList);
 
   DateTime? _lastBackPressTime;
   RealtimeChannel? _rtChannel;
 
-  PmInverterRepository get _repo => PmInverterRepository(SupabaseService.client);
+  PmInverterRepository get _invRepo => PmInverterRepository(SupabaseService.client);
+  DataCollectorRepository get _dcRepo => DataCollectorRepository(SupabaseService.client);
 
   Map<String, dynamic>? get _permsMap {
     final raw = widget.userProfile?['permissions'];
@@ -86,6 +93,7 @@ class _DataCollectorDashboardScreenState
       );
 
   bool get _isTestMode =>
+      widget.initialWorkspaceForTesting != null ||
       widget.initialGpsRecordsForTesting != null ||
       widget.initialInverterItemsForTesting != null;
 
@@ -95,18 +103,32 @@ class _DataCollectorDashboardScreenState
     _activeModule =
         _canViewGps ? _CollectorModule.siteGps : _CollectorModule.inverterData;
     if (_isTestMode) {
-      _gpsRecords = List<ConsumerRecord>.of(
-        widget.initialGpsRecordsForTesting ?? const [],
-      );
+      if (widget.initialWorkspaceForTesting != null) {
+        final ws = widget.initialWorkspaceForTesting!;
+        _assignedVillages = ws.assignedVillages;
+        _branches = ws.branches;
+        _gpsRecords = ws.sites;
+        _inverterByCustomerId = Map<String, PmInverterRecord>.of(ws.inverterByCustomerId);
+        _manufacturers = ws.manufacturers;
+      } else {
+        _gpsRecords = List<ConsumerRecord>.of(
+          widget.initialGpsRecordsForTesting ?? const [],
+        );
+      }
       _inverterItems = List<PmCompletedInstallationItem>.of(
         widget.initialInverterItemsForTesting ?? const [],
       );
+      for (final item in _inverterItems) {
+        if (item.inverterRecord != null && item.customerId.isNotEmpty) {
+          _inverterByCustomerId[item.customerId] = item.inverterRecord!;
+        }
+      }
       _isLoading = false;
       return;
     }
     _loadAll();
     try {
-      _rtChannel = _repo.subscribeToInverterUpdates(() {
+      _rtChannel = _invRepo.subscribeToInverterUpdates(() {
         if (mounted) _loadAll(silent: true);
       });
     } catch (_) {}
@@ -128,22 +150,44 @@ class _DataCollectorDashboardScreenState
       });
     }
     try {
+      final uid = widget.userProfile?['id']?.toString() ??
+          SupabaseService.currentUser?.id ??
+          '';
       final results = await Future.wait<dynamic>([
-        _canViewGps
-            ? _repo.fetchEligibleGpsCustomers(onlyCollectionSites: false)
-            : Future.value(<ConsumerRecord>[]),
+        uid.isNotEmpty
+            ? _dcRepo.fetchAssignedWorkspace(uid)
+            : Future.value(
+                const CollectorAssignedWorkspace(
+                  assignedVillages: [],
+                  branches: [],
+                  sites: [],
+                ),
+              ),
         _canViewInverter
-            ? _repo.fetchCompletedInstallationsWithInverterData(forSubVendor: false)
+            ? _invRepo.fetchCompletedInstallationsWithInverterData(forSubVendor: false)
             : Future.value(<PmCompletedInstallationItem>[]),
-        _canViewInverter
-            ? _repo.fetchManufacturers()
-            : Future.value(List<String>.of(PmInverterManufacturer.defaultList)),
       ]);
       if (!mounted) return;
+      final ws = results[0] as CollectorAssignedWorkspace;
+      final assignedKeys = ws.assignedVillages
+          .map((v) => DataCollectorEngine.normalizeVillageKey(v.name))
+          .where((k) => k.isNotEmpty)
+          .toSet();
+      final scopedInv = (results[1] as List<PmCompletedInstallationItem>)
+          .where((i) =>
+              assignedKeys.isEmpty ||
+              assignedKeys.contains(
+                DataCollectorEngine.normalizeVillageKey(i.villageName),
+              ))
+          .toList();
+
       setState(() {
-        _gpsRecords = results[0] as List<ConsumerRecord>;
-        _inverterItems = results[1] as List<PmCompletedInstallationItem>;
-        _manufacturers = results[2] as List<String>;
+        _assignedVillages = ws.assignedVillages;
+        _branches = ws.branches;
+        _gpsRecords = ws.sites;
+        _inverterByCustomerId = Map<String, PmInverterRecord>.of(ws.inverterByCustomerId);
+        _manufacturers = ws.manufacturers;
+        _inverterItems = scopedInv;
         _isLoading = false;
       });
     } catch (e) {
@@ -156,16 +200,22 @@ class _DataCollectorDashboardScreenState
   }
 
   List<ConsumerRecord> get _filteredGpsRecords {
-    var list = _gpsRecords.where((r) {
+    final list = _gpsRecords.where((r) {
+      if (_selectedVillageKey != null &&
+          DataCollectorEngine.recordVillageKey(r) != _selectedVillageKey) {
+        return false;
+      }
       if (_gpsFilter == 'pending' && r.hasSiteGps) return false;
       if (_gpsFilter == 'saved' && !r.hasSiteGps) return false;
       final q = _query.trim().toLowerCase();
       if (q.isEmpty) return true;
+      final inv = r.id != null ? _inverterByCustomerId[r.id!] : null;
       return r.name.toLowerCase().contains(q) ||
           r.consumerNo.toLowerCase().contains(q) ||
           r.displayVillage.toLowerCase().contains(q) ||
           (r.mobile ?? '').toLowerCase().contains(q) ||
-          (r.address ?? '').toLowerCase().contains(q);
+          (r.address ?? '').toLowerCase().contains(q) ||
+          (inv?.serialNumber ?? '').toLowerCase().contains(q);
     }).toList();
 
     list.sort((a, b) {
@@ -226,6 +276,28 @@ class _DataCollectorDashboardScreenState
         subject: 'SIYA ONE Site Location - ${record.name}',
       ),
     );
+  }
+
+  Future<void> _openCombinedSiteForm({ConsumerRecord? existing}) async {
+    final inv = existing?.id != null ? _inverterByCustomerId[existing!.id!] : null;
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => DataCollectorSiteFormScreen(
+          villages: _assignedVillages,
+          knownRecords: _gpsRecords,
+          initialManufacturers: _manufacturers,
+          existingCustomer: existing,
+          existingInverterRecord: inv,
+          preselectedVillageKey: _selectedVillageKey,
+          canEditGps: _canEditGps,
+          canEditInverter: _canEditInverter,
+          isAdmin: false,
+        ),
+      ),
+    );
+    if (saved == true) {
+      await _loadAll();
+    }
   }
 
   Future<void> _openGpsSheet(ConsumerRecord record) async {
@@ -320,7 +392,7 @@ class _DataCollectorDashboardScreenState
     try {
       final urlMap = _isTestMode
           ? const <String, String>{}
-          : await _repo.resolveAllSignedUrls(_inverterItems);
+          : await _invRepo.resolveAllSignedUrls(_inverterItems);
       final bytes = PmInverterEngine.buildInverterExcelBytes(
         _inverterItems,
         includePending: true,
@@ -349,12 +421,27 @@ class _DataCollectorDashboardScreenState
     final hasAnyModule = _canViewGps || _canViewInverter;
     final gpsSavedCount = _gpsRecords.where((r) => r.hasSiteGps).length;
     final gpsPendingCount = _gpsRecords.length - gpsSavedCount;
-    final invCompletedCount =
-        _inverterItems.where((i) => i.inverterRecord != null).length;
-    final invPendingCount = _inverterItems.length - invCompletedCount;
+    final invCompletedCount = _gpsRecords
+        .where((r) => r.id != null && _inverterByCustomerId.containsKey(r.id!))
+        .length;
+    final invTabCompleted = _inverterItems.isNotEmpty
+        ? _inverterItems.where((i) => i.inverterRecord != null).length
+        : invCompletedCount;
+    final invTabTotal =
+        _inverterItems.isNotEmpty ? _inverterItems.length : _gpsRecords.length;
+    final invPendingCount = math.max(0, invTabTotal - invTabCompleted);
     final totalSitesCount = _gpsRecords.isNotEmpty || _inverterItems.isNotEmpty
         ? math.max(_gpsRecords.length, _inverterItems.length)
         : 0;
+    final villageStats = _assignedVillages.isEmpty
+        ? const <DataCollectorVillageStats>[]
+        : DataCollectorEngine.computeVillageStats(
+            villages: _assignedVillages,
+            branches: _branches,
+            records: _gpsRecords,
+            inverterByCustomerId: _inverterByCustomerId,
+            includeUnlistedCollectedVillages: false,
+          );
 
     return PopScope(
       canPop: false,
@@ -412,6 +499,18 @@ class _DataCollectorDashboardScreenState
             ),
           ],
         ),
+        floatingActionButton: (_canViewGps &&
+                _canEditGps &&
+                _activeModule == _CollectorModule.siteGps &&
+                _assignedVillages.isNotEmpty)
+            ? FloatingActionButton.extended(
+                backgroundColor: _emerald,
+                foregroundColor: Colors.white,
+                onPressed: () => _openCombinedSiteForm(),
+                icon: const Icon(Icons.add_location_alt_rounded),
+                label: const Text('Collect Site'),
+              )
+            : null,
         body: !hasAnyModule
             ? Center(
                 child: Padding(
@@ -442,232 +541,351 @@ class _DataCollectorDashboardScreenState
                 ),
               )
             : RefreshIndicator(
-          onRefresh: _loadAll,
-          child: CustomScrollView(
-            slivers: [
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // 1. Simple KPI Strip
-                      Row(
-                        children: [
-                          _kpiTile('Total Sites', '$totalSitesCount', _navy),
-                          if (_canViewGps) ...[
-                            const SizedBox(width: 8),
-                            _kpiTile(
-                              'GPS Saved',
-                              '$gpsSavedCount/${_gpsRecords.length}',
-                              _sky,
+                onRefresh: _loadAll,
+                child: CustomScrollView(
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            // 1. Simple KPI Strip
+                            Row(
+                              children: [
+                                _kpiTile('Total Sites', '$totalSitesCount', _navy),
+                                if (_canViewGps) ...[
+                                  const SizedBox(width: 8),
+                                  _kpiTile(
+                                    'GPS Saved',
+                                    '$gpsSavedCount/${_gpsRecords.length}',
+                                    _sky,
+                                  ),
+                                ],
+                                if (_canViewInverter) ...[
+                                  const SizedBox(width: 8),
+                                  _kpiTile(
+                                    'Inverter Done',
+                                    '$invTabCompleted/$invTabTotal',
+                                    _emerald,
+                                  ),
+                                ],
+                              ],
                             ),
-                          ],
-                          if (_canViewInverter) ...[
-                            const SizedBox(width: 8),
-                            _kpiTile(
-                              'Inverter Done',
-                              '$invCompletedCount/${_inverterItems.length}',
-                              _emerald,
-                            ),
-                          ],
-                        ],
-                      ),
-                      const SizedBox(height: 12),
 
-                      // 2. Modular Collection Switcher (extensible for future modules)
-                      const Text(
-                        'DATA COLLECTION MODULES',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.7,
-                          color: Color(0xFF475569),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          if (_canViewGps)
-                            Expanded(
-                              child: _moduleCard(
-                                title: 'Site GPS',
-                                subtitle: '$gpsPendingCount pending',
-                                icon: Icons.location_on_rounded,
-                                accent: _sky,
-                                selected: _activeModule == _CollectorModule.siteGps,
-                                onTap: () => setState(() => _activeModule = _CollectorModule.siteGps),
+                            // 2. Assigned Villages Section
+                            if (villageStats.isNotEmpty) ...[
+                              const SizedBox(height: 12),
+                              Row(
+                                children: [
+                                  const Text(
+                                    'ASSIGNED VILLAGES',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 0.7,
+                                      color: Color(0xFF475569),
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  if (_selectedVillageKey != null)
+                                    TextButton(
+                                      onPressed: () => setState(() => _selectedVillageKey = null),
+                                      style: TextButton.styleFrom(
+                                        visualDensity: VisualDensity.compact,
+                                      ),
+                                      child: const Text('Show All Villages'),
+                                    ),
+                                ],
                               ),
-                            ),
-                          if (_canViewGps && _canViewInverter)
-                            const SizedBox(width: 10),
-                          if (_canViewInverter)
-                            Expanded(
-                              child: _moduleCard(
-                                title: 'Inverter Data',
-                                subtitle: '$invPendingCount pending',
-                                icon: Icons.solar_power_rounded,
-                                accent: _emerald,
-                                selected: _activeModule == _CollectorModule.inverterData,
-                                onTap: () => setState(
-                                    () => _activeModule = _CollectorModule.inverterData),
-                              ),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-
-                      // 3. Search Box
-                      TextField(
-                        controller: _searchCtrl,
-                        onChanged: (v) => setState(() => _query = v),
-                        decoration: InputDecoration(
-                          hintText: _activeModule == _CollectorModule.siteGps
-                              ? 'Search customer, consumer no, village, mobile...'
-                              : 'Search customer, consumer no, village, serial no...',
-                          prefixIcon: const Icon(Icons.search),
-                          suffixIcon: _query.isNotEmpty
-                              ? IconButton(
-                                  icon: const Icon(Icons.clear),
-                                  onPressed: () {
-                                    _searchCtrl.clear();
-                                    setState(() => _query = '');
-                                  },
-                                )
-                              : null,
-                          filled: true,
-                          fillColor: Colors.white,
-                          contentPadding: const EdgeInsets.symmetric(vertical: 10),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide: BorderSide(color: Colors.grey.shade300),
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide: BorderSide(color: Colors.grey.shade300),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-
-                      // 4. Module Sub-Filters + Action
-                      if (_activeModule == _CollectorModule.siteGps)
-                        SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            children: [
-                              ChoiceChip(
-                                label: Text('All Sites (${_gpsRecords.length})'),
-                                selected: _gpsFilter == 'all',
-                                onSelected: (_) => setState(() => _gpsFilter = 'all'),
-                              ),
-                              const SizedBox(width: 8),
-                              ChoiceChip(
-                                label: Text('GPS Pending ($gpsPendingCount)'),
-                                selected: _gpsFilter == 'pending',
-                                onSelected: (_) => setState(() => _gpsFilter = 'pending'),
-                              ),
-                              const SizedBox(width: 8),
-                              ChoiceChip(
-                                label: Text('GPS Saved ($gpsSavedCount)'),
-                                selected: _gpsFilter == 'saved',
-                                onSelected: (_) => setState(() => _gpsFilter = 'saved'),
+                              const SizedBox(height: 6),
+                              SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: Row(
+                                  children: villageStats.map((vs) {
+                                    final k = DataCollectorEngine.normalizeVillageKey(vs.villageName);
+                                    final selected = _selectedVillageKey == k;
+                                    return Padding(
+                                      padding: const EdgeInsets.only(right: 8),
+                                      child: InkWell(
+                                        onTap: () => setState(() {
+                                          _selectedVillageKey = selected ? null : k;
+                                          _activeModule = _CollectorModule.siteGps;
+                                        }),
+                                        borderRadius: BorderRadius.circular(12),
+                                        child: Container(
+                                          width: 225,
+                                          padding: const EdgeInsets.all(10),
+                                          decoration: BoxDecoration(
+                                            color: selected ? const Color(0xFFEFF6FF) : Colors.white,
+                                            borderRadius: BorderRadius.circular(12),
+                                            border: Border.all(
+                                              color: selected ? _sky : Colors.grey.shade300,
+                                              width: selected ? 1.8 : 1,
+                                            ),
+                                          ),
+                                          child: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                vs.villageName,
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.w800,
+                                                  fontSize: 13.5,
+                                                  color: _navy,
+                                                ),
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                              const SizedBox(height: 4),
+                                              Text(
+                                                'Total: ${vs.totalSitesLabel} • Collected: ${vs.sitesCollected}',
+                                                style: const TextStyle(fontSize: 11),
+                                              ),
+                                              Text(
+                                                'Sites Pending: ${vs.sitesPendingLabel}',
+                                                style: const TextStyle(
+                                                  fontSize: 11,
+                                                  color: _amber,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                              Text(
+                                                'GPS Done: ${vs.gpsCollected} • Pending: ${vs.gpsPendingLabel}',
+                                                style: const TextStyle(
+                                                  fontSize: 11,
+                                                  color: _sky,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                              Text(
+                                                'Inverter Done: ${vs.inverterCollected} • Pending: ${vs.inverterPendingLabel}',
+                                                style: const TextStyle(
+                                                  fontSize: 11,
+                                                  color: _emerald,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  }).toList(),
+                                ),
                               ),
                             ],
-                          ),
-                        )
-                      else
-                        Row(
-                          children: [
-                            Expanded(
-                              child: SingleChildScrollView(
+                            const SizedBox(height: 12),
+
+                            // 3. Modular Collection Switcher
+                            const Text(
+                              'DATA COLLECTION MODULES',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.7,
+                                color: Color(0xFF475569),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                if (_canViewGps)
+                                  Expanded(
+                                    child: _moduleCard(
+                                      title: 'Site GPS',
+                                      subtitle: '$gpsPendingCount pending',
+                                      icon: Icons.location_on_rounded,
+                                      accent: _sky,
+                                      selected: _activeModule == _CollectorModule.siteGps,
+                                      onTap: () => setState(() => _activeModule = _CollectorModule.siteGps),
+                                    ),
+                                  ),
+                                if (_canViewGps && _canViewInverter)
+                                  const SizedBox(width: 10),
+                                if (_canViewInverter)
+                                  Expanded(
+                                    child: _moduleCard(
+                                      title: 'Inverter Data',
+                                      subtitle: '$invPendingCount pending',
+                                      icon: Icons.solar_power_rounded,
+                                      accent: _emerald,
+                                      selected: _activeModule == _CollectorModule.inverterData,
+                                      onTap: () => setState(
+                                          () => _activeModule = _CollectorModule.inverterData),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+
+                            // 4. Search Box
+                            TextField(
+                              controller: _searchCtrl,
+                              onChanged: (v) => setState(() => _query = v),
+                              decoration: InputDecoration(
+                                hintText: _activeModule == _CollectorModule.siteGps
+                                    ? 'Search customer, consumer no, village, mobile...'
+                                    : 'Search customer, consumer no, village, serial no...',
+                                prefixIcon: const Icon(Icons.search),
+                                suffixIcon: _query.isNotEmpty
+                                    ? IconButton(
+                                        icon: const Icon(Icons.clear),
+                                        onPressed: () {
+                                          _searchCtrl.clear();
+                                          setState(() => _query = '');
+                                        },
+                                      )
+                                    : null,
+                                filled: true,
+                                fillColor: Colors.white,
+                                contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: BorderSide(color: Colors.grey.shade300),
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: BorderSide(color: Colors.grey.shade300),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+
+                            // 5. Module Sub-Filters + Action
+                            if (_activeModule == _CollectorModule.siteGps)
+                              SingleChildScrollView(
                                 scrollDirection: Axis.horizontal,
                                 child: Row(
                                   children: [
                                     ChoiceChip(
-                                      label: Text('Pending ($invPendingCount)'),
-                                      selected: _invFilter == 'pending',
-                                      onSelected: (_) => setState(() => _invFilter = 'pending'),
+                                      label: Text('All Sites (${_gpsRecords.length})'),
+                                      selected: _gpsFilter == 'all',
+                                      onSelected: (_) => setState(() => _gpsFilter = 'all'),
                                     ),
-                                    const SizedBox(width: 6),
+                                    const SizedBox(width: 8),
                                     ChoiceChip(
-                                      label: Text('Completed ($invCompletedCount)'),
-                                      selected: _invFilter == 'completed',
-                                      onSelected: (_) =>
-                                          setState(() => _invFilter = 'completed'),
+                                      label: Text('GPS Pending ($gpsPendingCount)'),
+                                      selected: _gpsFilter == 'pending',
+                                      onSelected: (_) => setState(() => _gpsFilter = 'pending'),
                                     ),
-                                    const SizedBox(width: 6),
+                                    const SizedBox(width: 8),
                                     ChoiceChip(
-                                      label: Text('All (${_inverterItems.length})'),
-                                      selected: _invFilter == 'all',
-                                      onSelected: (_) => setState(() => _invFilter = 'all'),
+                                      label: Text('GPS Saved ($gpsSavedCount)'),
+                                      selected: _gpsFilter == 'saved',
+                                      onSelected: (_) => setState(() => _gpsFilter = 'saved'),
                                     ),
                                   ],
                                 ),
+                              )
+                            else
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: SingleChildScrollView(
+                                      scrollDirection: Axis.horizontal,
+                                      child: Row(
+                                        children: [
+                                          ChoiceChip(
+                                            label: Text('Pending ($invPendingCount)'),
+                                            selected: _invFilter == 'pending',
+                                            onSelected: (_) => setState(() => _invFilter = 'pending'),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          ChoiceChip(
+                                            label: Text('Completed ($invTabCompleted)'),
+                                            selected: _invFilter == 'completed',
+                                            onSelected: (_) =>
+                                                setState(() => _invFilter = 'completed'),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          ChoiceChip(
+                                            label: Text('All (${_inverterItems.length})'),
+                                            selected: _invFilter == 'all',
+                                            onSelected: (_) => setState(() => _invFilter = 'all'),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  IconButton.filledTonal(
+                                    tooltip: 'Export Inverter Excel',
+                                    onPressed: _isExporting || _inverterItems.isEmpty
+                                        ? null
+                                        : _exportInverterExcel,
+                                    icon: _isExporting
+                                        ? const SizedBox(
+                                            width: 18,
+                                            height: 18,
+                                            child: CircularProgressIndicator(strokeWidth: 2),
+                                          )
+                                        : const Icon(Icons.download_rounded),
+                                  ),
+                                ],
                               ),
-                            ),
-                            const SizedBox(width: 6),
-                            IconButton.filledTonal(
-                              tooltip: 'Export Inverter Excel',
-                              onPressed: _isExporting || _inverterItems.isEmpty
-                                  ? null
-                                  : _exportInverterExcel,
-                              icon: _isExporting
-                                  ? const SizedBox(
-                                      width: 18,
-                                      height: 18,
-                                      child: CircularProgressIndicator(strokeWidth: 2),
-                                    )
-                                  : const Icon(Icons.download_rounded),
-                            ),
                           ],
                         ),
-                    ],
-                  ),
-                ),
-              ),
-              if (_isLoading)
-                const SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: Center(child: CircularProgressIndicator()),
-                )
-              else if (_error != null)
-                SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(_error!, style: const TextStyle(color: Colors.red)),
-                          const SizedBox(height: 12),
-                          FilledButton(onPressed: _loadAll, child: const Text('Retry')),
-                        ],
                       ),
                     ),
-                  ),
-                )
-              else if (_activeModule == _CollectorModule.siteGps)
-                _buildGpsListSliver()
-              else
-                _buildInverterListSliver(),
-              const SliverToBoxAdapter(child: SizedBox(height: 36)),
-            ],
-          ),
-        ),
+                    if (_isLoading)
+                      const SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: Center(child: CircularProgressIndicator()),
+                      )
+                    else if (_error != null)
+                      SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(20),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(_error!, style: const TextStyle(color: Colors.red)),
+                                const SizedBox(height: 12),
+                                FilledButton(onPressed: _loadAll, child: const Text('Retry')),
+                              ],
+                            ),
+                          ),
+                        ),
+                      )
+                    else if (_activeModule == _CollectorModule.siteGps)
+                      _buildGpsListSliver()
+                    else
+                      _buildInverterListSliver(),
+                    const SliverToBoxAdapter(child: SizedBox(height: 84)),
+                  ],
+                ),
+              ),
       ),
     );
   }
 
   Widget _buildGpsListSliver() {
+    if (_assignedVillages.isEmpty && widget.initialGpsRecordsForTesting == null) {
+      return const SliverFillRemaining(
+        hasScrollBody: false,
+        child: Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text(
+              'No villages assigned yet.\nPlease ask Admin to assign your villages.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.black54, fontSize: 14),
+            ),
+          ),
+        ),
+      );
+    }
+
     final items = _filteredGpsRecords;
     if (items.isEmpty) {
       return const SliverFillRemaining(
         hasScrollBody: false,
         child: Center(
           child: Text(
-            'No customer sites found for GPS collection.',
+            'No customer sites found. Tap "Collect Site" to add a customer.',
             style: TextStyle(color: Colors.black54),
           ),
         ),
@@ -681,61 +899,97 @@ class _DataCollectorDashboardScreenState
         itemBuilder: (ctx, idx) {
           final r = items[idx];
           final hasGps = r.hasSiteGps;
+          final inv = r.id != null ? _inverterByCustomerId[r.id!] : null;
+          final hasInv = inv != null;
+          final dialUrl = SiteGpsHelper.buildPhoneDialUrl(r.mobile);
           return Card(
             margin: const EdgeInsets.only(bottom: 8),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             child: InkWell(
               borderRadius: BorderRadius.circular(12),
-              onTap: () => _openGpsSheet(r),
+              onTap: (_assignedVillages.isNotEmpty && (_canEditGps || _canEditInverter))
+                  ? () => _openCombinedSiteForm(existing: r)
+                  : () => _openGpsSheet(r),
               child: Padding(
                 padding: const EdgeInsets.all(12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    Text(
+                      r.name,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                        color: _navy,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    // Separate tracking pills for GPS vs Inverter Data
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
                       children: [
-                        Expanded(
-                          child: Text(
-                            r.name,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 15,
-                              color: _navy,
-                            ),
-                          ),
+                        _pill(
+                          hasGps ? 'GPS Completed' : 'GPS Pending',
+                          done: hasGps,
                         ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: hasGps
-                                ? const Color(0xFFD1FAE5)
-                                : const Color(0xFFFEF3C7),
-                            borderRadius: BorderRadius.circular(999),
+                        if (_canViewInverter)
+                          _pill(
+                            hasInv ? 'Inverter Completed' : 'Inverter Pending',
+                            done: hasInv,
                           ),
-                          child: Text(
-                            hasGps ? 'GPS Saved' : 'GPS Pending',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: hasGps
-                                  ? const Color(0xFF065F46)
-                                  : const Color(0xFF92400E),
-                            ),
-                          ),
-                        ),
                       ],
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 6),
                     Text(
                       'C.No: ${r.consumerNo} • Village: ${r.displayVillage}'
                       '${(r.systemCapacity ?? '').isNotEmpty ? " • ${r.systemCapacity}" : ""}',
                       style: TextStyle(fontSize: 12.5, color: Colors.grey.shade700),
                     ),
-                    if ((r.mobile ?? '').trim().isNotEmpty)
-                      Text(
-                        'Mobile: ${r.mobile!.trim()}',
-                        style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                    if ((r.mobile ?? '').trim().isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Text(
+                            'Mobile: ${r.mobile!.trim()}',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.grey.shade800,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          if (dialUrl != null)
+                            InkWell(
+                              onTap: () => _openUrl(dialUrl, 'Unable to open phone dialer.'),
+                              borderRadius: BorderRadius.circular(999),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFECFDF5),
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(color: _emerald),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.call, size: 13, color: _emerald),
+                                    SizedBox(width: 4),
+                                    Text(
+                                      'Call',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: _emerald,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
+                    ],
                     if (hasGps) ...[
                       const SizedBox(height: 4),
                       Text(
@@ -748,11 +1002,34 @@ class _DataCollectorDashboardScreenState
                         ),
                       ),
                     ],
+                    if (hasInv) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        'Inverter: ${inv.manufacturerName}'
+                        '${inv.systemCapacity.isNotEmpty ? " (${inv.systemCapacity})" : ""} • S/N: ${inv.serialNumber}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: _navy,
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 8),
                     Wrap(
                       spacing: 8,
                       runSpacing: 6,
                       children: [
+                        if (_assignedVillages.isNotEmpty &&
+                            (_canEditGps || _canEditInverter))
+                          FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: _emerald,
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            onPressed: () => _openCombinedSiteForm(existing: r),
+                            icon: const Icon(Icons.edit_note_rounded, size: 17),
+                            label: const Text('GPS & Inverter Form'),
+                          ),
                         FilledButton.icon(
                           style: FilledButton.styleFrom(
                             backgroundColor: hasGps ? _navy : _sky,
@@ -800,6 +1077,24 @@ class _DataCollectorDashboardScreenState
             ),
           );
         },
+      ),
+    );
+  }
+
+  Widget _pill(String label, {required bool done}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: done ? const Color(0xFFD1FAE5) : const Color(0xFFFEF3C7),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
+          color: done ? const Color(0xFF065F46) : const Color(0xFF92400E),
+        ),
       ),
     );
   }

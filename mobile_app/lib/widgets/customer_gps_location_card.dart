@@ -584,7 +584,42 @@ class _CustomerGpsLocationCardState extends State<CustomerGpsLocationCard> {
             const Divider(height: 20),
 
             _infoRow('Customer Name', r.name),
-            _infoRow('Mobile Number', (r.mobile?.trim().isNotEmpty == true) ? r.mobile! : '—'),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  const SizedBox(
+                    width: 112,
+                    child: Text(
+                      'Mobile Number',
+                      style: TextStyle(fontSize: 12, color: Colors.black54, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      (r.mobile?.trim().isNotEmpty == true) ? r.mobile! : '—',
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  if (SiteGpsHelper.buildPhoneDialUrl(r.mobile) != null)
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF059669),
+                        foregroundColor: Colors.white,
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      ),
+                      onPressed: () => _openUrl(
+                        SiteGpsHelper.buildPhoneDialUrl(r.mobile)!,
+                        'Unable to open phone dialer.',
+                      ),
+                      icon: const Icon(Icons.call, size: 15),
+                      label: const Text('Call', style: TextStyle(fontSize: 12)),
+                    ),
+                ],
+              ),
+            ),
             _infoRow('Village', r.displayVillage),
             _infoRow('Site Address', (r.address?.trim().isNotEmpty == true) ? r.address! : '—'),
 

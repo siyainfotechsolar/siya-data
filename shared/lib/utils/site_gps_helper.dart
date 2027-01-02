@@ -153,4 +153,22 @@ class SiteGpsHelper {
         'Google Maps Link: $mapUrl\n'
         'Navigate: $navUrl';
   }
+
+  /// Normalizes a phone number for `tel:` dialer links.
+  /// Returns `null` if no usable digits remain.
+  static String? normalizePhoneForDialer(String? mobile) {
+    final raw = (mobile ?? '').trim();
+    if (raw.isEmpty) return null;
+    final hasPlus = raw.startsWith('+');
+    final digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.length < 7) return null;
+    return hasPlus ? '+$digits' : digits;
+  }
+
+  /// Builds a `tel:` URI string for direct dialer launch.
+  static String? buildPhoneDialUrl(String? mobile) {
+    final normalized = normalizePhoneForDialer(mobile);
+    if (normalized == null) return null;
+    return 'tel:$normalized';
+  }
 }

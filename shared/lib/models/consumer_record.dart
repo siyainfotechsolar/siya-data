@@ -168,11 +168,17 @@ class ConsumerRecord {
   final String? siteGpsCapturedBy;
   final String? siteGpsCapturedByName;
 
+  // --- Data Collector Site Attribution ---
+  final DateTime? dataCollectedAt;
+  final String? dataCollectorId;
+  final String? dataCollectorName;
+
   bool get isDeleted => deleted;
   bool get hasSiteGps =>
       siteLatitude != null &&
       siteLongitude != null &&
       !(siteLatitude == 0 && siteLongitude == 0);
+  bool get isDataCollected => dataCollectedAt != null || hasSiteGps;
   String? get googleMapsViewUrl =>
       hasSiteGps ? SiteGpsHelper.buildGoogleMapsViewUrl(siteLatitude!, siteLongitude!) : null;
   String? get googleMapsNavigateUrl =>
@@ -313,6 +319,9 @@ class ConsumerRecord {
     this.siteGpsCapturedAt,
     this.siteGpsCapturedBy,
     this.siteGpsCapturedByName,
+    this.dataCollectedAt,
+    this.dataCollectorId,
+    this.dataCollectorName,
   });
 
   // --- Computed Normalized Keys & Priority Engine ---
@@ -616,6 +625,11 @@ class ConsumerRecord {
           : null,
       siteGpsCapturedBy: json['site_gps_captured_by'] as String?,
       siteGpsCapturedByName: json['site_gps_captured_by_name'] as String?,
+      dataCollectedAt: json['data_collected_at'] != null
+          ? DateTime.tryParse(json['data_collected_at'].toString())
+          : null,
+      dataCollectorId: json['data_collector_id'] as String?,
+      dataCollectorName: json['data_collector_name'] as String?,
     );
   }
 
@@ -816,6 +830,9 @@ class ConsumerRecord {
     DateTime? siteGpsCapturedAt,
     String? siteGpsCapturedBy,
     String? siteGpsCapturedByName,
+    DateTime? dataCollectedAt,
+    String? dataCollectorId,
+    String? dataCollectorName,
   }) {
     return ConsumerRecord(
       id: id ?? this.id,
@@ -906,6 +923,9 @@ class ConsumerRecord {
       siteGpsCapturedAt: siteGpsCapturedAt ?? this.siteGpsCapturedAt,
       siteGpsCapturedBy: siteGpsCapturedBy ?? this.siteGpsCapturedBy,
       siteGpsCapturedByName: siteGpsCapturedByName ?? this.siteGpsCapturedByName,
+      dataCollectedAt: dataCollectedAt ?? this.dataCollectedAt,
+      dataCollectorId: dataCollectorId ?? this.dataCollectorId,
+      dataCollectorName: dataCollectorName ?? this.dataCollectorName,
     );
   }
 }

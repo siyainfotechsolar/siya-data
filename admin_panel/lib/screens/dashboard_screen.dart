@@ -38,6 +38,7 @@ import 'sales_commission_screen.dart';
 import 'msedcl_change_of_name_screen.dart';
 import 'pm_surya_ghar_screen.dart';
 import 'pm_inverter_screen.dart';
+import 'admin_data_collector_hub_screen.dart';
 import 'data_collector_dashboard_screen.dart';
 import 'notification_center_screen.dart';
 import '../models/user_profile.dart';
@@ -74,6 +75,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     _NavItem(id: 'customers', label: 'Customers', icon: Icons.people_alt_outlined, selectedIcon: Icons.people_alt, isMainBottomNav: true, moduleKey: 'customer'),
     _NavItem(id: 'pm_surya_ghar', label: 'PM Surya Ghar', icon: Icons.wb_sunny_outlined, selectedIcon: Icons.wb_sunny, isMainBottomNav: false, moduleKey: 'pm_surya_ghar'),
     _NavItem(id: 'pm_inverter', label: 'Inverter Data', icon: Icons.bolt_outlined, selectedIcon: Icons.bolt, isMainBottomNav: false, moduleKey: 'pm_surya_ghar'),
+    _NavItem(id: 'data_collector_hub', label: 'Data Collector & Villages', icon: Icons.pin_drop_outlined, selectedIcon: Icons.pin_drop, isMainBottomNav: false, moduleKey: 'pm_surya_ghar'),
     _NavItem(id: 'action_center', label: 'Action Center', icon: Icons.bolt_outlined, selectedIcon: Icons.bolt, isMainBottomNav: true, moduleKey: 'customer'),
     _NavItem(id: 'payments', label: 'Payments', icon: Icons.payments_outlined, selectedIcon: Icons.payments, isMainBottomNav: true, moduleKey: 'payment'),
     _NavItem(id: 'invoices', label: 'Invoices', icon: Icons.receipt_long_outlined, selectedIcon: Icons.receipt_long, isMainBottomNav: true, moduleKey: 'invoices'),
@@ -880,6 +882,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           userRole: _userRole,
           userProfile: _userProfile,
         );
+      case 'data_collector_hub':
+        return const AdminDataCollectorHubScreen();
       case 'history':
         return const HistoryScreen();
       case 'audit':

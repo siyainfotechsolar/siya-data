@@ -289,7 +289,7 @@ class PmInverterRepository {
     bool forSubVendor = false,
   }) async {
     const gpsCols =
-        'id, consumer_no, application_id, name, mobile, address, village_city, system_capacity, system_type, site_type, status, installation_status, installation_date, inverter_collection_required, site_latitude, site_longitude, site_gps_accuracy_meters, site_gps_source, site_gps_captured_at, site_gps_captured_by, site_gps_captured_by_name, updated_at';
+        'id, consumer_no, application_id, name, mobile, address, village_city, system_capacity, system_type, site_type, status, installation_status, installation_date, inverter_collection_required, site_latitude, site_longitude, site_gps_accuracy_meters, site_gps_source, site_gps_captured_at, site_gps_captured_by, site_gps_captured_by_name, data_collected_at, data_collector_id, data_collector_name, updated_at';
 
     var query = client
         .from('consumer_records')
@@ -437,6 +437,7 @@ class PmInverterRepository {
     Uint8List? newJpegBytes,
     String? newFileName,
     String? remarks,
+    String? overrideCapacityKw,
   }) async {
     final existing = customer.inverterRecord;
     final cleanSerial = serialNumber.trim();
@@ -520,6 +521,10 @@ class PmInverterRepository {
       }
     }
 
+    final resolvedCap = (overrideCapacityKw != null && overrideCapacityKw.trim().isNotEmpty)
+        ? overrideCapacityKw.trim()
+        : customer.systemCapacity;
+
     // 3. Persist in pm_inverter_records (enforcing DB unique indexes)
     final nowIso = DateTime.now().toUtc().toIso8601String();
     final payload = <String, dynamic>{
@@ -529,7 +534,7 @@ class PmInverterRepository {
           : customer.consumerNo,
       'customer_name': customer.customerName.trim(),
       'village_name': customer.displayVillage == '-' ? '' : customer.displayVillage,
-      'system_capacity': customer.systemCapacity,
+      'system_capacity': resolvedCap,
       'manufacturer_name': manufacturerName.trim(),
       'serial_number': cleanSerial,
       'photo_storage_path': storagePath,

@@ -47,6 +47,8 @@ export 'models/pm_surya_ghar.dart';
 
 // Services
 export 'services/apk_inspector.dart';
+export 'services/data_collector_engine.dart';
+export 'services/data_collector_repository.dart';
 export 'services/master_data_hub.dart';
 export 'services/pm_inverter_engine.dart';
 export 'services/pm_inverter_repository.dart';

@@ -1,0 +1,1092 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:siya_shared/siya_shared.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../services/pm_surya_ghar_service.dart';
+import '../services/supabase_service.dart';
+import '../widgets/customer_gps_location_card.dart';
+
+/// Admin Web Panel hub for managing all Data Collectors, Village-wise Pending
+/// counts, All Collected Site Data, Collector-wise Reports, Pending & GPS Pending
+/// Reports, and Excel Export.
+class AdminDataCollectorHubScreen extends StatefulWidget {
+  final AdminCollectorReportBundle? initialBundleForTesting;
+
+  const AdminDataCollectorHubScreen({
+    super.key,
+    this.initialBundleForTesting,
+  });
+
+  @override
+  State<AdminDataCollectorHubScreen> createState() =>
+      _AdminDataCollectorHubScreenState();
+}
+
+class _AdminDataCollectorHubScreenState
+    extends State<AdminDataCollectorHubScreen>
+    with SingleTickerProviderStateMixin {
+  static const Color _navy = Color(0xFF0F2D69);
+  static const Color _emerald = Color(0xFF059669);
+  static const Color _sky = Color(0xFF0284C7);
+  static const Color _amber = Color(0xFFD97706);
+
+  late TabController _tabController;
+  final TextEditingController _searchCtrl = TextEditingController();
+  final DateFormat _df = DateFormat('dd/MM/yyyy');
+
+  bool _isLoading = true;
+  bool _isExporting = false;
+  String? _error;
+
+  AdminCollectorReportBundle? _bundle;
+  String _selectedVillageFilter = 'All';
+  String _selectedCollectorFilter = 'All';
+  String _gpsFilter = 'all'; // 'all', 'saved', 'pending'
+  String _pendingSubMode = 'gps_pending'; // 'gps_pending', 'site_pending'
+
+  DataCollectorRepository get _repo =>
+      DataCollectorRepository(SupabaseService.client);
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: 4, vsync: this);
+    if (widget.initialBundleForTesting != null) {
+      _bundle = widget.initialBundleForTesting;
+      _isLoading = false;
+      return;
+    }
+    _loadBundle();
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadBundle() async {
+    if (widget.initialBundleForTesting != null) return;
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+    try {
+      final b = await _repo.fetchAdminReportBundle();
+      if (!mounted) return;
+      setState(() {
+        _bundle = b;
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString().replaceAll('Exception: ', '');
+        _isLoading = false;
+      });
+    }
+  }
+
+  Future<void> _openUrl(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return;
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  Future<void> _exportExcel() async {
+    final b = _bundle;
+    if (b == null || _isExporting) return;
+    setState(() => _isExporting = true);
+    try {
+      final villageStats = DataCollectorEngine.computeVillageStats(
+        villages: b.villages,
+        branches: b.branches,
+        records: b.records,
+        inverterByCustomerId: b.inverterByCustomerId,
+      );
+      final collectorRows = DataCollectorEngine.computeCollectorReport(
+        collectors: b.collectors,
+        accessRows: b.villageAccess,
+        villages: b.villages,
+        records: b.records,
+        inverterByCustomerId: b.inverterByCustomerId,
+      );
+      final collectedSites = b.records
+          .where((r) => DataCollectorEngine.isSiteCollected(
+                r,
+                inverterByCustomerId: b.inverterByCustomerId,
+              ))
+          .toList();
+      final sitePending = b.records
+          .where((r) => !DataCollectorEngine.isSiteCollected(
+                r,
+                inverterByCustomerId: b.inverterByCustomerId,
+              ))
+          .toList();
+      final gpsPending = b.records.where((r) => !r.hasSiteGps).toList();
+
+      final bytes = DataCollectorEngine.buildReportExcelBytes(
+        villageStats: villageStats,
+        allCollectedSites: collectedSites.isNotEmpty ? collectedSites : b.records,
+        collectorRows: collectorRows,
+        gpsPendingSites: gpsPending,
+        inverterByCustomerId: b.inverterByCustomerId,
+        sitePendingRecords: sitePending,
+      );
+      final fileName =
+          'SIYA_ONE_Data_Collector_Report_${DateTime.now().millisecondsSinceEpoch}.xlsx';
+      await PmSuryaGharService.exportBytes(
+        bytes: bytes,
+        fileName: fileName,
+        dialogTitle: 'Download Data Collector & Village Report Excel',
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Data Collector Excel Report downloaded!'),
+            backgroundColor: _emerald,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Export failed: $e'), backgroundColor: Colors.red),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isExporting = false);
+    }
+  }
+
+  Future<void> _openEditVillageTotalDialog(DataCollectorVillageStats stat) async {
+    if (stat.villageId.isEmpty) return;
+    final ctrl = TextEditingController(
+      text: stat.totalSites != null ? '${stat.totalSites}' : '',
+    );
+    bool saving = false;
+    String? err;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: Text('Set Total Sites: ${stat.villageName}'),
+          content: SizedBox(
+            width: 380,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Enter the total target/existing sites count for this village, or leave blank if unavailable (shows "Not Available").',
+                  style: TextStyle(fontSize: 12.5, color: Colors.black54),
+                ),
+                const SizedBox(height: 12),
+                if (err != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(err!, style: const TextStyle(color: Colors.red, fontSize: 12)),
+                  ),
+                TextField(
+                  controller: ctrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Total Sites (optional)',
+                    hintText: 'e.g. 45 (leave empty for Not Available)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final raw = ctrl.text.trim();
+                      int? val;
+                      if (raw.isNotEmpty) {
+                        val = int.tryParse(raw);
+                        if (val == null || val < 0) {
+                          setS(() => err = 'Enter a valid non-negative integer.');
+                          return;
+                        }
+                      }
+                      setS(() {
+                        saving = true;
+                        err = null;
+                      });
+                      try {
+                        await _repo.setVillageExpectedTotalSites(
+                          villageId: stat.villageId,
+                          expectedTotalSites: val,
+                        );
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        await _loadBundle();
+                      } catch (e) {
+                        setS(() {
+                          saving = false;
+                          err = e.toString().replaceAll('Exception: ', '');
+                        });
+                      }
+                    },
+              child: Text(saving ? 'Saving...' : 'Save Total Sites'),
+            ),
+          ],
+        ),
+      ),
+    );
+    ctrl.dispose();
+  }
+
+  Future<void> _openAddVillageDialog() async {
+    final b = _bundle;
+    if (b == null || b.branches.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No active branches available.')),
+      );
+      return;
+    }
+    String branchId = b.branches.first.id;
+    final nameCtrl = TextEditingController();
+    final totalCtrl = TextEditingController();
+    bool saving = false;
+    String? err;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: const Text('Add Village'),
+          content: SizedBox(
+            width: 390,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (err != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(err!, style: const TextStyle(color: Colors.red, fontSize: 12)),
+                  ),
+                DropdownButtonFormField<String>(
+                  initialValue: branchId,
+                  decoration: const InputDecoration(
+                    labelText: 'Branch *',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: b.branches
+                      .map((br) => DropdownMenuItem(value: br.id, child: Text(br.name)))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setS(() => branchId = v);
+                  },
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Village Name *',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: totalCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Total Sites (optional)',
+                    hintText: 'Leave blank if unavailable',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: saving ? null : () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final vName = nameCtrl.text.trim();
+                      if (vName.isEmpty) {
+                        setS(() => err = 'Village Name is required.');
+                        return;
+                      }
+                      int? total;
+                      if (totalCtrl.text.trim().isNotEmpty) {
+                        total = int.tryParse(totalCtrl.text.trim());
+                        if (total == null || total < 0) {
+                          setS(() => err = 'Enter valid non-negative Total Sites.');
+                          return;
+                        }
+                      }
+                      setS(() {
+                        saving = true;
+                        err = null;
+                      });
+                      try {
+                        final created = await PmSuryaGharService.repo.createVillage(
+                          branchId: branchId,
+                          name: vName,
+                        );
+                        if (total != null) {
+                          await _repo.setVillageExpectedTotalSites(
+                            villageId: created.id,
+                            expectedTotalSites: total,
+                          );
+                        }
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        await _loadBundle();
+                      } catch (e) {
+                        setS(() {
+                          saving = false;
+                          err = e.toString().replaceAll('Exception: ', '');
+                        });
+                      }
+                    },
+              child: Text(saving ? 'Saving...' : 'Add Village'),
+            ),
+          ],
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+    totalCtrl.dispose();
+  }
+
+  Future<void> _openAssignVillagesDialog(DataCollectorPerformanceRow collector) async {
+    final b = _bundle;
+    if (b == null) return;
+    final selectedIds = b.villageAccess
+        .where((a) => a.userId == collector.collectorId)
+        .map((a) => a.villageId)
+        .toSet();
+    bool saving = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: Text('Assign Villages: ${collector.collectorName}'),
+          content: SizedBox(
+            width: 440,
+            child: b.villages.isEmpty
+                ? const Text('No active villages configured yet.')
+                : Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: b.villages.map((v) {
+                      final selected = selectedIds.contains(v.id);
+                      return FilterChip(
+                        selected: selected,
+                        label: Text(v.name),
+                        onSelected: saving
+                            ? null
+                            : (val) => setS(() {
+                                  if (val) {
+                                    selectedIds.add(v.id);
+                                  } else {
+                                    selectedIds.remove(v.id);
+                                  }
+                                }),
+                      );
+                    }).toList(),
+                  ),
+          ),
+          actions: [
+            TextButton(onPressed: saving ? null : () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      setS(() => saving = true);
+                      try {
+                        await _repo.setCollectorVillages(
+                          userId: collector.collectorId,
+                          villageIds: selectedIds.toList(),
+                        );
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        await _loadBundle();
+                      } catch (e) {
+                        setS(() => saving = false);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Failed: $e'), backgroundColor: Colors.red),
+                          );
+                        }
+                      }
+                    },
+              child: Text(saving ? 'Saving...' : 'Save Villages'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openGpsDialog(ConsumerRecord record) async {
+    ConsumerRecord active = record;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: Text('${active.name} — Site & GPS Details'),
+          content: SizedBox(
+            width: 560,
+            child: SingleChildScrollView(
+              child: WebCustomerGpsLocationCard(
+                record: active,
+                canEdit: true,
+                onRecordUpdated: (updated) {
+                  setS(() => active = updated);
+                  _loadBundle();
+                },
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final b = _bundle;
+    final villageStats = b == null
+        ? const <DataCollectorVillageStats>[]
+        : DataCollectorEngine.computeVillageStats(
+            villages: b.villages,
+            branches: b.branches,
+            records: b.records,
+            inverterByCustomerId: b.inverterByCustomerId,
+          );
+    final collectorRows = b == null
+        ? const <DataCollectorPerformanceRow>[]
+        : DataCollectorEngine.computeCollectorReport(
+            collectors: b.collectors,
+            accessRows: b.villageAccess,
+            villages: b.villages,
+            records: b.records,
+            inverterByCustomerId: b.inverterByCustomerId,
+          );
+    final collectedSites = b?.records
+            .where((r) => DataCollectorEngine.isSiteCollected(
+                  r,
+                  inverterByCustomerId: b.inverterByCustomerId,
+                ))
+            .toList() ??
+        const <ConsumerRecord>[];
+    final gpsSavedTotal = b?.records.where((r) => r.hasSiteGps).length ?? 0;
+    final gpsPendingTotal = b?.records.where((r) => !r.hasSiteGps).length ?? 0;
+    final invDoneTotal = b?.records
+            .where((r) => r.id != null && b.inverterByCustomerId.containsKey(r.id!))
+            .length ??
+        0;
+
+    return Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 12,
+            runSpacing: 10,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'SIYA ONE — Data Collector & Village Management',
+                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: _navy),
+                  ),
+                  SizedBox(height: 2),
+                  Text(
+                    'All Site Data, Village-wise Pending Report, Data Collector Tracking & Excel Export',
+                    style: TextStyle(fontSize: 13, color: Colors.black54),
+                  ),
+                ],
+              ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _isLoading ? null : _openAddVillageDialog,
+                    icon: const Icon(Icons.add_location_alt_outlined, size: 18),
+                    label: const Text('Add Village'),
+                  ),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(backgroundColor: _emerald),
+                    onPressed: _isExporting || b == null ? null : _exportExcel,
+                    icon: _isExporting
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                          )
+                        : const Icon(Icons.download_rounded, size: 18),
+                    label: const Text('Export Excel'),
+                  ),
+                  IconButton(
+                    tooltip: 'Refresh',
+                    onPressed: _isLoading ? null : _loadBundle,
+                    icon: const Icon(Icons.refresh_rounded),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 12,
+            runSpacing: 10,
+            children: [
+              _kpi('Villages', '${villageStats.length}', Icons.location_city_rounded, _navy),
+              _kpi('Sites Collected', '${collectedSites.length}', Icons.fact_check_rounded, _emerald),
+              _kpi('GPS Collected', '$gpsSavedTotal', Icons.location_on_rounded, _sky),
+              _kpi('GPS Pending', '$gpsPendingTotal', Icons.location_searching_rounded, _amber),
+              _kpi('Inverter Done', '$invDoneTotal', Icons.solar_power_rounded, _emerald),
+              _kpi('Data Collectors', '${collectorRows.length}', Icons.badge_rounded, const Color(0xFF7C3AED)),
+            ],
+          ),
+          const SizedBox(height: 14),
+          TabBar(
+            controller: _tabController,
+            isScrollable: true,
+            labelColor: _navy,
+            indicatorColor: _emerald,
+            tabs: [
+              Tab(text: 'All Site Data (${collectedSites.length})'),
+              Tab(text: 'Village-wise Pending (${villageStats.length})'),
+              Tab(text: 'Data Collector Report (${collectorRows.length})'),
+              const Tab(text: 'Pending & GPS Pending'),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Expanded(
+            child: _isLoading
+                ? const Center(child: CircularProgressIndicator())
+                : _error != null
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(_error!, style: const TextStyle(color: Colors.red)),
+                            const SizedBox(height: 8),
+                            FilledButton(onPressed: _loadBundle, child: const Text('Retry')),
+                          ],
+                        ),
+                      )
+                    : TabBarView(
+                        controller: _tabController,
+                        children: [
+                          _buildAllSiteDataTab(b!, collectedSites, villageStats, collectorRows),
+                          _buildVillagePendingTab(villageStats),
+                          _buildCollectorReportTab(collectorRows),
+                          _buildPendingSitesTab(b),
+                        ],
+                      ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAllSiteDataTab(
+    AdminCollectorReportBundle b,
+    List<ConsumerRecord> collectedSites,
+    List<DataCollectorVillageStats> villageStats,
+    List<DataCollectorPerformanceRow> collectorRows,
+  ) {
+    final sourceList = collectedSites;
+    final q = _searchCtrl.text.trim().toLowerCase();
+    final filtered = sourceList.where((r) {
+      if (_selectedVillageFilter != 'All' &&
+          DataCollectorEngine.recordVillageKey(r) !=
+              DataCollectorEngine.normalizeVillageKey(_selectedVillageFilter)) {
+        return false;
+      }
+      if (_selectedCollectorFilter != 'All') {
+        final matchesId = r.dataCollectorId == _selectedCollectorFilter ||
+            r.siteGpsCapturedBy == _selectedCollectorFilter;
+        if (!matchesId) return false;
+      }
+      if (_gpsFilter == 'saved' && !r.hasSiteGps) return false;
+      if (_gpsFilter == 'pending' && r.hasSiteGps) return false;
+      if (q.isEmpty) return true;
+      return r.name.toLowerCase().contains(q) ||
+          r.consumerNo.toLowerCase().contains(q) ||
+          (r.mobile ?? '').toLowerCase().contains(q) ||
+          DataCollectorEngine.recordVillageDisplay(r).toLowerCase().contains(q) ||
+          (r.dataCollectorName ?? '').toLowerCase().contains(q);
+    }).toList();
+
+    final villageOptions = <String>{
+      'All',
+      ...villageStats.map((v) => v.villageName),
+    }.toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            SizedBox(
+              width: 280,
+              child: TextField(
+                controller: _searchCtrl,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(
+                  hintText: 'Search village, customer, consumer no, collector...',
+                  prefixIcon: Icon(Icons.search),
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+            ),
+            SizedBox(
+              width: 200,
+              child: DropdownButtonFormField<String>(
+                isExpanded: true,
+                initialValue: villageOptions.contains(_selectedVillageFilter)
+                    ? _selectedVillageFilter
+                    : 'All',
+                decoration: const InputDecoration(
+                  labelText: 'Village',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                items: villageOptions
+                    .map((v) => DropdownMenuItem(value: v, child: Text(v, overflow: TextOverflow.ellipsis)))
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setState(() => _selectedVillageFilter = v);
+                },
+              ),
+            ),
+            SizedBox(
+              width: 200,
+              child: DropdownButtonFormField<String>(
+                isExpanded: true,
+                initialValue: _selectedCollectorFilter,
+                decoration: const InputDecoration(
+                  labelText: 'Data Collector',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                items: [
+                  const DropdownMenuItem(value: 'All', child: Text('All Collectors')),
+                  ...collectorRows.map(
+                    (c) => DropdownMenuItem(
+                      value: c.collectorId,
+                      child: Text(c.collectorName, overflow: TextOverflow.ellipsis),
+                    ),
+                  ),
+                ],
+                onChanged: (v) {
+                  if (v != null) setState(() => _selectedCollectorFilter = v);
+                },
+              ),
+            ),
+            ChoiceChip(
+              label: const Text('All'),
+              selected: _gpsFilter == 'all',
+              onSelected: (_) => setState(() => _gpsFilter = 'all'),
+            ),
+            ChoiceChip(
+              label: const Text('GPS Saved'),
+              selected: _gpsFilter == 'saved',
+              onSelected: (_) => setState(() => _gpsFilter = 'saved'),
+            ),
+            ChoiceChip(
+              label: const Text('GPS Pending'),
+              selected: _gpsFilter == 'pending',
+              onSelected: (_) => setState(() => _gpsFilter = 'pending'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Expanded(
+          child: filtered.isEmpty
+              ? const Center(
+                  child: Text('No collected sites found yet for this filter.'),
+                )
+              : Card(
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: BorderSide(color: Colors.grey.shade300),
+                  ),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: SingleChildScrollView(
+                      child: DataTable(
+                        columns: const [
+                          DataColumn(label: Text('Village Name', style: TextStyle(fontWeight: FontWeight.bold))),
+                          DataColumn(label: Text('Customer Name', style: TextStyle(fontWeight: FontWeight.bold))),
+                          DataColumn(label: Text('Mobile Number', style: TextStyle(fontWeight: FontWeight.bold))),
+                          DataColumn(label: Text('Consumer No', style: TextStyle(fontWeight: FontWeight.bold))),
+                          DataColumn(label: Text('GPS Location', style: TextStyle(fontWeight: FontWeight.bold))),
+                          DataColumn(label: Text('Inverter Details', style: TextStyle(fontWeight: FontWeight.bold))),
+                          DataColumn(label: Text('Data Collector', style: TextStyle(fontWeight: FontWeight.bold))),
+                          DataColumn(label: Text('Collection Date', style: TextStyle(fontWeight: FontWeight.bold))),
+                          DataColumn(label: Text('Actions', style: TextStyle(fontWeight: FontWeight.bold))),
+                        ],
+                        rows: filtered.map((r) {
+                          final dialUrl = SiteGpsHelper.buildPhoneDialUrl(r.mobile);
+                          final dt = r.dataCollectedAt ?? r.siteGpsCapturedAt;
+                          final collector = (r.dataCollectorName?.trim().isNotEmpty == true)
+                              ? r.dataCollectorName!.trim()
+                              : (r.siteGpsCapturedByName?.trim().isNotEmpty == true
+                                  ? r.siteGpsCapturedByName!.trim()
+                                  : '-');
+                          return DataRow(
+                            cells: [
+                              DataCell(Text(DataCollectorEngine.recordVillageDisplay(r))),
+                              DataCell(Text(r.name, style: const TextStyle(fontWeight: FontWeight.w600))),
+                              DataCell(
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(r.mobile ?? '-'),
+                                    if (dialUrl != null) ...[
+                                      const SizedBox(width: 6),
+                                      IconButton(
+                                        tooltip: 'Call Customer',
+                                        icon: const Icon(Icons.call, size: 17, color: _emerald),
+                                        onPressed: () => _openUrl(dialUrl),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                              DataCell(Text(r.consumerNo)),
+                              DataCell(
+                                r.hasSiteGps
+                                    ? InkWell(
+                                        onTap: () => _openUrl(r.googleMapsViewUrl!),
+                                        child: Text(
+                                          SiteGpsHelper.formatCoordinates(r.siteLatitude!, r.siteLongitude!),
+                                          style: const TextStyle(
+                                            color: _emerald,
+                                            fontWeight: FontWeight.w600,
+                                            decoration: TextDecoration.underline,
+                                          ),
+                                        ),
+                                      )
+                                    : const Text('GPS Pending', style: TextStyle(color: _amber)),
+                              ),
+                              DataCell(
+                                Builder(builder: (_) {
+                                  final inv = r.id != null ? b.inverterByCustomerId[r.id!] : null;
+                                  if (inv == null) {
+                                    return const Text('Inverter Pending', style: TextStyle(color: _amber));
+                                  }
+                                  return Text(
+                                    '${inv.manufacturerName}'
+                                    '${inv.systemCapacity.isNotEmpty ? " (${inv.systemCapacity})" : ""} • ${inv.serialNumber}',
+                                    style: const TextStyle(color: _emerald, fontWeight: FontWeight.w600),
+                                  );
+                                }),
+                              ),
+                              DataCell(Text(collector)),
+                              DataCell(Text(dt != null ? _df.format(dt.toLocal()) : '-')),
+                              DataCell(
+                                TextButton.icon(
+                                  onPressed: () => _openGpsDialog(r),
+                                  icon: const Icon(Icons.map_outlined, size: 16),
+                                  label: const Text('Details'),
+                                ),
+                              ),
+                            ],
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                  ),
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildVillagePendingTab(List<DataCollectorVillageStats> stats) {
+    if (stats.isEmpty) {
+      return const Center(child: Text('No villages configured yet.'));
+    }
+    return Card(
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: Colors.grey.shade300),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: SingleChildScrollView(
+          child: DataTable(
+            columns: const [
+              DataColumn(label: Text('Village Name', style: TextStyle(fontWeight: FontWeight.bold))),
+              DataColumn(label: Text('Branch', style: TextStyle(fontWeight: FontWeight.bold))),
+              DataColumn(label: Text('Total Sites', style: TextStyle(fontWeight: FontWeight.bold))),
+              DataColumn(label: Text('Sites Collected', style: TextStyle(fontWeight: FontWeight.bold))),
+              DataColumn(label: Text('Sites Pending', style: TextStyle(fontWeight: FontWeight.bold))),
+              DataColumn(label: Text('GPS Collected', style: TextStyle(fontWeight: FontWeight.bold))),
+              DataColumn(label: Text('GPS Pending', style: TextStyle(fontWeight: FontWeight.bold))),
+              DataColumn(label: Text('Inverter Done', style: TextStyle(fontWeight: FontWeight.bold))),
+              DataColumn(label: Text('Inverter Pending', style: TextStyle(fontWeight: FontWeight.bold))),
+              DataColumn(label: Text('Manage', style: TextStyle(fontWeight: FontWeight.bold))),
+            ],
+            rows: stats.map((v) {
+              return DataRow(
+                cells: [
+                  DataCell(Text(v.villageName, style: const TextStyle(fontWeight: FontWeight.w700))),
+                  DataCell(Text(v.branchName)),
+                  DataCell(
+                    Text(
+                      v.totalSitesLabel,
+                      style: TextStyle(
+                        color: v.totalSites == null ? Colors.black54 : _navy,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  DataCell(Text('${v.sitesCollected}', style: const TextStyle(color: _emerald, fontWeight: FontWeight.w700))),
+                  DataCell(
+                    Text(
+                      v.sitesPendingLabel,
+                      style: TextStyle(
+                        color: v.sitesPending == null ? Colors.black54 : _amber,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  DataCell(Text('${v.gpsCollected}', style: const TextStyle(color: _sky, fontWeight: FontWeight.w700))),
+                  DataCell(
+                    Text(
+                      v.gpsPendingLabel,
+                      style: TextStyle(
+                        color: v.gpsPending == null ? Colors.black54 : _amber,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  DataCell(Text('${v.inverterCollected}', style: const TextStyle(color: _emerald, fontWeight: FontWeight.w700))),
+                  DataCell(
+                    Text(
+                      v.inverterPendingLabel,
+                      style: TextStyle(
+                        color: v.inverterPending == null ? Colors.black54 : _amber,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  DataCell(
+                    v.villageId.isEmpty
+                        ? const Text('-')
+                        : OutlinedButton.icon(
+                            onPressed: () => _openEditVillageTotalDialog(v),
+                            icon: const Icon(Icons.edit_outlined, size: 15),
+                            label: const Text('Set Total Sites'),
+                          ),
+                  ),
+                ],
+              );
+            }).toList(),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCollectorReportTab(List<DataCollectorPerformanceRow> rows) {
+    if (rows.isEmpty) {
+      return const Center(
+        child: Text('No Data Collectors found. Create one from Users & Permissions.'),
+      );
+    }
+    return Card(
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: Colors.grey.shade300),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: SingleChildScrollView(
+          child: DataTable(
+            columns: const [
+              DataColumn(label: Text('Collector Name', style: TextStyle(fontWeight: FontWeight.bold))),
+              DataColumn(label: Text('Login ID', style: TextStyle(fontWeight: FontWeight.bold))),
+              DataColumn(label: Text('Mobile', style: TextStyle(fontWeight: FontWeight.bold))),
+              DataColumn(label: Text('Status', style: TextStyle(fontWeight: FontWeight.bold))),
+              DataColumn(label: Text('Assigned Villages', style: TextStyle(fontWeight: FontWeight.bold))),
+              DataColumn(label: Text('Sites Collected', style: TextStyle(fontWeight: FontWeight.bold))),
+              DataColumn(label: Text('GPS Collected', style: TextStyle(fontWeight: FontWeight.bold))),
+              DataColumn(label: Text('Inverter Done', style: TextStyle(fontWeight: FontWeight.bold))),
+              DataColumn(label: Text('Last Collection', style: TextStyle(fontWeight: FontWeight.bold))),
+              DataColumn(label: Text('Assign', style: TextStyle(fontWeight: FontWeight.bold))),
+            ],
+            rows: rows.map((c) {
+              return DataRow(
+                cells: [
+                  DataCell(Text(c.collectorName, style: const TextStyle(fontWeight: FontWeight.w700))),
+                  DataCell(Text(c.employeeId)),
+                  DataCell(Text(c.mobile)),
+                  DataCell(
+                    Chip(
+                      label: Text(c.isActive ? 'Active' : 'Inactive', style: const TextStyle(fontSize: 11)),
+                      backgroundColor: c.isActive ? const Color(0xFFD1FAE5) : Colors.red.shade50,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+                  DataCell(
+                    SizedBox(
+                      width: 220,
+                      child: Text(
+                        c.assignedVillageNames.isEmpty
+                            ? 'None Assigned'
+                            : c.assignedVillageNames.join(', '),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                  DataCell(Text('${c.sitesCollected}', style: const TextStyle(fontWeight: FontWeight.w700))),
+                  DataCell(Text('${c.gpsCollected}', style: const TextStyle(fontWeight: FontWeight.w700, color: _sky))),
+                  DataCell(Text('${c.inverterCollected}', style: const TextStyle(fontWeight: FontWeight.w700, color: _emerald))),
+                  DataCell(Text(c.lastCollectionDate != null ? _df.format(c.lastCollectionDate!.toLocal()) : '-')),
+                  DataCell(
+                    OutlinedButton.icon(
+                      onPressed: () => _openAssignVillagesDialog(c),
+                      icon: const Icon(Icons.location_on_outlined, size: 15),
+                      label: const Text('Assign Villages'),
+                    ),
+                  ),
+                ],
+              );
+            }).toList(),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPendingSitesTab(AdminCollectorReportBundle b) {
+    final gpsPending = b.records.where((r) => !r.hasSiteGps).toList();
+    final sitePending = b.records.where((r) => !r.isDataCollected).toList();
+    final list = _pendingSubMode == 'gps_pending' ? gpsPending : sitePending;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 10,
+          children: [
+            ChoiceChip(
+              label: Text('GPS Pending Report (${gpsPending.length})'),
+              selected: _pendingSubMode == 'gps_pending',
+              onSelected: (_) => setState(() => _pendingSubMode = 'gps_pending'),
+            ),
+            ChoiceChip(
+              label: Text('Site Collection Pending (${sitePending.length})'),
+              selected: _pendingSubMode == 'site_pending',
+              onSelected: (_) => setState(() => _pendingSubMode = 'site_pending'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Expanded(
+          child: list.isEmpty
+              ? const Center(child: Text('Zero pending sites in this view.'))
+              : Card(
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: BorderSide(color: Colors.grey.shade300),
+                  ),
+                  child: ListView.separated(
+                    padding: const EdgeInsets.all(8),
+                    itemCount: list.length,
+                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    itemBuilder: (_, idx) {
+                      final r = list[idx];
+                      final dialUrl = SiteGpsHelper.buildPhoneDialUrl(r.mobile);
+                      return ListTile(
+                        leading: const CircleAvatar(
+                          backgroundColor: Color(0xFFFEF3C7),
+                          child: Icon(Icons.location_searching, color: _amber),
+                        ),
+                        title: Text('${r.name} (${r.consumerNo})', style: const TextStyle(fontWeight: FontWeight.w700)),
+                        subtitle: Text(
+                          'Village: ${DataCollectorEngine.recordVillageDisplay(r)} • Mob: ${r.mobile ?? "—"} • ${r.address ?? "—"}',
+                        ),
+                        trailing: Wrap(
+                          spacing: 8,
+                          children: [
+                            if (dialUrl != null)
+                              OutlinedButton.icon(
+                                onPressed: () => _openUrl(dialUrl),
+                                icon: const Icon(Icons.call, size: 16, color: _emerald),
+                                label: const Text('Call'),
+                              ),
+                            FilledButton.icon(
+                              onPressed: () => _openGpsDialog(r),
+                              icon: const Icon(Icons.edit_location_alt, size: 16),
+                              label: const Text('Update GPS'),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _kpi(String label, String value, IconData icon, Color color) {
+    return Container(
+      width: 190,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        children: [
+          CircleAvatar(
+            backgroundColor: color.withValues(alpha: 0.12),
+            child: Icon(icon, color: color, size: 19),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(value, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: color)),
+                Text(label, style: const TextStyle(fontSize: 11.5, color: Colors.black54)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

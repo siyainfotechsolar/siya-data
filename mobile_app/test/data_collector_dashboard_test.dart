@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:siya_shared/siya_shared.dart';
 import 'package:mobile_app/screens/admin_sales_login_screen.dart';
 import 'package:mobile_app/screens/data_collector_dashboard_screen.dart';
+import 'package:mobile_app/screens/data_collector_site_form_screen.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -92,6 +93,11 @@ void main() {
       expect(find.text('1/2'), findsNWidgets(2));
       expect(find.text('Capture GPS'), findsOneWidget);
       expect(find.text('Manage GPS'), findsOneWidget);
+      expect(find.text('Call'), findsNWidgets(2));
+      expect(find.text('GPS Pending'), findsWidgets);
+      expect(find.text('GPS Completed'), findsOneWidget);
+      expect(find.text('Inverter Pending'), findsOneWidget);
+      expect(find.text('Inverter Completed'), findsOneWidget);
 
       await tester.tap(find.text('Inverter Data'));
       await tester.pumpAndSettle();
@@ -184,6 +190,45 @@ void main() {
 
       expect(find.text('Add Data Collector Login'), findsOneWidget);
       expect(find.text('Data Collector Module Permissions'), findsOneWidget);
+    });
+
+    testWidgets('5. Combined DataCollectorSiteFormScreen renders Customer, GPS, Inverter & Direct Call together',
+        (tester) async {
+      tester.view.physicalSize = const Size(500, 1600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DataCollectorSiteFormScreen(
+            villages: const [
+              PmVillage(
+                id: 'v-1',
+                branchId: 'b-1',
+                name: 'Betawad',
+                expectedTotalSites: 12,
+              ),
+            ],
+            knownRecords: sampleGpsRecords,
+            existingCustomer: sampleGpsRecords.first,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('1. Customer Details'), findsOneWidget);
+      expect(find.text('GPS Pending'), findsOneWidget);
+      expect(find.text('Inverter Pending'), findsOneWidget);
+      expect(find.text('Call'), findsOneWidget);
+      expect(find.text('Capture GPS Location'), findsOneWidget);
+      expect(find.text('Inverter Capacity (kW)'), findsOneWidget);
+      expect(find.text('Scan'), findsOneWidget);
+      expect(find.text('Camera Photo'), findsOneWidget);
+      expect(find.text('Upload JPEG'), findsOneWidget);
+      expect(find.text('Save Customer Site Data'), findsOneWidget);
     });
   });
 }

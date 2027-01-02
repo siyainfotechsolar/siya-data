@@ -1,16 +1,16 @@
 {
   "platform": "android",
   "package_name": "com.siyainfotech.mobile_app",
-  "latest_version_name": "1.0.72",
-  "latest_version_code": 73,
-  "minimum_supported_version_code": 73,
+  "latest_version_name": "1.0.73",
+  "latest_version_code": 74,
+  "minimum_supported_version_code": 74,
   "update_enabled": true,
   "update_type": "mandatory",
-  "update_title": "Mandatory SIYA ONE Update (v1.0.72)",
-  "update_message": "Update to SIYA ONE v1.0.72 for the Modular Data Collector Dashboard (Customer Site GPS + Inverter Data) and Admin Login Manager with per-module permissions for Data Collectors.",
-  "release_notes": "• Modular Data Collector Dashboard: Dedicated login combining Site GPS Location & Inverter Data collection (extensible for future field modules)\n• Admin Login Manager for Data Collectors: Create Login IDs/Passwords and toggle View/Capture/Edit permissions per module on Android & Web\n• Live Customer Site GPS & Sharing: Accuracy verification, Google Maps view/navigate, WhatsApp location sharing & safe GPS RPC sync\n• PM Surya Ghar Portal & Inverter Data: All 287 portal sites, 7 Manufacturers + Add Company, Barcode/QR scanner & Excel export",
-  "apk_download_url": "https://raw.githubusercontent.com/siyainfotechsolar/siya-data/main/docs/siya-solar-v1.0.72.apk",
-  "apk_sha256_checksum": "2297c2b89272537cc118061bdf9176801231c5f7029764e769c8d6bef8d5f2d0",
-  "apk_file_size": 80102987,
-  "updated_at": "2027-01-02T12:45:00+05:30"
+  "update_title": "Mandatory SIYA ONE Update (v1.0.73)",
+  "update_message": "Update to SIYA ONE v1.0.73 for Combined Customer Site Collection (Customer Details, Live GPS + Inverter Data in one form), Village-wise Assignment & Pending Reports (with Not Available support), Direct Customer Call, and 5-sheet Excel Reports.",
+  "release_notes": "• Combined Customer Site Form: Enter Customer Details, Live GPS (with Maps & Share) and Inverter Data (Manufacturer, kW Capacity, Barcode/QR Serial & JPEG Photo) in one form — save GPS even if Inverter is pending\n• Separate Status Tracking: Track GPS Completed/Pending & Inverter Completed/Pending individually per site and village\n• Village-wise Assignment & Reports: Assign specific villages to Data Collectors, compute Sites Pending = Total - Collected (Not Available when total unknown), plus All Site Data & Collector Reports\n• Direct Customer Call & Duplicate Prevention: One-tap Call dialer button next to customer mobile numbers + Consumer No & Inverter Serial duplicate blocking\n• 5-Sheet Excel Export: Village-wise Pending, All Site Data (GPS + Inverter), Collector Report, Pending Sites & GPS Pending",
+  "apk_download_url": "https://raw.githubusercontent.com/siyainfotechsolar/siya-data/main/docs/siya-solar-v1.0.73.apk",
+  "apk_sha256_checksum": "1b9a217dc218e1a51d4c964649dc4a0b0e2a480d76ba216933101e1c203741c7",
+  "apk_file_size": 80398487,
+  "updated_at": "2027-01-02T13:45:00+05:30"
 }

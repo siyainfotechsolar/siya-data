@@ -32,6 +32,7 @@ import 'admin_advance_deposit_entry_screen.dart';
 import 'admin_customer_payment_entry_screen.dart';
 import 'admin_material_outward_screen.dart';
 import 'admin_material_receipt_return_screen.dart';
+import 'admin_data_collector_report_screen.dart';
 import 'admin_sales_login_screen.dart';
 import 'admin_site_assignment_entry_screen.dart';
 import 'admin_sub_vendor_hub_screen.dart';
@@ -1322,6 +1323,19 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
                           ),
                         ),
                         cooldownKey: 'mod_admin_collector_login',
+                      ),
+                    ),
+                    Divider(height: 1, indent: 58, endIndent: 16, color: cs.outlineVariant.withValues(alpha: 0.5)),
+                    _buildModuleTile(
+                      icon: Icons.pin_drop_rounded,
+                      iconColor: const Color(0xFF0284C7),
+                      title: 'Data Collector & Village Reports',
+                      onTap: () => SafeNav.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const AdminDataCollectorReportScreen(),
+                        ),
+                        cooldownKey: 'mod_admin_collector_reports',
                       ),
                     ),
                     Divider(height: 1, indent: 58, endIndent: 16, color: cs.outlineVariant.withValues(alpha: 0.5)),
