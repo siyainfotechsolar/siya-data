@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../models/consumer_record.dart';
 import '../models/pm_inverter.dart';
 import '../utils/consumer_no_utils.dart';
 import '../utils/storage_url_helper.dart';
@@ -278,6 +279,93 @@ class PmInverterRepository {
     });
 
     return items;
+  }
+
+  /// Fetches customers for Site GPS Location capture & sharing in the
+  /// Data Collector Dashboard, enriching missing `village_city` from
+  /// `pm_surya_ghar_registrations`.
+  Future<List<ConsumerRecord>> fetchEligibleGpsCustomers({
+    bool onlyCollectionSites = false,
+    bool forSubVendor = false,
+  }) async {
+    const gpsCols =
+        'id, consumer_no, application_id, name, mobile, address, village_city, system_capacity, system_type, site_type, status, installation_status, installation_date, inverter_collection_required, site_latitude, site_longitude, site_gps_accuracy_meters, site_gps_source, site_gps_captured_at, site_gps_captured_by, site_gps_captured_by_name, updated_at';
+
+    var query = client
+        .from('consumer_records')
+        .select(gpsCols)
+        .eq('deleted', false)
+        .eq('is_merged', false);
+
+    if (onlyCollectionSites && !forSubVendor) {
+      query = query.or(
+        'installation_status.ilike.%completed%,inverter_collection_required.eq.true',
+      );
+    }
+
+    final results = await Future.wait<dynamic>([
+      query.order('name', ascending: true),
+      client
+          .from('pm_surya_ghar_registrations')
+          .select('customer_id, consumer_no, village_name, system_capacity')
+          .eq('is_active', true),
+      if (forSubVendor)
+        client
+            .from('vendor_site_assignments')
+            .select('customer_id, status'),
+    ]);
+
+    final consumerRows = (results[0] as List)
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+    final pmRegRows = (results[1] as List)
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+
+    final Set<String> assignedIds = {};
+    if (forSubVendor && results.length > 2) {
+      for (final row in (results[2] as List)) {
+        final m = row as Map;
+        final st = (m['status']?.toString() ?? 'active').trim().toLowerCase();
+        if (st == 'cancelled') continue;
+        final cid = m['customer_id']?.toString() ?? '';
+        if (cid.isNotEmpty) assignedIds.add(cid);
+      }
+    }
+
+    final Map<String, Map<String, dynamic>> regByCustomerId = {};
+    final Map<String, Map<String, dynamic>> regByNormCno = {};
+    for (final reg in pmRegRows) {
+      final cid = reg['customer_id']?.toString() ?? '';
+      if (cid.isNotEmpty) regByCustomerId[cid] = reg;
+      final norm = ConsumerNoNormalizer.normalize(reg['consumer_no']?.toString());
+      if (norm.isNotEmpty) regByNormCno[norm] = reg;
+    }
+
+    final records = <ConsumerRecord>[];
+    for (final row in consumerRows) {
+      final id = row['id']?.toString() ?? '';
+      if (id.isEmpty) continue;
+      if (forSubVendor && !assignedIds.contains(id)) continue;
+
+      final rawCno = row['consumer_no']?.toString() ?? '';
+      final normCno = ConsumerNoNormalizer.normalize(rawCno);
+      final reg = regByCustomerId[id] ?? regByNormCno[normCno];
+      final regVillage = reg?['village_name']?.toString().trim() ?? '';
+      final cVillage = row['village_city']?.toString().trim() ?? '';
+      if (cVillage.isEmpty && regVillage.isNotEmpty) {
+        row['village_city'] = regVillage;
+      }
+      final cCap = row['system_capacity']?.toString().trim() ?? '';
+      final regCap = reg?['system_capacity']?.toString().trim() ?? '';
+      if (cCap.isEmpty && regCap.isNotEmpty) {
+        row['system_capacity'] = regCap;
+      }
+
+      records.add(ConsumerRecord.fromJson(row));
+    }
+
+    return records;
   }
 
   /// Checks whether [serialNumber] already exists on another customer's record.

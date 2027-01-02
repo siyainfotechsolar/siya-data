@@ -38,6 +38,7 @@ import 'sales_commission_screen.dart';
 import 'msedcl_change_of_name_screen.dart';
 import 'pm_surya_ghar_screen.dart';
 import 'pm_inverter_screen.dart';
+import 'data_collector_dashboard_screen.dart';
 import 'notification_center_screen.dart';
 import '../models/user_profile.dart';
 
@@ -869,6 +870,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           userProfile: _userProfile,
         );
       case 'pm_inverter':
+        if (_isInverterCollector) {
+          return DataCollectorWebDashboardScreen(
+            userRole: _userRole,
+            userProfile: _userProfile,
+          );
+        }
         return PmInverterScreen(
           userRole: _userRole,
           userProfile: _userProfile,

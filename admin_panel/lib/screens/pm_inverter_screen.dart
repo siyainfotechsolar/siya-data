@@ -51,11 +51,21 @@ class _PmInverterScreenState extends State<PmInverterScreen>
 
   bool get _canEdit {
     final r = widget.userRole.toLowerCase();
-    if (_isAdmin || _isSubVendor || UserRole.isInverterCollector(r)) return true;
+    if (_isAdmin || _isSubVendor) return true;
+    final perms = widget.userProfile?['permissions'];
+    if (UserRole.isInverterCollector(r)) {
+      final map = perms is Map<String, dynamic>
+          ? perms
+          : (perms is Map ? Map<String, dynamic>.from(perms) : null);
+      return UserRole.hasDataCollectorModuleAccess(
+        map,
+        'pm_inverter',
+        requireEdit: true,
+      );
+    }
     if (r == 'sales' || r == 'sales_person' || r == 'viewer') {
       return false;
     }
-    final perms = widget.userProfile?['permissions'];
     if (perms is Map) {
       for (final key in const ['pm_inverter', 'pm_surya_ghar', 'installation']) {
         final list = perms[key];

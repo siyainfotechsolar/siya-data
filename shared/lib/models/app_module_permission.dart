@@ -54,6 +54,15 @@ class AppModuleRegistry {
       icon: Icons.bolt_rounded,
     ),
     AppModuleDefinition(
+      key: 'site_gps',
+      nameEn: 'Site GPS Location Collection',
+      nameMr: 'ग्राहक साईट GPS लोकेशन व शेअरिंग',
+      descriptionEn: 'Capture live site GPS coordinates, manual pin, Google Maps navigation & WhatsApp sharing',
+      descriptionMr: 'ग्राहक साईटचे GPS लोकेशन नोंदवणे, गुगल मॅप व व्हॉट्सॲप शेअरिंग',
+      category: 'Operations',
+      icon: Icons.location_on_outlined,
+    ),
+    AppModuleDefinition(
       key: 'loan',
       nameEn: 'Bank Loans & Sanctions',
       nameMr: 'बँक कर्ज, मंजुरी व कागदपत्रे',

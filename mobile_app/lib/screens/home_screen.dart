@@ -43,6 +43,7 @@ import 'pm_customer_detail_mobile_screen.dart';
 import 'pm_customer_form_mobile_screen.dart';
 import 'pm_surya_ghar_mobile_screen.dart';
 import 'pm_inverter_upload_screen.dart';
+import 'data_collector_dashboard_screen.dart';
 import 'sales_person_dashboard_screen.dart';
 
 class MobileHomeScreen extends StatefulWidget {
@@ -185,10 +186,9 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
     if (UserRole.isInverterCollector(role ?? '') && mounted) {
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
-          builder: (_) => PmInverterUploadScreen(
+          builder: (_) => DataCollectorDashboardScreen(
             userRole: role!,
             userProfile: profile,
-            isDedicatedLogin: true,
           ),
         ),
       );
@@ -1307,6 +1307,21 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
                         context,
                         MaterialPageRoute(builder: (_) => const AdminSalesLoginScreen()),
                         cooldownKey: 'mod_admin_sales_login',
+                      ),
+                    ),
+                    Divider(height: 1, indent: 58, endIndent: 16, color: cs.outlineVariant.withValues(alpha: 0.5)),
+                    _buildModuleTile(
+                      icon: Icons.fact_check_rounded,
+                      iconColor: const Color(0xFF0F766E),
+                      title: 'Data Collector Logins & Permissions',
+                      onTap: () => SafeNav.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const AdminSalesLoginScreen(
+                            initialRoleFilter: 'inverter_data',
+                          ),
+                        ),
+                        cooldownKey: 'mod_admin_collector_login',
                       ),
                     ),
                     Divider(height: 1, indent: 58, endIndent: 16, color: cs.outlineVariant.withValues(alpha: 0.5)),

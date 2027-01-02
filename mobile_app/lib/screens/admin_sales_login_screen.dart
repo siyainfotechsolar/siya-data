@@ -5,16 +5,18 @@ import '../services/admin_sub_vendor_service.dart';
 import '../services/pm_surya_ghar_service.dart';
 import '../services/supabase_service.dart';
 
-/// Admin-only screen on Android to create & manage Sales Person and Staff
-/// Login IDs, Passwords, Branches, and Active Status.
+/// Admin-only screen on Android to create & manage Sales Person, Data Collector,
+/// and Staff Login IDs, Passwords, Permissions, Branches, and Active Status.
 class AdminSalesLoginScreen extends StatefulWidget {
   final String? roleOverrideForTest;
   final List<Map<String, dynamic>>? initialUsersForTesting;
+  final String initialRoleFilter;
 
   const AdminSalesLoginScreen({
     super.key,
     this.roleOverrideForTest,
     this.initialUsersForTesting,
+    this.initialRoleFilter = 'sales',
   });
 
   @override
@@ -32,12 +34,13 @@ class _AdminSalesLoginScreenState extends State<AdminSalesLoginScreen> {
 
   List<Map<String, dynamic>> _users = [];
   List<PmBranch> _branches = [];
-  String _roleFilter = 'sales'; // 'sales', 'all'
+  String _roleFilter = 'sales'; // 'sales', 'inverter_data', 'all'
   final TextEditingController _searchCtrl = TextEditingController();
 
   @override
   void initState() {
     super.initState();
+    _roleFilter = widget.initialRoleFilter;
     _initScreen();
   }
 
@@ -152,11 +155,16 @@ class _AdminSalesLoginScreenState extends State<AdminSalesLoginScreen> {
     final loginIdCtrl = TextEditingController();
     final emailCtrl = TextEditingController();
     final passwordCtrl = TextEditingController();
-    String selectedRole = 'sales';
+    String selectedRole =
+        _roleFilter == 'inverter_data' ? 'inverter_data' : 'sales';
     bool obscurePassword = true;
     bool saving = false;
     String? dialogError;
     final selectedBranchIds = <String>{};
+    final collectorPermissions = <String, List<String>>{
+      for (final m in UserRole.dataCollectorModules)
+        m.key: ['view', 'create', 'edit'],
+    };
 
     await showModalBottomSheet<void>(
       context: context,
@@ -188,17 +196,21 @@ class _AdminSalesLoginScreenState extends State<AdminSalesLoginScreen> {
                         child: Icon(Icons.badge_outlined, color: _deepBlue),
                       ),
                       const SizedBox(width: 12),
-                      const Expanded(
+                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Add Sales Login & Password',
-                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                              UserRole.isInverterCollector(selectedRole)
+                                  ? 'Add Data Collector Login'
+                                  : 'Add Sales Login & Password',
+                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
                             ),
                             Text(
-                              'Create Login ID & Password for SIYA ONE mobile & web.',
-                              style: TextStyle(fontSize: 11.5, color: Colors.black54),
+                              UserRole.isInverterCollector(selectedRole)
+                                  ? 'Create Data Collector Login ID, Password & collection permissions.'
+                                  : 'Create Login ID & Password for SIYA ONE mobile & web.',
+                              style: const TextStyle(fontSize: 11.5, color: Colors.black54),
                             ),
                           ],
                         ),
@@ -233,7 +245,7 @@ class _AdminSalesLoginScreenState extends State<AdminSalesLoginScreen> {
                     ),
                     items: const [
                       DropdownMenuItem(value: 'sales', child: Text('Sales Person')),
-                      DropdownMenuItem(value: 'inverter_data', child: Text('Inverter Data Collector')),
+                      DropdownMenuItem(value: 'inverter_data', child: Text('Data Collector (GPS & Inverter)')),
                       DropdownMenuItem(value: 'office_staff', child: Text('Office Staff')),
                       DropdownMenuItem(value: 'loan_staff', child: Text('Loan Staff')),
                       DropdownMenuItem(value: 'installation_staff', child: Text('Installation Staff')),
@@ -339,6 +351,91 @@ class _AdminSalesLoginScreenState extends State<AdminSalesLoginScreen> {
                         ? 'Password must be at least 6 characters'
                         : null,
                   ),
+                  if (UserRole.isInverterCollector(selectedRole)) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF0FDFA),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: const Color(0xFF0F766E).withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Row(
+                            children: [
+                              Icon(Icons.security_rounded, size: 16, color: Color(0xFF0F766E)),
+                              SizedBox(width: 6),
+                              Text(
+                                'Data Collector Module Permissions',
+                                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          ...UserRole.dataCollectorModules.map((mod) {
+                            final list = collectorPermissions[mod.key] ?? const <String>[];
+                            final canView = list.isNotEmpty;
+                            final canEdit = list.contains('create') || list.contains('edit');
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 6),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    mod.title,
+                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                                  ),
+                                  Wrap(
+                                    spacing: 6,
+                                    children: [
+                                      FilterChip(
+                                        selected: canView,
+                                        label: const Text('View', style: TextStyle(fontSize: 11)),
+                                        visualDensity: VisualDensity.compact,
+                                        onSelected: saving
+                                            ? null
+                                            : (v) => setS(() {
+                                                  if (v) {
+                                                    collectorPermissions[mod.key] = canEdit
+                                                        ? ['view', 'create', 'edit']
+                                                        : ['view'];
+                                                  } else {
+                                                    collectorPermissions.remove(mod.key);
+                                                  }
+                                                }),
+                                      ),
+                                      FilterChip(
+                                        selected: canEdit,
+                                        label: const Text('Capture / Edit', style: TextStyle(fontSize: 11)),
+                                        visualDensity: VisualDensity.compact,
+                                        onSelected: saving
+                                            ? null
+                                            : (v) => setS(() {
+                                                  if (v) {
+                                                    collectorPermissions[mod.key] = [
+                                                      'view',
+                                                      'create',
+                                                      'edit',
+                                                    ];
+                                                  } else if (canView) {
+                                                    collectorPermissions[mod.key] = ['view'];
+                                                  }
+                                                }),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            );
+                          }),
+                        ],
+                      ),
+                    ),
+                  ],
                   if (_branches.isNotEmpty) ...[
                     const SizedBox(height: 12),
                     const Text(
@@ -399,7 +496,9 @@ class _AdminSalesLoginScreenState extends State<AdminSalesLoginScreen> {
                                           ? 'Technical & Installation'
                                           : 'General Operations'),
                                   'p_status': 'Active',
-                                  'p_permissions': UserRole.defaultPermissions(selectedRole),
+                                  'p_permissions': UserRole.isInverterCollector(selectedRole)
+                                      ? collectorPermissions
+                                      : UserRole.defaultPermissions(selectedRole),
                                   'p_remarks': 'Created via SIYA ONE Android App',
                                 },
                               );
@@ -602,6 +701,163 @@ Password: $password''';
     confirmCtrl.dispose();
   }
 
+  Future<void> _openEditPermissionsDialog(Map<String, dynamic> user) async {
+    final userName = (user['full_name'] ?? user['employee_id'] ?? user['email'] ?? 'User').toString();
+    final role = (user['role'] ?? 'staff').toString();
+    final rawPerms = user['permissions'];
+    final Map<String, List<String>> nextPerms = {};
+    if (rawPerms is Map) {
+      rawPerms.forEach((k, v) {
+        if (v is List) {
+          nextPerms[k.toString().toLowerCase()] =
+              v.map((e) => e.toString().toLowerCase()).toList();
+        }
+      });
+    }
+    bool saving = false;
+    String? err;
+
+    final modulesToShow = UserRole.isInverterCollector(role)
+        ? UserRole.dataCollectorModules
+        : <({String key, String title, String subtitle})>[
+            ...UserRole.dataCollectorModules,
+            const (
+              key: 'pm_surya_ghar',
+              title: 'PM Surya Ghar Portal',
+              subtitle: 'Manage registration & documents',
+            ),
+            const (
+              key: 'customer',
+              title: 'Customers',
+              subtitle: 'View and update customer records',
+            ),
+          ];
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: Text('Permissions: $userName', style: const TextStyle(fontSize: 16)),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Role: ${UserRole.displayName(role)}',
+                  style: const TextStyle(fontSize: 12.5, color: Colors.black54),
+                ),
+                const SizedBox(height: 10),
+                if (err != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(err!, style: const TextStyle(color: Colors.red, fontSize: 12)),
+                  ),
+                ...modulesToShow.map((mod) {
+                  final list = nextPerms[mod.key] ?? const <String>[];
+                  final canView = list.isNotEmpty;
+                  final canEdit = list.contains('create') ||
+                      list.contains('edit') ||
+                      list.contains('update') ||
+                      list.contains('*');
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: Colors.grey.shade300),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(mod.title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                        Text(mod.subtitle, style: const TextStyle(fontSize: 11, color: Colors.black54)),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 8,
+                          children: [
+                            FilterChip(
+                              selected: canView,
+                              label: const Text('View'),
+                              visualDensity: VisualDensity.compact,
+                              onSelected: saving
+                                  ? null
+                                  : (v) => setS(() {
+                                        if (v) {
+                                          nextPerms[mod.key] =
+                                              canEdit ? ['view', 'create', 'edit'] : ['view'];
+                                        } else {
+                                          nextPerms.remove(mod.key);
+                                        }
+                                      }),
+                            ),
+                            FilterChip(
+                              selected: canEdit,
+                              label: const Text('Capture / Edit'),
+                              visualDensity: VisualDensity.compact,
+                              onSelected: saving
+                                  ? null
+                                  : (v) => setS(() {
+                                        if (v) {
+                                          nextPerms[mod.key] = ['view', 'create', 'edit'];
+                                        } else if (canView) {
+                                          nextPerms[mod.key] = ['view'];
+                                        }
+                                      }),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: saving ? null : () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      setS(() {
+                        saving = true;
+                        err = null;
+                      });
+                      try {
+                        await SupabaseService.client
+                            .from('profiles')
+                            .update({
+                              'permissions': nextPerms,
+                              'updated_at': DateTime.now().toIso8601String(),
+                            })
+                            .eq('id', user['id'].toString());
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        await _loadData();
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('Permissions saved for $userName.'),
+                              backgroundColor: _emerald,
+                            ),
+                          );
+                        }
+                      } catch (e) {
+                        setS(() {
+                          saving = false;
+                          err = e.toString().replaceAll('Exception: ', '');
+                        });
+                      }
+                    },
+              child: Text(saving ? 'Saving...' : 'Save Permissions'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _toggleActive(Map<String, dynamic> user, bool nextActive) async {
     try {
       await SupabaseService.client
@@ -661,11 +917,15 @@ Password: $password''';
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: _emerald,
+        backgroundColor: _roleFilter == 'inverter_data' ? const Color(0xFF0F766E) : _emerald,
         foregroundColor: Colors.white,
         onPressed: _openAddUserDialog,
-        icon: const Icon(Icons.person_add_alt_1_rounded),
-        label: const Text('Add Sales Login'),
+        icon: Icon(
+          _roleFilter == 'inverter_data' ? Icons.fact_check_rounded : Icons.person_add_alt_1_rounded,
+        ),
+        label: Text(
+          _roleFilter == 'inverter_data' ? 'Add Data Collector' : 'Add Sales Login',
+        ),
       ),
       body: Column(
         children: [
@@ -695,7 +955,7 @@ Password: $password''';
                       ),
                       const SizedBox(width: 8),
                       ChoiceChip(
-                        label: const Text('Inverter Login'),
+                        label: const Text('Data Collector'),
                         selected: _roleFilter == 'inverter_data',
                         onSelected: (_) => setState(() => _roleFilter = 'inverter_data'),
                       ),
@@ -726,9 +986,11 @@ Password: $password''';
                         ),
                       )
                     : filtered.isEmpty
-                        ? const Center(
+                        ? Center(
                             child: Text(
-                              'No Sales logins found.\nTap "Add Sales Login" to create one.',
+                              _roleFilter == 'inverter_data'
+                                  ? 'No Data Collector logins found.\nTap "Add Data Collector" to create one.'
+                                  : 'No Sales logins found.\nTap "Add Sales Login" to create one.',
                               textAlign: TextAlign.center,
                             ),
                           )
@@ -743,6 +1005,11 @@ Password: $password''';
                               final mobile = (u['mobile'] ?? '-').toString();
                               final role = (u['role'] ?? 'staff').toString();
                               final isActive = u['is_active'] as bool? ?? true;
+                              final isCollector = UserRole.isInverterCollector(role);
+                              final rawPerms = u['permissions'];
+                              final permsMap = rawPerms is Map<String, dynamic>
+                                  ? rawPerms
+                                  : (rawPerms is Map ? Map<String, dynamic>.from(rawPerms) : null);
                               return Card(
                                 child: Padding(
                                   padding: const EdgeInsets.all(12),
@@ -758,7 +1025,10 @@ Password: $password''';
                                             ),
                                           ),
                                           Chip(
-                                            label: Text(role.toUpperCase(), style: const TextStyle(fontSize: 10.5)),
+                                            label: Text(
+                                              UserRole.displayName(role),
+                                              style: const TextStyle(fontSize: 10.5),
+                                            ),
                                             visualDensity: VisualDensity.compact,
                                           ),
                                         ],
@@ -768,22 +1038,78 @@ Password: $password''';
                                         'Login ID: $loginId  •  Mob: $mobile',
                                         style: const TextStyle(fontSize: 12.5, color: Colors.black54),
                                       ),
+                                      if (isCollector) ...[
+                                        const SizedBox(height: 6),
+                                        Wrap(
+                                          spacing: 6,
+                                          runSpacing: 4,
+                                          children: UserRole.dataCollectorModules.map((mod) {
+                                            final canView = UserRole.hasDataCollectorModuleAccess(
+                                              permsMap,
+                                              mod.key,
+                                            );
+                                            final canEdit = UserRole.hasDataCollectorModuleAccess(
+                                              permsMap,
+                                              mod.key,
+                                              requireEdit: true,
+                                            );
+                                            final statusLabel = !canView
+                                                ? 'Off'
+                                                : (canEdit ? 'View & Edit' : 'View Only');
+                                            return Chip(
+                                              visualDensity: VisualDensity.compact,
+                                              backgroundColor: canEdit
+                                                  ? const Color(0xFFD1FAE5)
+                                                  : (canView
+                                                      ? const Color(0xFFE0F2FE)
+                                                      : Colors.grey.shade200),
+                                              label: Text(
+                                                '${mod.title}: $statusLabel',
+                                                style: TextStyle(
+                                                  fontSize: 10.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: canEdit
+                                                      ? const Color(0xFF065F46)
+                                                      : (canView
+                                                          ? const Color(0xFF075985)
+                                                          : Colors.black54),
+                                                ),
+                                              ),
+                                            );
+                                          }).toList(),
+                                        ),
+                                      ],
                                       const SizedBox(height: 8),
-                                      Row(
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 6,
+                                        crossAxisAlignment: WrapCrossAlignment.center,
                                         children: [
-                                          Text(
-                                            isActive ? 'Active' : 'Inactive',
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w700,
-                                              color: isActive ? _emerald : Colors.red,
+                                          Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(
+                                                isActive ? 'Active' : 'Inactive',
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: isActive ? _emerald : Colors.red,
+                                                ),
+                                              ),
+                                              Switch.adaptive(
+                                                value: isActive,
+                                                onChanged: (v) => _toggleActive(u, v),
+                                              ),
+                                            ],
+                                          ),
+                                          if (role.toLowerCase() != 'admin' &&
+                                              role.toLowerCase() != 'super_admin' &&
+                                              role.toLowerCase() != 'owner')
+                                            OutlinedButton.icon(
+                                              onPressed: () => _openEditPermissionsDialog(u),
+                                              icon: const Icon(Icons.security_rounded, size: 16),
+                                              label: const Text('Permissions'),
                                             ),
-                                          ),
-                                          Switch.adaptive(
-                                            value: isActive,
-                                            onChanged: (v) => _toggleActive(u, v),
-                                          ),
-                                          const Spacer(),
                                           OutlinedButton.icon(
                                             onPressed: () => _openResetPasswordDialog(u),
                                             icon: const Icon(Icons.password_rounded, size: 16),

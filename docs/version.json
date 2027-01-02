@@ -1,16 +1,16 @@
 {
   "platform": "android",
   "package_name": "com.siyainfotech.mobile_app",
-  "latest_version_name": "1.0.71",
-  "latest_version_code": 72,
-  "minimum_supported_version_code": 72,
+  "latest_version_name": "1.0.72",
+  "latest_version_code": 73,
+  "minimum_supported_version_code": 73,
   "update_enabled": true,
   "update_type": "mandatory",
-  "update_title": "Mandatory SIYA ONE Update (v1.0.71)",
-  "update_message": "Update to SIYA ONE v1.0.71 for dedicated Inverter Data Collector login isolation, all 287 PM Surya Ghar portal sites, Sub Vendor lead filtering, and Customer Site GPS Location Capture & Google Maps Sharing.",
-  "release_notes": "• Dedicated Inverter Data Collector Login (inverter_data): Shows ONLY Inverter Data collection across Android & Web\n• PM Surya Ghar Portal Sites (287 Sites): Full site list ready for inverter barcode scan & JPEG upload\n• Sub Vendor Filtering: Shows assigned work sites only (excludes unregistered pre-portal leads)\n• Customer Site GPS Location & Sharing: Capture live GPS or manual pin, view/navigate in Google Maps & share via WhatsApp",
-  "apk_download_url": "https://raw.githubusercontent.com/siyainfotechsolar/siya-data/main/docs/siya-solar-v1.0.71.apk",
-  "apk_sha256_checksum": "b4a48aa867bf08a4c0198d23cadacf55038595fa8209628a4f780c79a85d61fe",
-  "apk_file_size": 79971879,
-  "updated_at": "2027-01-02T12:25:00+05:30"
+  "update_title": "Mandatory SIYA ONE Update (v1.0.72)",
+  "update_message": "Update to SIYA ONE v1.0.72 for the Modular Data Collector Dashboard (Customer Site GPS + Inverter Data) and Admin Login Manager with per-module permissions for Data Collectors.",
+  "release_notes": "• Modular Data Collector Dashboard: Dedicated login combining Site GPS Location & Inverter Data collection (extensible for future field modules)\n• Admin Login Manager for Data Collectors: Create Login IDs/Passwords and toggle View/Capture/Edit permissions per module on Android & Web\n• Live Customer Site GPS & Sharing: Accuracy verification, Google Maps view/navigate, WhatsApp location sharing & safe GPS RPC sync\n• PM Surya Ghar Portal & Inverter Data: All 287 portal sites, 7 Manufacturers + Add Company, Barcode/QR scanner & Excel export",
+  "apk_download_url": "https://raw.githubusercontent.com/siyainfotechsolar/siya-data/main/docs/siya-solar-v1.0.72.apk",
+  "apk_sha256_checksum": "2297c2b89272537cc118061bdf9176801231c5f7029764e769c8d6bef8d5f2d0",
+  "apk_file_size": 80102987,
+  "updated_at": "2027-01-02T12:45:00+05:30"
 }

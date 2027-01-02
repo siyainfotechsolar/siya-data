@@ -60,15 +60,25 @@ class _PmInverterUploadScreenState extends State<PmInverterUploadScreen>
   bool get _isInverterCollector =>
       UserRole.isInverterCollector(widget.userRole);
 
-  bool get _showDedicatedShell => widget.isDedicatedLogin || _isInverterCollector;
+  bool get _showDedicatedShell => widget.isDedicatedLogin;
 
   bool get _canEdit {
     final r = widget.userRole.toLowerCase();
-    if (_isAdmin || _isSubVendor || _isInverterCollector) return true;
+    if (_isAdmin || _isSubVendor) return true;
+    final perms = widget.userProfile?['permissions'];
+    if (_isInverterCollector) {
+      final map = perms is Map<String, dynamic>
+          ? perms
+          : (perms is Map ? Map<String, dynamic>.from(perms) : null);
+      return UserRole.hasDataCollectorModuleAccess(
+        map,
+        'pm_inverter',
+        requireEdit: true,
+      );
+    }
     if (r == 'sales' || r == 'sales_person' || r == 'viewer') {
       return false;
     }
-    final perms = widget.userProfile?['permissions'];
     if (perms is Map) {
       for (final key in const ['pm_inverter', 'pm_surya_ghar', 'installation']) {
         final list = perms[key];

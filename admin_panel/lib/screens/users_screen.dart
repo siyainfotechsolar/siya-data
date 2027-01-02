@@ -462,53 +462,58 @@ class _UsersScreenState extends State<UsersScreen> with SingleTickerProviderStat
       body: Padding(
         padding: EdgeInsets.all(isMobile ? 12.0 : 20.0),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // Top Navigation Bar with Tabs
-            Row(
+            Wrap(
+              spacing: 16,
+              runSpacing: 12,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(Icons.admin_panel_settings_rounded, size: 28, color: theme.colorScheme.primary),
-                          const SizedBox(width: 10),
-                          Flexible(
-                            child: Text(
-                              isMobile ? 'Staff & Permissions' : 'User Management & Permissions Matrix',
-                              style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
-                              overflow: TextOverflow.ellipsis,
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.admin_panel_settings_rounded, size: 28, color: theme.colorScheme.primary),
+                        const SizedBox(width: 10),
+                        Flexible(
+                          child: Text(
+                            isMobile ? 'Staff & Permissions' : 'User Management & Permissions Matrix',
+                            style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Chip(
+                          backgroundColor: Colors.green.shade50,
+                          side: BorderSide(color: Colors.green.shade200),
+                          label: Text(
+                            '$activeCount Active',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.green.shade800,
                             ),
                           ),
-                          const SizedBox(width: 10),
-                          Chip(
-                            backgroundColor: Colors.green.shade50,
-                            side: BorderSide(color: Colors.green.shade200),
-                            label: Text(
-                              '$activeCount Active',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.green.shade800,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (!isMobile) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          'कर्मचारी खाती व्यवस्थापन आणि सिस्टीम मॉड्युल्सवर पाहणे (View), बदलणे (Edit), व हटवणे (Delete) अधिकार.',
-                          style: TextStyle(color: theme.colorScheme.onSurfaceVariant, fontSize: 13),
                         ),
                       ],
+                    ),
+                    if (!isMobile) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'कर्मचारी खाती व्यवस्थापन आणि सिस्टीम मॉड्युल्सवर पाहणे (View), बदलणे (Edit), व हटवणे (Delete) अधिकार.',
+                        style: TextStyle(color: theme.colorScheme.onSurfaceVariant, fontSize: 13),
+                      ),
                     ],
-                  ),
+                  ],
                 ),
                 Wrap(
                   spacing: 8,
+                  runSpacing: 8,
                   children: [
                     OutlinedButton.icon(
                       onPressed: _openWorkloadDialog,
@@ -530,8 +535,8 @@ class _UsersScreenState extends State<UsersScreen> with SingleTickerProviderStat
                         backgroundColor: const Color(0xFF0F766E),
                         foregroundColor: Colors.white,
                       ),
-                      icon: const Icon(Icons.bolt_rounded, size: 16),
-                      label: Text(isMobile ? '+ Inverter' : 'Add Inverter Login', style: const TextStyle(fontSize: 12)),
+                      icon: const Icon(Icons.fact_check_rounded, size: 16),
+                      label: Text(isMobile ? '+ Collector' : 'Add Data Collector', style: const TextStyle(fontSize: 12)),
                     ),
                     FilledButton.icon(
                       onPressed: _openAddUserDialog,

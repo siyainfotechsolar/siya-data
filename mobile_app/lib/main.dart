@@ -5,7 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:siya_shared/siya_shared.dart';
 import 'screens/login_screen.dart';
 import 'screens/home_screen.dart';
-import 'screens/pm_inverter_upload_screen.dart';
+import 'screens/data_collector_dashboard_screen.dart';
 import 'screens/sales_person_dashboard_screen.dart';
 import 'screens/sub_vendor_dashboard_screen.dart';
 import 'screens/create_task_screen.dart';
@@ -471,9 +471,8 @@ class _AuthenticatedRoleRouterState extends State<_AuthenticatedRoleRouter> {
       return const SalesPersonDashboardScreen();
     }
     if (UserRole.isInverterCollector(_resolvedRole!)) {
-      return PmInverterUploadScreen(
+      return DataCollectorDashboardScreen(
         userRole: _resolvedRole!,
-        isDedicatedLogin: true,
       );
     }
     return const MobileHomeScreen();

@@ -1,0 +1,189 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:siya_shared/siya_shared.dart';
+import 'package:mobile_app/screens/admin_sales_login_screen.dart';
+import 'package:mobile_app/screens/data_collector_dashboard_screen.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  final sampleGpsRecords = [
+    ConsumerRecord(
+      id: 'c-1',
+      consumerNo: '097030010799',
+      name: 'Shankarrao Pawar',
+      mobile: '9876543210',
+      villageCity: 'Betawad',
+      address: 'Main Road, Betawad',
+      systemCapacity: '5 kW',
+    ),
+    ConsumerRecord(
+      id: 'c-2',
+      consumerNo: '096580018570',
+      name: 'Vishwas Patil',
+      mobile: '9123456789',
+      villageCity: 'Nardana',
+      address: 'Station Road',
+      systemCapacity: '3 kW',
+      siteLatitude: 21.123456,
+      siteLongitude: 74.654321,
+      siteGpsAccuracyMeters: 12.0,
+      siteGpsSource: 'gps',
+    ),
+  ];
+
+  final sampleInverterItems = [
+    const PmCompletedInstallationItem(
+      customerId: 'c-1',
+      consumerNo: '097030010799',
+      customerName: 'Shankarrao Pawar',
+      villageName: 'Betawad',
+      systemCapacity: '5 kW',
+    ),
+    PmCompletedInstallationItem(
+      customerId: 'c-2',
+      consumerNo: '096580018570',
+      customerName: 'Vishwas Patil',
+      villageName: 'Nardana',
+      systemCapacity: '3 kW',
+      inverterRecord: PmInverterRecord(
+        id: 'inv-1',
+        customerId: 'c-2',
+        consumerNo: '096580018570',
+        customerName: 'Vishwas Patil',
+        villageName: 'Nardana',
+        systemCapacity: '3 kW',
+        manufacturerName: 'Polycab',
+        serialNumber: 'PC-554433',
+        normalizedSerialNo: 'PC-554433',
+        photoStoragePath: 'pm_inverter/c-2/photo.jpg',
+        photoFileName: 'photo.jpg',
+        updatedAt: DateTime(2027, 1, 2, 10, 0),
+      ),
+    ),
+  ];
+
+  group('Mobile App — Data Collector Dashboard & Admin Permission Manager', () {
+    testWidgets('1. DataCollectorDashboardScreen renders Site GPS & Inverter Data modules and switches views',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DataCollectorDashboardScreen(
+            userRole: 'inverter_data',
+            userProfile: const {
+              'id': 'dc-1',
+              'role': 'inverter_data',
+              'permissions': {
+                'site_gps': ['view', 'create', 'edit'],
+                'pm_inverter': ['view', 'create', 'edit'],
+              },
+            },
+            initialGpsRecordsForTesting: sampleGpsRecords,
+            initialInverterItemsForTesting: sampleInverterItems,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('SIYA ONE'), findsOneWidget);
+      expect(find.text('Data Collector Dashboard'), findsOneWidget);
+      expect(find.text('Site GPS'), findsOneWidget);
+      expect(find.text('Inverter Data'), findsOneWidget);
+      expect(find.text('1/2'), findsNWidgets(2));
+      expect(find.text('Capture GPS'), findsOneWidget);
+      expect(find.text('Manage GPS'), findsOneWidget);
+
+      await tester.tap(find.text('Inverter Data'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Upload'), findsOneWidget);
+      expect(find.text('Shankarrao Pawar'), findsOneWidget);
+    });
+
+    testWidgets('2. DataCollectorDashboardScreen hides revoked module & switches read-only mode cleanly',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DataCollectorDashboardScreen(
+            userRole: 'inverter_data',
+            userProfile: const {
+              'id': 'dc-2',
+              'role': 'inverter_data',
+              'permissions': {
+                'site_gps': ['view'],
+              },
+            },
+            initialGpsRecordsForTesting: sampleGpsRecords,
+            initialInverterItemsForTesting: sampleInverterItems,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Site GPS'), findsOneWidget);
+      expect(find.text('Inverter Data'), findsNothing);
+      expect(find.text('View GPS'), findsNWidgets(2));
+      expect(find.text('Capture GPS'), findsNothing);
+    });
+
+    testWidgets('3. DataCollectorDashboardScreen blocks cleanly when zero permissions granted',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DataCollectorDashboardScreen(
+            userRole: 'inverter_data',
+            userProfile: const {
+              'id': 'dc-3',
+              'role': 'inverter_data',
+              'permissions': <String, dynamic>{},
+            },
+            initialGpsRecordsForTesting: sampleGpsRecords,
+            initialInverterItemsForTesting: sampleInverterItems,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('No Data Collection Permissions Assigned'), findsOneWidget);
+    });
+
+    testWidgets('4. AdminSalesLoginScreen Data Collector view shows permission chips, Permissions button & Create dialog',
+        (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: AdminSalesLoginScreen(
+            roleOverrideForTest: 'admin',
+            initialRoleFilter: 'inverter_data',
+            initialUsersForTesting: [
+              {
+                'id': '284ac07e-ca31-4bb7-9803-4937f253e655',
+                'full_name': 'Data Collector',
+                'employee_id': 'data01',
+                'mobile': '7972143798',
+                'role': 'inverter_data',
+                'is_active': true,
+                'permissions': {
+                  'site_gps': ['view', 'create', 'edit'],
+                  'pm_inverter': ['view'],
+                },
+              },
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Data Collector'), findsWidgets);
+      expect(find.text('Site GPS Location: View & Edit'), findsOneWidget);
+      expect(find.text('Inverter Data: View Only'), findsOneWidget);
+      expect(find.text('Permissions'), findsOneWidget);
+      expect(find.text('Add Data Collector'), findsOneWidget);
+
+      await tester.tap(find.text('Add Data Collector'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Add Data Collector Login'), findsOneWidget);
+      expect(find.text('Data Collector Module Permissions'), findsOneWidget);
+    });
+  });
+}

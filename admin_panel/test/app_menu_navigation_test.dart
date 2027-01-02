@@ -139,8 +139,50 @@ void main() {
           home: AdminDashboardScreen(
             initialProfileForTesting: {
               'id': 'inv-user-1',
-              'full_name': 'Inverter Collector',
-              'email': 'inv1@staff.siyasolar.com',
+              'full_name': 'Data Collector',
+              'email': 'data01@staff.siyasolar.com',
+              'role': 'inverter_data',
+              'is_active': true,
+              'permissions': {
+                'pm_inverter': ['view', 'create', 'edit'],
+                'site_gps': ['view', 'create', 'edit'],
+              },
+            },
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.byType(NavigationRail), findsNothing);
+      expect(find.text('PM Surya Ghar — My Customer Inverter Data'), findsNothing);
+      expect(find.text('SIYA ONE — Data Collector Dashboard'), findsOneWidget);
+      expect(find.textContaining('Site GPS Location'), findsWidgets);
+      expect(find.textContaining('Inverter Data'), findsWidgets);
+      expect(find.text('Dashboard'), findsNothing);
+      expect(find.text('Customers'), findsNothing);
+      expect(find.text('Payments'), findsNothing);
+      expect(find.text('Sub-Vendors'), findsNothing);
+      expect(find.text('PM Surya Ghar'), findsNothing);
+      expect(find.text('Users & Permissions'), findsNothing);
+    });
+
+    testWidgets('5. Data Collector with revoked site_gps permission hides Site GPS and shows Inverter Data only',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: AdminDashboardScreen(
+            initialProfileForTesting: {
+              'id': 'inv-user-2',
+              'full_name': 'Inverter Only Collector',
+              'email': 'invonly@staff.siyasolar.com',
               'role': 'inverter_data',
               'is_active': true,
               'permissions': {
@@ -154,14 +196,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       expect(find.byType(NavigationRail), findsNothing);
-      expect(find.text('PM Surya Ghar — My Customer Inverter Data'), findsNothing);
-      expect(find.text('PM Surya Ghar — Inverter Data Upload'), findsOneWidget);
-      expect(find.text('Dashboard'), findsNothing);
-      expect(find.text('Customers'), findsNothing);
-      expect(find.text('Payments'), findsNothing);
-      expect(find.text('Sub-Vendors'), findsNothing);
-      expect(find.text('PM Surya Ghar'), findsNothing);
-      expect(find.text('Users & Permissions'), findsNothing);
+      expect(find.text('SIYA ONE — Data Collector Dashboard'), findsOneWidget);
+      expect(find.textContaining('Site GPS Location ('), findsNothing);
+      expect(find.textContaining('Inverter Data ('), findsOneWidget);
     });
   });
 }

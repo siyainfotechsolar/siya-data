@@ -228,14 +228,15 @@ void main() {
       expect(merged, contains('Luminous'));
     });
 
-    test('6. Inverter Data Collector role permissions grant ONLY pm_inverter module access', () {
+    test('6. Data Collector role permissions grant ONLY pm_inverter & site_gps module access', () {
       expect(UserRole.isInverterCollector(UserRole.inverterData), isTrue);
       expect(UserRole.isInverterCollector('inverter_collector'), isTrue);
       expect(UserRole.isInverterCollector('sales'), isFalse);
 
       final perms = UserRole.defaultPermissions(UserRole.inverterData);
-      expect(perms.keys.toList(), equals(['pm_inverter']));
+      expect(perms.keys.toList(), equals(['pm_inverter', 'site_gps']));
       expect(perms['pm_inverter'], equals(['view', 'create', 'edit']));
+      expect(perms['site_gps'], equals(['view', 'create', 'edit']));
     });
 
     test('7. Sub Vendor & Staff eligibility exclude un-registered pre-portal leads while keeping portal & completed sites', () {
@@ -292,6 +293,29 @@ void main() {
         ),
         isTrue,
       );
+    });
+
+    test('8. Data Collector granular permission helper enforces view, edit, and revoked modules', () {
+      // Null permissions fallback -> enabled
+      expect(UserRole.hasDataCollectorModuleAccess(null, 'site_gps'), isTrue);
+      expect(UserRole.hasDataCollectorModuleAccess(null, 'site_gps', requireEdit: true), isTrue);
+
+      // View-only GPS + Full Inverter
+      final viewOnlyGps = <String, dynamic>{
+        'site_gps': ['view'],
+        'pm_inverter': ['view', 'create', 'edit'],
+      };
+      expect(UserRole.hasDataCollectorModuleAccess(viewOnlyGps, 'site_gps'), isTrue);
+      expect(UserRole.hasDataCollectorModuleAccess(viewOnlyGps, 'site_gps', requireEdit: true), isFalse);
+      expect(UserRole.hasDataCollectorModuleAccess(viewOnlyGps, 'pm_inverter', requireEdit: true), isTrue);
+
+      // Disabled / missing module
+      final onlyInverter = <String, dynamic>{
+        'site_gps': <String>[],
+        'pm_inverter': ['view', 'create', 'edit'],
+      };
+      expect(UserRole.hasDataCollectorModuleAccess(onlyInverter, 'site_gps'), isFalse);
+      expect(UserRole.hasDataCollectorModuleAccess(onlyInverter, 'pm_inverter'), isTrue);
     });
   });
 }

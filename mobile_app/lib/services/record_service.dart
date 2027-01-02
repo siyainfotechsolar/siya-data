@@ -839,34 +839,71 @@ class MobileRecordService {
     }
 
     try {
-      final response = await _client
-          .from('consumer_records')
-          .update(updatePayload)
-          .eq('id', recordId)
-          .select()
-          .single();
+      Map<String, dynamic> response;
+      bool usedRpc = false;
+      try {
+        final rpcResult = await _client.rpc(
+          'save_customer_site_gps',
+          params: {
+            'p_customer_id': recordId,
+            'p_latitude': latitude,
+            'p_longitude': longitude,
+            'p_accuracy_meters': accuracyMeters,
+            'p_source': isManual ? 'manual' : 'gps',
+          },
+        );
+        if (rpcResult is Map<String, dynamic>) {
+          response = rpcResult;
+          usedRpc = true;
+        } else if (rpcResult is Map) {
+          response = Map<String, dynamic>.from(rpcResult);
+          usedRpc = true;
+        } else {
+          throw Exception('Unexpected GPS save RPC response.');
+        }
+      } on PostgrestException catch (rpcErr) {
+        if (rpcErr.code == 'PGRST202' || rpcErr.code == '42883') {
+          response = await _client
+              .from('consumer_records')
+              .update(updatePayload)
+              .eq('id', recordId)
+              .select()
+              .single();
+        } else {
+          rethrow;
+        }
+      }
 
-      final synced = ConsumerRecord.fromJson(response);
+      var synced = ConsumerRecord.fromJson(response);
+      if ((synced.villageCity == null || synced.villageCity!.trim().isEmpty) &&
+          (record.villageCity != null && record.villageCity!.trim().isNotEmpty)) {
+        synced = synced.copyWith(villageCity: record.villageCity);
+      }
       await AppDatabase.upsertConsumerRecord(synced, syncStatus: 'SYNCED');
 
-      try {
-        await _client.from('audit_logs').insert({
-          'record_id': recordId,
-          'consumer_no': record.consumerNo,
-          'action': 'UPDATE',
-          'field_name': 'Site GPS Location',
-          'old_value': record.hasSiteGps
-              ? SiteGpsHelper.formatCoordinates(record.siteLatitude!, record.siteLongitude!)
-              : null,
-          'new_value':
-              '${SiteGpsHelper.formatCoordinates(latitude, longitude)} (${isManual ? "manual" : "gps"})',
-          'changed_by': user?.id,
-          'source': 'Mobile App',
-          'created_at': nowIso,
-        });
-      } catch (_) {}
+      if (!usedRpc) {
+        try {
+          await _client.from('audit_logs').insert({
+            'record_id': recordId,
+            'consumer_no': record.consumerNo,
+            'action': 'UPDATE',
+            'field_name': 'Site GPS Location',
+            'old_value': record.hasSiteGps
+                ? SiteGpsHelper.formatCoordinates(record.siteLatitude!, record.siteLongitude!)
+                : null,
+            'new_value':
+                '${SiteGpsHelper.formatCoordinates(latitude, longitude)} (${isManual ? "manual" : "gps"})',
+            'changed_by': user?.id,
+            'source': 'Mobile App',
+            'created_at': nowIso,
+          });
+        } catch (_) {}
+      }
 
       return synced;
+    } on PostgrestException catch (e) {
+      _log('updateCustomerGpsLocation', e, context: 'recordId=$recordId');
+      throw Exception(e.message);
     } catch (e) {
       _log('updateCustomerGpsLocation', e, context: 'recordId=$recordId');
       await AppDatabase.enqueueOperation(

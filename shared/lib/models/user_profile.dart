@@ -32,6 +32,50 @@ class UserRole {
         r == 'inverter_staff';
   }
 
+  static const List<({String key, String title, String subtitle})>
+      dataCollectorModules = [
+    (
+      key: 'site_gps',
+      title: 'Site GPS Location',
+      subtitle: 'Capture site GPS, view Google Maps & share location',
+    ),
+    (
+      key: 'pm_inverter',
+      title: 'Inverter Data',
+      subtitle: 'Scan serial barcode/QR, upload JPEG photo & export Excel',
+    ),
+  ];
+
+  /// Checks whether a Data Collector profile has access to a collection module.
+  /// When [permissions] is null (e.g. legacy callers or widget tests without a
+  /// profile map), access defaults to `true`. When [permissions] is present,
+  /// only explicitly granted actions on [moduleKey] allow view/edit.
+  static bool hasDataCollectorModuleAccess(
+    Map<String, dynamic>? permissions,
+    String moduleKey, {
+    bool requireEdit = false,
+  }) {
+    if (permissions == null) return true;
+    final raw = permissions[moduleKey];
+    if (raw is! List) return false;
+    final actions = raw
+        .map((e) => e.toString().trim().toLowerCase())
+        .where((e) => e.isNotEmpty)
+        .toSet();
+    if (actions.isEmpty) return false;
+    if (requireEdit) {
+      return actions.contains('create') ||
+          actions.contains('edit') ||
+          actions.contains('update') ||
+          actions.contains('*');
+    }
+    return actions.contains('view') ||
+        actions.contains('create') ||
+        actions.contains('edit') ||
+        actions.contains('update') ||
+        actions.contains('*');
+  }
+
   static String displayName(String role) {
     switch (role.trim().toLowerCase()) {
       case 'super_admin':
@@ -54,7 +98,7 @@ class UserRole {
       case 'inverter_data':
       case 'inverter_collector':
       case 'inverter_staff':
-        return 'Inverter Data Collector';
+        return 'Data Collector';
       case 'accounts':
         return 'Accounts';
       case 'viewer':
@@ -158,6 +202,7 @@ class UserRole {
       case 'inverter_staff':
         return {
           'pm_inverter': ['view', 'create', 'edit'],
+          'site_gps': ['view', 'create', 'edit'],
         };
 
       case 'accounts':

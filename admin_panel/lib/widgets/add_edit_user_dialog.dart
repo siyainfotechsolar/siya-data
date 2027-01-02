@@ -519,7 +519,9 @@ Password: $password''';
                         isNew
                             ? (_selectedRole.toLowerCase() == UserRole.sales
                                 ? 'Add Sales Person Login'
-                                : 'Add Staff Member')
+                                : (UserRole.isInverterCollector(_selectedRole)
+                                    ? 'Add Data Collector Login'
+                                    : 'Add Staff Member'))
                             : 'Edit Staff & Permissions',
                         style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
                       ),
@@ -527,7 +529,9 @@ Password: $password''';
                         isNew
                             ? (_selectedRole.toLowerCase() == UserRole.sales
                                 ? 'Create Sales Person Login ID & Password for SIYA ONE lead uploads.'
-                                : 'Create staff credentials and configure operational permissions.')
+                                : (UserRole.isInverterCollector(_selectedRole)
+                                    ? 'Create Data Collector Login ID, Password & collection permissions.'
+                                    : 'Create staff credentials and configure operational permissions.'))
                             : 'Update profile details, access rights, and staff status.',
                         style: TextStyle(fontSize: 12, color: theme.colorScheme.onSurfaceVariant),
                       ),
@@ -857,6 +861,90 @@ Password: $password''';
             ],
           ),
           const SizedBox(height: 16),
+
+          // Data Collector Module Permissions quick selector
+          if (UserRole.isInverterCollector(_selectedRole)) ...[
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFF0F766E).withValues(alpha: 0.35)),
+                color: const Color(0xFFF0FDFA),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(Icons.security_rounded, size: 18, color: Color(0xFF0F766E)),
+                      SizedBox(width: 8),
+                      Text(
+                        'Data Collector Module Permissions',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Control which field collection modules this Data Collector can view or capture/edit.',
+                    style: TextStyle(fontSize: 11.5, color: Colors.black54),
+                  ),
+                  const SizedBox(height: 8),
+                  ...UserRole.dataCollectorModules.map((mod) {
+                    final canView = _hasPerm(mod.key, 'view') || _hasPerm(mod.key, 'edit');
+                    final canEdit = _hasPerm(mod.key, 'create') || _hasPerm(mod.key, 'edit');
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(mod.title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
+                                Text(mod.subtitle, style: const TextStyle(fontSize: 11, color: Colors.black54)),
+                              ],
+                            ),
+                          ),
+                          FilterChip(
+                            selected: canView,
+                            label: const Text('View', style: TextStyle(fontSize: 11.5)),
+                            onSelected: (v) {
+                              setState(() {
+                                if (v) {
+                                  _permissions[mod.key] = canEdit
+                                      ? ['view', 'create', 'edit']
+                                      : ['view'];
+                                } else {
+                                  _permissions.remove(mod.key);
+                                }
+                              });
+                            },
+                          ),
+                          const SizedBox(width: 6),
+                          FilterChip(
+                            selected: canEdit,
+                            label: const Text('Capture / Edit', style: TextStyle(fontSize: 11.5)),
+                            onSelected: (v) {
+                              setState(() {
+                                if (v) {
+                                  _permissions[mod.key] = ['view', 'create', 'edit'];
+                                } else if (canView) {
+                                  _permissions[mod.key] = ['view'];
+                                }
+                              });
+                            },
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
 
           // Remarks
           TextFormField(

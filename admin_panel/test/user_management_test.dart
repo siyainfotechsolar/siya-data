@@ -107,13 +107,15 @@ void main() {
       expect(admin.hasPermission('settings', 'edit'), isTrue);
     });
 
-    test('AppModuleRegistry catalogs all 23 ERP modules with categories and bilingual labels', () {
+    test('AppModuleRegistry catalogs all 25 ERP modules with categories and bilingual labels', () {
       final all = AppModuleRegistry.allModules;
-      expect(all.length, 23);
+      expect(all.length, 25);
 
       final keys = all.map((m) => m.key).toSet();
       expect(keys.contains('customer'), isTrue);
       expect(keys.contains('pm_surya_ghar'), isTrue);
+      expect(keys.contains('pm_inverter'), isTrue);
+      expect(keys.contains('site_gps'), isTrue);
       expect(keys.contains('loan'), isTrue);
       expect(keys.contains('installation'), isTrue);
       expect(keys.contains('rts'), isTrue);
@@ -152,7 +154,7 @@ void main() {
     test('AppModuleRegistry Presets: Full Access, Read Only, No Access, and Role Default', () {
       // 1. Full Access
       final full = AppModuleRegistry.fullAccessPermissions();
-      expect(full.length, 23);
+      expect(full.length, 25);
       for (final mod in AppModuleRegistry.allModules) {
         expect(AppModuleRegistry.hasView(full, mod.key), isTrue);
         expect(AppModuleRegistry.hasEdit(full, mod.key), isTrue);
@@ -161,7 +163,7 @@ void main() {
 
       // 2. Read Only
       final ro = AppModuleRegistry.readOnlyPermissions();
-      expect(ro.length, 23);
+      expect(ro.length, 25);
       for (final mod in AppModuleRegistry.allModules) {
         expect(AppModuleRegistry.hasView(ro, mod.key), isTrue);
         expect(AppModuleRegistry.hasEdit(ro, mod.key), isFalse);
@@ -284,7 +286,7 @@ void main() {
       expect(find.textContaining('Sales Login ID is required'), findsOneWidget);
     });
 
-    testWidgets('UsersScreen renders dedicated Add Sales Login button',
+    testWidgets('UsersScreen renders Add Sales Login & Add Data Collector buttons',
         (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
@@ -300,6 +302,33 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.text('Add Sales Login'), findsOneWidget);
+      expect(find.text('Add Data Collector'), findsOneWidget);
+    });
+
+    testWidgets('AddEditUserDialog preconfigured for Data Collector shows module permissions',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AddEditUserDialog(
+              initialRole: UserRole.inverterData,
+              onSaved: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('Add Data Collector Login'), findsOneWidget);
+      expect(find.text('Data Collector Module Permissions'), findsOneWidget);
+      expect(find.text('Site GPS Location'), findsOneWidget);
+      expect(find.text('Inverter Data'), findsOneWidget);
     });
   });
 }
