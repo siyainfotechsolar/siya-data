@@ -8,6 +8,7 @@ import '../services/supabase_service.dart';
 import '../widgets/add_edit_user_dialog.dart';
 import '../widgets/pm_customer_detail_dialog.dart';
 import '../widgets/pm_customer_form_dialog.dart';
+import 'pm_inverter_screen.dart';
 
 class PmSuryaGharScreen extends StatefulWidget {
   final String userRole;
@@ -303,6 +304,26 @@ class _PmSuryaGharScreenState extends State<PmSuryaGharScreen>
                       ],
                     ),
                   ),
+                  if (!_isSalesPerson) ...[
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => Scaffold(
+                              appBar: AppBar(title: const Text('SIYA ONE — Inverter Data Upload')),
+                              body: PmInverterScreen(
+                                userRole: widget.userRole,
+                                userProfile: widget.userProfile,
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.bolt_rounded, size: 18),
+                      label: const Text('Inverter Data'),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
                   if (_isAdmin) ...[
                     OutlinedButton.icon(
                       onPressed: () {

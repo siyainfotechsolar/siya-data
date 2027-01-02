@@ -6,6 +6,7 @@ import '../services/pm_surya_ghar_service.dart';
 import '../services/supabase_service.dart';
 import 'pm_customer_detail_mobile_screen.dart';
 import 'pm_customer_form_mobile_screen.dart';
+import 'pm_inverter_upload_screen.dart';
 
 class PmSuryaGharMobileScreen extends StatefulWidget {
   final String userRole;
@@ -370,6 +371,21 @@ class _PmSuryaGharMobileScreenState extends State<PmSuryaGharMobileScreen>
       appBar: AppBar(
         title: const Text('PM Surya Ghar Manager', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
         actions: [
+          if (!_isSalesPerson)
+            IconButton(
+              tooltip: 'Inverter Data Upload',
+              icon: const Icon(Icons.bolt_rounded),
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => PmInverterUploadScreen(
+                      userRole: widget.userRole,
+                      userProfile: widget.userProfile,
+                    ),
+                  ),
+                );
+              },
+            ),
           IconButton(icon: const Icon(Icons.refresh_rounded), onPressed: _loadAll),
         ],
         bottom: TabBar(

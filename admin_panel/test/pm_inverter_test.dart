@@ -1,0 +1,146 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:siya_shared/siya_shared.dart';
+import 'package:admin_panel/screens/pm_inverter_screen.dart';
+import 'package:admin_panel/widgets/pm_inverter_form_dialog.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  final sampleItems = [
+    const PmCompletedInstallationItem(
+      customerId: 'c-pending-1',
+      consumerNo: '097030010799',
+      customerName: 'Shankarrao Pawar',
+      villageName: 'Betawad',
+      systemCapacity: '5 kW',
+    ),
+    PmCompletedInstallationItem(
+      customerId: 'c-done-1',
+      consumerNo: '096580018570',
+      customerName: 'Vishwas Patil',
+      villageName: 'Nardana',
+      systemCapacity: '3 kW',
+      inverterRecord: PmInverterRecord(
+        id: 'inv-1',
+        customerId: 'c-done-1',
+        consumerNo: '096580018570',
+        customerName: 'Vishwas Patil',
+        villageName: 'Nardana',
+        systemCapacity: '3 kW',
+        manufacturerName: 'Growatt',
+        serialNumber: 'GW-778899',
+        normalizedSerialNo: 'GW-778899',
+        photoStoragePath: 'pm_inverter/c-done-1/photo.jpg',
+        photoFileName: 'photo.jpg',
+        updatedAt: DateTime(2027, 1, 2, 9, 30),
+      ),
+    ),
+  ];
+
+  group('Admin Panel — PM Surya Ghar Inverter Data Upload UI Tests', () {
+    testWidgets('1. Displays 3 KPI cards, customer-wise Pending & Completed tabs & search filter',
+        (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PmInverterScreen(
+            userRole: 'admin',
+            initialItemsForTesting: sampleItems,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Total Completed Installations'), findsOneWidget);
+      expect(find.text('Inverter Details Updated'), findsOneWidget);
+      expect(find.text('Inverter Details Pending'), findsOneWidget);
+      expect(find.text('2'), findsOneWidget);
+      expect(find.text('Pending (1)'), findsOneWidget);
+      expect(find.text('Completed / Updated (1)'), findsOneWidget);
+      expect(find.textContaining('Shankarrao Pawar'), findsOneWidget);
+
+      await tester.tap(find.text('Completed / Updated (1)'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Vishwas Patil'), findsOneWidget);
+      expect(find.text('S/N: GW-778899'), findsOneWidget);
+    });
+
+    testWidgets('2. Viewer role hides Upload/Edit actions while keeping dashboard read access',
+        (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PmInverterScreen(
+            userRole: 'viewer',
+            initialItemsForTesting: sampleItems,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Upload Inverter'), findsNothing);
+      expect(find.text('Upload'), findsNothing);
+      expect(find.text('Download Excel'), findsOneWidget);
+    });
+
+    testWidgets('3. PmInverterFormDialog validates required fields & preloads edit data cleanly',
+        (tester) async {
+      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PmInverterFormDialog(
+              initialCustomer: sampleItems[1],
+              availableCustomers: sampleItems,
+              isAdmin: true,
+              onSaved: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.text('Edit Inverter Details'), findsOneWidget);
+      expect(find.text('Vishwas Patil'), findsOneWidget);
+      expect(find.text('GW-778899'), findsOneWidget);
+      expect(find.text('Growatt'), findsOneWidget);
+      expect(find.text('Add Company'), findsOneWidget);
+    });
+
+    testWidgets('4. Sub Vendor role shows My Customers KPI and Upload/Edit actions for own customers',
+        (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PmInverterScreen(
+            userRole: 'sub_vendor',
+            initialItemsForTesting: sampleItems,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('PM Surya Ghar — My Customer Inverter Data'), findsOneWidget);
+      expect(find.text('Total My Customers'), findsOneWidget);
+      expect(find.text('Upload Inverter'), findsOneWidget);
+      expect(find.text('Upload'), findsOneWidget);
+    });
+  });
+}

@@ -37,6 +37,7 @@ import 'team_work_expense_screen.dart';
 import 'sales_commission_screen.dart';
 import 'msedcl_change_of_name_screen.dart';
 import 'pm_surya_ghar_screen.dart';
+import 'pm_inverter_screen.dart';
 import 'notification_center_screen.dart';
 import '../models/user_profile.dart';
 
@@ -71,6 +72,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     _NavItem(id: 'notifications', label: 'Notifications', icon: Icons.notifications_outlined, selectedIcon: Icons.notifications_active, isMainBottomNav: false),
     _NavItem(id: 'customers', label: 'Customers', icon: Icons.people_alt_outlined, selectedIcon: Icons.people_alt, isMainBottomNav: true, moduleKey: 'customer'),
     _NavItem(id: 'pm_surya_ghar', label: 'PM Surya Ghar', icon: Icons.wb_sunny_outlined, selectedIcon: Icons.wb_sunny, isMainBottomNav: false, moduleKey: 'pm_surya_ghar'),
+    _NavItem(id: 'pm_inverter', label: 'Inverter Data', icon: Icons.bolt_outlined, selectedIcon: Icons.bolt, isMainBottomNav: false, moduleKey: 'pm_surya_ghar'),
     _NavItem(id: 'action_center', label: 'Action Center', icon: Icons.bolt_outlined, selectedIcon: Icons.bolt, isMainBottomNav: true, moduleKey: 'customer'),
     _NavItem(id: 'payments', label: 'Payments', icon: Icons.payments_outlined, selectedIcon: Icons.payments, isMainBottomNav: true, moduleKey: 'payment'),
     _NavItem(id: 'invoices', label: 'Invoices', icon: Icons.receipt_long_outlined, selectedIcon: Icons.receipt_long, isMainBottomNav: true, moduleKey: 'invoices'),
@@ -858,6 +860,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         return const MsedclChangeOfNameScreen();
       case 'pm_surya_ghar':
         return PmSuryaGharScreen(
+          userRole: _userRole,
+          userProfile: _userProfile,
+        );
+      case 'pm_inverter':
+        return PmInverterScreen(
           userRole: _userRole,
           userProfile: _userProfile,
         );

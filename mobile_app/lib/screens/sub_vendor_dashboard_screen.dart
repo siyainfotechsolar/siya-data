@@ -27,6 +27,7 @@ import '../utils/tap_guard.dart';
 import '../widgets/material_date_group_header.dart';
 import 'login_screen.dart';
 import 'notification_center_screen.dart';
+import 'pm_inverter_upload_screen.dart';
 import 'pm_surya_ghar_mobile_screen.dart';
 import 'sub_vendor_change_of_name_screen.dart';
 import 'sub_vendor_quotations_margin_screen.dart';
@@ -834,6 +835,8 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
         _buildPmSuryaGharTopCard(),
         const SizedBox(height: 10),
         _buildSubVendorQuickServicesRow(),
+        const SizedBox(height: 8),
+        _buildInverterDataQuickCard(),
         const SizedBox(height: 10),
         _buildPendingBalanceHeroCard(s, b, f),
         const SizedBox(height: 12),
@@ -3248,6 +3251,23 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
                 _detailKvRow('Customer Receipts', '${sitePays.length}'),
               ],
               actions: [
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(backgroundColor: const Color(0xFF0F766E)),
+                  icon: const Icon(Icons.bolt_rounded, size: 16),
+                  label: const Text('Inverter Data Upload'),
+                  onPressed: () {
+                    Navigator.of(ctx).pop();
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => PmInverterUploadScreen(
+                          userRole: 'sub_vendor',
+                          initialCustomerId: site.customerId,
+                        ),
+                      ),
+                    );
+                  },
+                ),
                 OutlinedButton.icon(
                   icon: const Icon(Icons.location_on_outlined, size: 16),
                   label: const Text('Open Assigned Sites'),
@@ -4661,6 +4681,69 @@ class _SubVendorMobileDashboardScreenState extends State<SubVendorMobileDashboar
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildInverterDataQuickCard() {
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => const PmInverterUploadScreen(
+              userRole: 'sub_vendor',
+            ),
+          ),
+        );
+      },
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF0FDFA),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFF99F6E4), width: 1.2),
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: const Color(0xFF0F766E),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(Icons.bolt_rounded, color: Colors.white, size: 20),
+            ),
+            const SizedBox(width: 10),
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Inverter Data Upload',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF134E4A),
+                    ),
+                  ),
+                  SizedBox(height: 1),
+                  Text(
+                    'My Customers • Scan Barcode • Serial Photo',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF0F766E),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.arrow_forward_ios_rounded, size: 15, color: Color(0xFF0F766E)),
+          ],
+        ),
+      ),
     );
   }
 

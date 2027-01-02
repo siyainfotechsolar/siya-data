@@ -1,0 +1,105 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:siya_shared/siya_shared.dart';
+import 'package:mobile_app/screens/pm_inverter_upload_screen.dart';
+import 'package:mobile_app/screens/pm_inverter_form_mobile_screen.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  final sampleItems = [
+    const PmCompletedInstallationItem(
+      customerId: 'c-pending-1',
+      consumerNo: '097030010799',
+      customerName: 'Shankarrao Pawar',
+      villageName: 'Betawad',
+      systemCapacity: '5 kW',
+    ),
+    PmCompletedInstallationItem(
+      customerId: 'c-done-1',
+      consumerNo: '096580018570',
+      customerName: 'Vishwas Patil',
+      villageName: 'Nardana',
+      systemCapacity: '3 kW',
+      inverterRecord: PmInverterRecord(
+        id: 'inv-1',
+        customerId: 'c-done-1',
+        consumerNo: '096580018570',
+        customerName: 'Vishwas Patil',
+        villageName: 'Nardana',
+        systemCapacity: '3 kW',
+        manufacturerName: 'Polycab',
+        serialNumber: 'PC-554433',
+        normalizedSerialNo: 'PC-554433',
+        photoStoragePath: 'pm_inverter/c-done-1/photo.jpg',
+        photoFileName: 'photo.jpg',
+        updatedAt: DateTime(2027, 1, 2, 10, 0),
+      ),
+    ),
+  ];
+
+  group('Mobile App — PM Surya Ghar Inverter Data Upload UI Tests', () {
+    testWidgets('1. Dashboard renders KPI cards, Pending & Completed lists and Upload FAB for Staff',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PmInverterUploadScreen(
+            userRole: 'office_staff',
+            initialItemsForTesting: sampleItems,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Completed Installs'), findsOneWidget);
+      expect(find.text('Inverter Updated'), findsOneWidget);
+      expect(find.text('Inverter Pending'), findsOneWidget);
+      expect(find.text('Pending (1)'), findsOneWidget);
+      expect(find.text('Completed (1)'), findsOneWidget);
+      expect(find.text('Shankarrao Pawar'), findsOneWidget);
+
+      await tester.tap(find.text('Completed (1)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Vishwas Patil'), findsOneWidget);
+      expect(find.text('Polycab • S/N: PC-554433'), findsOneWidget);
+    });
+
+    testWidgets('2. Form exposes Manufacturer dropdown, Scan Barcode/QR, Camera & JPEG upload',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PmInverterFormMobileScreen(
+            initialCustomer: sampleItems[0],
+            pendingCustomers: [sampleItems[0]],
+            isAdmin: false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Manufacturer Name *'), findsOneWidget);
+      expect(find.text('Add'), findsOneWidget);
+      expect(find.text('Scan'), findsOneWidget);
+      expect(find.text('Camera Photo'), findsOneWidget);
+      expect(find.text('Upload JPEG'), findsOneWidget);
+      expect(find.text('Submit Inverter Data'), findsOneWidget);
+    });
+
+    testWidgets('3. Sub Vendor role shows My Customers title/KPI and Upload Inverter button',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PmInverterUploadScreen(
+            userRole: 'sub_vendor',
+            initialItemsForTesting: sampleItems,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('My Inverter Data Upload'), findsOneWidget);
+      expect(find.text('My Customers'), findsOneWidget);
+      expect(find.text('Upload Inverter'), findsNWidgets(2)); // card button + FAB
+    });
+  });
+}

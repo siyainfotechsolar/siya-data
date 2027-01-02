@@ -1,16 +1,16 @@
 {
   "platform": "android",
   "package_name": "com.siyainfotech.mobile_app",
-  "latest_version_name": "1.0.69",
-  "latest_version_code": 70,
-  "minimum_supported_version_code": 70,
+  "latest_version_name": "1.0.70",
+  "latest_version_code": 71,
+  "minimum_supported_version_code": 71,
   "update_enabled": true,
   "update_type": "mandatory",
-  "update_title": "Mandatory SIYA ONE Update (v1.0.69)",
-  "update_message": "Update to SIYA ONE v1.0.69 to view Customer Quotation & Margin Money Receipt directly inside My Sites customer details (View, Download, Print & WhatsApp PDF).",
-  "release_notes": "• My Sites Customer Details Upgrade: Tap any customer in My Sites to view Customer Quotation & Margin Money Receipt with View, Download PDF, Print & WhatsApp Share\n• Synced Existing Customer Quotations & Loan Margin Receipts with live Total, Received & Pending figures\n• Accurate Pending Confirmation wording on Margin Receipt PDFs when margin money is not yet received",
-  "apk_download_url": "https://raw.githubusercontent.com/siyainfotechsolar/siya-data/main/docs/siya-solar-v1.0.69.apk",
-  "apk_sha256_checksum": "de78e21a6e1a1bd591bdbdc16d851359a88252c8311675daec24a30e637532df",
-  "apk_file_size": 90881485,
-  "updated_at": "2026-12-22T01:25:00+05:30"
+  "update_title": "Mandatory SIYA ONE Update (v1.0.70)",
+  "update_message": "Update to SIYA ONE v1.0.70 for the PM Surya Ghar Inverter Data Upload module with Barcode/QR Scanner, JPEG Serial Photo upload, custom Manufacturer & Add Company options, Sub Vendor customer upload support, and duplicate serial protection.",
+  "release_notes": "• PM Surya Ghar Inverter Data Upload: Barcode/QR Scanner + manual serial entry with mandatory JPEG photo upload & preview\n• Preloaded Manufacturer Companies (Polycab, Servotech, Fujiyama, V-Sole, Cathode, Waaree, Xwatt) + Add Company option\n• Sub Vendor Access: Sub Vendors can scan and upload inverter details for their own customers\n• Global Duplicate Serial Prevention & Excel Export across Android and Admin Web Panel",
+  "apk_download_url": "https://raw.githubusercontent.com/siyainfotechsolar/siya-data/main/docs/siya-solar-v1.0.70.apk",
+  "apk_sha256_checksum": "e57dad0665ed3c313581b3188ce08a9a1ba72d51d7e70e456695d482521355bb",
+  "apk_file_size": 79757788,
+  "updated_at": "2027-01-02T11:30:00+05:30"
 }

@@ -173,8 +173,8 @@ class MobileSettingsScreen extends StatelessWidget {
                       final info = AppUpdateService.instance.state.installedInfo;
                       final ver = (info != null && info.versionName.isNotEmpty)
                           ? info.versionName
-                          : '1.0.69';
-                      final code = info?.versionCode ?? 70;
+                          : '1.0.70';
+                      final code = info?.versionCode ?? 71;
                       return Text(
                         'Version $ver (Build $code)',
                         style: const TextStyle(fontSize: 12),
@@ -227,7 +227,7 @@ class MobileSettingsScreen extends StatelessWidget {
                         SnackBar(
                           content: Text(s.checkFailedDueToNetwork
                               ? 'Could not reach update server. Check internet and try again.'
-                              : 'SIYA ONE is up to date (Build ${s.installedInfo?.versionCode ?? 70}).'),
+                              : 'SIYA ONE is up to date (Build ${s.installedInfo?.versionCode ?? 71}).'),
                         ),
                       );
                     }

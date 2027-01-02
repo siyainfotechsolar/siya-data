@@ -56,6 +56,10 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("release")
+            ndk {
+                // Target real Android devices (arm64-v8a / armeabi-v7a) and keep release APK well under 100 MB
+                abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+            }
         }
     }
 }

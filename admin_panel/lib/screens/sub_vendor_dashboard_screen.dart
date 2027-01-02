@@ -23,6 +23,7 @@ import '../utils/universal_file_saver.dart';
 import '../widgets/sub_vendor_change_of_name_dialog.dart';
 import '../widgets/sub_vendor_quotations_margin_dialog.dart';
 import 'login_screen.dart';
+import 'pm_inverter_screen.dart';
 
 final _currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 2);
 final _dateFormat = DateFormat('dd-MM-yyyy');
@@ -580,6 +581,41 @@ class _SubVendorDashboardScreenState extends State<SubVendorDashboardScreen>
                       style: const TextStyle(fontSize: 11.5),
                     ),
                     trailing: const Icon(Icons.open_in_new, size: 18, color: Color(0xFFD97706)),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Card(
+                  elevation: 0,
+                  margin: EdgeInsets.zero,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: const BorderSide(color: Color(0xFF99F6E4)),
+                  ),
+                  color: const Color(0xFFF0FDFA),
+                  child: ListTile(
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => Scaffold(
+                          appBar: AppBar(title: const Text('SIYA ONE — Inverter Data Upload')),
+                          body: const PmInverterScreen(userRole: 'sub_vendor'),
+                        ),
+                      ),
+                    ),
+                    leading: const CircleAvatar(
+                      backgroundColor: Color(0xFF0F766E),
+                      child: Icon(Icons.bolt_rounded, color: Colors.white, size: 19),
+                    ),
+                    title: const Text(
+                      'Inverter Data Upload',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: Color(0xFF134E4A)),
+                    ),
+                    subtitle: const Text(
+                      'Add Serial No • Upload JPEG • Excel Export',
+                      style: TextStyle(fontSize: 11.5),
+                    ),
+                    trailing: const Icon(Icons.open_in_new, size: 18, color: Color(0xFF0F766E)),
                   ),
                 ),
               ),

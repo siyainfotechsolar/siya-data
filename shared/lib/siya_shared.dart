@@ -23,6 +23,7 @@ export 'models/invoice.dart';
 export 'models/lead_record.dart';
 export 'models/msedcl_change_of_name.dart';
 export 'models/office_task.dart';
+export 'models/pm_inverter.dart';
 export 'models/solar_quotation.dart';
 export 'models/staff_master.dart';
 export 'models/sub_vendor.dart';
@@ -47,6 +48,8 @@ export 'models/pm_surya_ghar.dart';
 // Services
 export 'services/apk_inspector.dart';
 export 'services/master_data_hub.dart';
+export 'services/pm_inverter_engine.dart';
+export 'services/pm_inverter_repository.dart';
 export 'services/pm_surya_ghar_engine.dart';
 export 'services/pm_surya_ghar_export_service.dart';
 export 'services/pm_surya_ghar_repository.dart';

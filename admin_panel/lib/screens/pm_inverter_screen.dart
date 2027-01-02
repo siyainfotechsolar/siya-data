@@ -1,0 +1,564 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:siya_shared/siya_shared.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../services/pm_surya_ghar_service.dart';
+import '../services/supabase_service.dart';
+import '../widgets/pm_inverter_form_dialog.dart';
+
+class PmInverterScreen extends StatefulWidget {
+  final String userRole;
+  final Map<String, dynamic>? userProfile;
+  final List<PmCompletedInstallationItem>? initialItemsForTesting;
+
+  const PmInverterScreen({
+    super.key,
+    required this.userRole,
+    this.userProfile,
+    this.initialItemsForTesting,
+  });
+
+  @override
+  State<PmInverterScreen> createState() => _PmInverterScreenState();
+}
+
+class _PmInverterScreenState extends State<PmInverterScreen>
+    with SingleTickerProviderStateMixin {
+  late TabController _tabController;
+  final TextEditingController _searchCtrl = TextEditingController();
+  final DateFormat _dtf = DateFormat('dd/MM/yyyy hh:mm a');
+
+  bool _isLoading = true;
+  bool _isExporting = false;
+  String? _error;
+  List<PmCompletedInstallationItem> _items = [];
+  List<String> _manufacturers = List<String>.of(PmInverterManufacturer.defaultList);
+  String _query = '';
+  RealtimeChannel? _rtChannel;
+
+  PmInverterRepository get _repo => PmInverterRepository(SupabaseService.client);
+
+  bool get _isAdmin {
+    final r = widget.userRole.toLowerCase();
+    return r == 'admin' || r == 'super_admin' || r == 'owner';
+  }
+
+  bool get _isSubVendor {
+    final r = widget.userRole.toLowerCase();
+    return r == 'sub_vendor' || r == 'vendor';
+  }
+
+  bool get _canEdit {
+    final r = widget.userRole.toLowerCase();
+    if (_isAdmin || _isSubVendor) return true;
+    if (r == 'sales' || r == 'sales_person' || r == 'viewer') {
+      return false;
+    }
+    final perms = widget.userProfile?['permissions'];
+    if (perms is Map) {
+      for (final key in const ['pm_inverter', 'pm_surya_ghar', 'installation']) {
+        final list = perms[key];
+        if (list is List &&
+            (list.contains('*') ||
+                list.contains('edit') ||
+                list.contains('create') ||
+                list.contains('update'))) {
+          return true;
+        }
+      }
+      return false;
+    }
+    return r == 'staff' || r == 'office_staff' || r == 'manager' || r == 'operator';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: 2, vsync: this);
+    if (widget.initialItemsForTesting != null) {
+      _items = List<PmCompletedInstallationItem>.of(widget.initialItemsForTesting!);
+      _isLoading = false;
+      return;
+    }
+    _loadAll();
+    try {
+      _rtChannel = _repo.subscribeToInverterUpdates(() {
+        if (mounted) _loadAll(silent: true);
+      });
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    _rtChannel?.unsubscribe();
+    _tabController.dispose();
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadAll({bool silent = false}) async {
+    if (!silent) {
+      setState(() {
+        _isLoading = true;
+        _error = null;
+      });
+    }
+    try {
+      final results = await Future.wait([
+        _repo.fetchCompletedInstallationsWithInverterData(forSubVendor: _isSubVendor),
+        _repo.fetchManufacturers(),
+      ]);
+      if (mounted) {
+        setState(() {
+          _items = results[0] as List<PmCompletedInstallationItem>;
+          _manufacturers = results[1] as List<String>;
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _error = e.toString().replaceAll('Exception: ', '');
+        });
+      }
+    }
+  }
+
+  Future<void> _exportExcel() async {
+    if (_isExporting) return;
+    setState(() => _isExporting = true);
+    try {
+      final urlMap = widget.initialItemsForTesting != null
+          ? const <String, String>{}
+          : await _repo.resolveAllSignedUrls(_items);
+      final bytes = PmInverterEngine.buildInverterExcelBytes(
+        _items,
+        includePending: true,
+        signedPhotoUrlByCustomerId: urlMap,
+      );
+      final fileName =
+          'SIYA_ONE_Inverter_Data_${DateTime.now().millisecondsSinceEpoch}.xlsx';
+      await PmSuryaGharService.exportBytes(
+        bytes: bytes,
+        fileName: fileName,
+        dialogTitle: 'Download PM Surya Ghar Inverter Data Excel',
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Inverter Data Excel exported successfully.'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Export failed: $e'), backgroundColor: Colors.red),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isExporting = false);
+    }
+  }
+
+  Future<void> _openPhotoPreview(PmCompletedInstallationItem item) async {
+    final inv = item.inverterRecord;
+    if (inv == null) return;
+    String? url = inv.photoFileUrl;
+    try {
+      url = await _repo.resolvePhotoSignedUrl(inv) ?? url;
+    } catch (_) {}
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text('${item.customerName} — ${inv.manufacturerName} (${inv.serialNumber})'),
+        content: SizedBox(
+          width: 520,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (url != null && url.isNotEmpty)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.network(
+                    url,
+                    height: 340,
+                    width: double.infinity,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, __, ___) => const Padding(
+                      padding: EdgeInsets.all(20),
+                      child: Text('Unable to load JPEG preview.'),
+                    ),
+                  ),
+                )
+              else
+                const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text('No JPEG preview URL available.'),
+                ),
+              const SizedBox(height: 10),
+              Text('Consumer No: ${item.normalizedConsumerNo} • Village: ${item.displayVillage}'),
+              Text('Photo File: ${inv.photoFileName}'),
+              if (inv.uploadedByName != null && inv.uploadedByName!.trim().isNotEmpty)
+                Text('Uploaded By: ${inv.uploadedByName}'),
+            ],
+          ),
+        ),
+        actions: [
+          if (_canEdit)
+            TextButton.icon(
+              onPressed: () {
+                Navigator.pop(context);
+                _openForm(item);
+              },
+              icon: const Icon(Icons.edit_outlined, size: 16),
+              label: const Text('Edit Details'),
+            ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _openForm([PmCompletedInstallationItem? customer]) {
+    final summary = PmInverterEngine.computeDashboardSummary(_items);
+    PmInverterFormDialog.show(
+      context,
+      customer: customer,
+      availableCustomers: summary.pendingList,
+      initialManufacturers: _manufacturers,
+      isAdmin: _isAdmin,
+      onSaved: _loadAll,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final summary = PmInverterEngine.computeDashboardSummary(_items);
+    final pendingFiltered = PmInverterEngine.searchItems(summary.pendingList, _query);
+    final updatedFiltered = PmInverterEngine.searchItems(summary.updatedList, _query);
+
+    return Scaffold(
+      backgroundColor: cs.surface,
+      body: Column(
+        children: [
+          // Header + Actions
+          Container(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+            color: cs.surface,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0F766E).withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(Icons.bolt_rounded, color: Color(0xFF0F766E)),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _isSubVendor
+                                ? 'PM Surya Ghar — My Customer Inverter Data'
+                                : 'PM Surya Ghar — Inverter Data Upload',
+                            style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
+                          ),
+                          Text(
+                            'Unique Serial Validation • JPEG Sticker Photo • Excel Export',
+                            style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                          ),
+                        ],
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _isExporting || _items.isEmpty ? null : _exportExcel,
+                      icon: const Icon(Icons.download_rounded, size: 18),
+                      label: Text(_isExporting ? 'Exporting...' : 'Download Excel'),
+                    ),
+                    const SizedBox(width: 8),
+                    if (_canEdit)
+                      FilledButton.icon(
+                        onPressed: summary.pendingList.isEmpty ? null : () => _openForm(),
+                        icon: const Icon(Icons.add_a_photo_outlined, size: 18),
+                        label: const Text('Upload Inverter'),
+                      ),
+                    const SizedBox(width: 6),
+                    IconButton(
+                      tooltip: 'Refresh',
+                      onPressed: _loadAll,
+                      icon: const Icon(Icons.refresh_rounded),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+
+                // 3 Dashboard KPI Cards
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 10,
+                  children: [
+                    _kpiCard(
+                      _isSubVendor
+                          ? 'Total My Customers'
+                          : 'Total Completed Installations',
+                      '${summary.totalCompletedInstallations}',
+                      Icons.solar_power_rounded,
+                      const Color(0xFF1D4ED8),
+                    ),
+                    _kpiCard(
+                      'Inverter Details Updated',
+                      '${summary.inverterDetailsUpdated}',
+                      Icons.check_circle_outline_rounded,
+                      const Color(0xFF059669),
+                      onTap: () => _tabController.animateTo(1),
+                    ),
+                    _kpiCard(
+                      'Inverter Details Pending',
+                      '${summary.inverterDetailsPending}',
+                      Icons.pending_actions_rounded,
+                      const Color(0xFFD97706),
+                      onTap: () => _tabController.animateTo(0),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+
+                Row(
+                  children: [
+                    Expanded(
+                      child: TabBar(
+                        controller: _tabController,
+                        isScrollable: true,
+                        tabs: [
+                          Tab(text: 'Pending (${pendingFiltered.length})'),
+                          Tab(text: 'Completed / Updated (${updatedFiltered.length})'),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    SizedBox(
+                      width: 280,
+                      height: 38,
+                      child: TextField(
+                        controller: _searchCtrl,
+                        onChanged: (v) => setState(() => _query = v),
+                        decoration: InputDecoration(
+                          hintText: 'Search name, consumer, village, serial...',
+                          prefixIcon: const Icon(Icons.search, size: 18),
+                          suffixIcon: _query.isNotEmpty
+                              ? IconButton(
+                                  icon: const Icon(Icons.clear, size: 16),
+                                  onPressed: () {
+                                    _searchCtrl.clear();
+                                    setState(() => _query = '');
+                                  },
+                                )
+                              : null,
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: _isLoading
+                ? const Center(child: CircularProgressIndicator())
+                : _error != null
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(_error!, style: const TextStyle(color: Colors.red)),
+                            const SizedBox(height: 10),
+                            FilledButton(onPressed: _loadAll, child: const Text('Retry')),
+                          ],
+                        ),
+                      )
+                    : TabBarView(
+                        controller: _tabController,
+                        children: [
+                          _buildList(pendingFiltered, isPending: true),
+                          _buildList(updatedFiltered, isPending: false),
+                        ],
+                      ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _kpiCard(
+    String title,
+    String value,
+    IconData icon,
+    Color color, {
+    VoidCallback? onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        width: 245,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: color.withValues(alpha: 0.25)),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, color: color, size: 26),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    value,
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w900,
+                      color: color,
+                    ),
+                  ),
+                  Text(
+                    title,
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildList(
+    List<PmCompletedInstallationItem> list, {
+    required bool isPending,
+  }) {
+    if (list.isEmpty) {
+      return Center(
+        child: Text(
+          isPending
+              ? 'All completed installations have inverter details updated.'
+              : 'No inverter records match your search yet.',
+          style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+        ),
+      );
+    }
+
+    return RefreshIndicator(
+      onRefresh: _loadAll,
+      child: ListView.separated(
+        padding: const EdgeInsets.all(16),
+        itemCount: list.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 8),
+        itemBuilder: (context, index) {
+          final item = list[index];
+          final inv = item.inverterRecord;
+          return Card(
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
+            ),
+            child: ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              leading: CircleAvatar(
+                backgroundColor: (isPending
+                        ? const Color(0xFFD97706)
+                        : const Color(0xFF059669))
+                    .withValues(alpha: 0.14),
+                child: Icon(
+                  isPending ? Icons.pending_outlined : Icons.verified_outlined,
+                  color: isPending ? const Color(0xFFD97706) : const Color(0xFF059669),
+                ),
+              ),
+              title: Text(
+                '${item.customerName} (${item.normalizedConsumerNo})',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const SizedBox(height: 3),
+                  Text(
+                    'Village: ${item.displayVillage}'
+                    '${item.systemCapacity.isNotEmpty ? " • Capacity: ${item.systemCapacity}" : ""}',
+                  ),
+                  if (inv != null) ...[
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 4,
+                      children: [
+                        Chip(
+                          label: Text(inv.manufacturerName),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        Chip(
+                          label: Text('S/N: ${inv.serialNumber}'),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        if (inv.updatedAt != null)
+                          Text(
+                            'Updated: ${_dtf.format(inv.updatedAt!.toLocal())}'
+                            '${inv.uploadedByName != null && inv.uploadedByName!.trim().isNotEmpty ? " • ${inv.uploadedByName}" : ""}',
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+              trailing: Wrap(
+                spacing: 8,
+                children: [
+                  if (inv != null)
+                    OutlinedButton.icon(
+                      onPressed: () => _openPhotoPreview(item),
+                      icon: const Icon(Icons.image_outlined, size: 16),
+                      label: const Text('Photo'),
+                    ),
+                  if (_canEdit)
+                    FilledButton.tonalIcon(
+                      onPressed: () => _openForm(item),
+                      icon: Icon(
+                        isPending ? Icons.upload_rounded : Icons.edit_outlined,
+                        size: 16,
+                      ),
+                      label: Text(isPending ? 'Upload' : 'Edit'),
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}

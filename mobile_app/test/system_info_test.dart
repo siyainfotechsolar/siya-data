@@ -106,8 +106,8 @@ void main() {
       // fetchDiagnostics in test environment will gracefully fallback
       final data = await SystemInfoService.fetchDiagnostics();
       expect(data.appName, equals('SIYA ONE'));
-      expect(data.version, equals('1.0.69'));
-      expect(data.buildNumber, equals('70'));
+      expect(data.version, equals('1.0.70'));
+      expect(data.buildNumber, equals('71'));
       expect(data.healthItems.any((h) => h.name == 'Server'), isTrue);
       expect(data.healthItems.any((h) => h.name == 'Database'), isTrue);
       expect(data.healthItems.any((h) => h.name == 'Realtime'), isTrue);

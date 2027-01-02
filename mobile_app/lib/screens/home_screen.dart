@@ -42,6 +42,7 @@ import 'payment_reports_screen.dart';
 import 'pm_customer_detail_mobile_screen.dart';
 import 'pm_customer_form_mobile_screen.dart';
 import 'pm_surya_ghar_mobile_screen.dart';
+import 'pm_inverter_upload_screen.dart';
 import 'sales_person_dashboard_screen.dart';
 
 class MobileHomeScreen extends StatefulWidget {
@@ -1191,6 +1192,25 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
                     ),
                     Divider(height: 1, indent: 58, endIndent: 16, color: cs.outlineVariant.withValues(alpha: 0.5)),
                   ],
+                  if (!_isSalesPerson &&
+                      (_canAccessModule('pm_surya_ghar') || _canAccessModule('installation'))) ...[
+                    _buildModuleTile(
+                      icon: Icons.bolt_rounded,
+                      iconColor: const Color(0xFF0F766E),
+                      title: 'PM Surya Ghar Inverter Data',
+                      onTap: () => SafeNav.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => PmInverterUploadScreen(
+                            userRole: (_userProfile?['role'] as String?) ?? 'staff',
+                            userProfile: _userProfile,
+                          ),
+                        ),
+                        cooldownKey: 'mod_pm_inverter',
+                      ),
+                    ),
+                    Divider(height: 1, indent: 58, endIndent: 16, color: cs.outlineVariant.withValues(alpha: 0.5)),
+                  ],
                   if (_canAccessModule('leads'))
                     _buildModuleTile(
                       icon: Icons.leaderboard_rounded,
@@ -1198,6 +1218,25 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
                       title: 'Leads & Prospects',
                       onTap: () => SafeNav.push(context, MaterialPageRoute(builder: (_) => const MobileLeadsScreen()), cooldownKey: 'mod_leads'),
                     ),
+                  if (!_isSalesPerson &&
+                      (_canAccessModule('pm_surya_ghar') || _canAccessModule('installation'))) ...[
+                    _buildModuleTile(
+                      icon: Icons.bolt_rounded,
+                      iconColor: const Color(0xFF0F766E),
+                      title: 'PM Surya Ghar Inverter Data',
+                      onTap: () => SafeNav.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => PmInverterUploadScreen(
+                            userRole: (_userProfile?['role'] as String?) ?? 'staff',
+                            userProfile: _userProfile,
+                          ),
+                        ),
+                        cooldownKey: 'mod_pm_inverter',
+                      ),
+                    ),
+                    Divider(height: 1, indent: 58, endIndent: 16, color: cs.outlineVariant.withValues(alpha: 0.5)),
+                  ],
                   if (_canAccessModule('leads'))
                     Divider(height: 1, indent: 58, endIndent: 16, color: cs.outlineVariant.withValues(alpha: 0.5)),
                   if (_canAccessModule('followup') || _canAccessModule('customer')) ...[
