@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:siya_shared/siya_shared.dart' show SubVendorQuotationSyncHelper;
+import 'package:siya_shared/siya_shared.dart'
+    show SiteGpsHelper, SubVendorQuotationSyncHelper;
 import '../models/consumer_record.dart';
 import '../models/customer_misc_action.dart';
 import '../models/customer_issue.dart';
@@ -350,6 +351,78 @@ class RecordService {
         .single();
 
     return ConsumerRecord.fromJson(response);
+  }
+
+  /// Update customer site GPS coordinates on Admin Web Panel (with audit log)
+  static Future<ConsumerRecord> updateCustomerGpsLocation({
+    required ConsumerRecord record,
+    required double latitude,
+    required double longitude,
+    double? accuracyMeters,
+    required String source, // 'gps' | 'manual'
+  }) async {
+    if (record.id == null || record.id!.isEmpty) {
+      throw Exception('Cannot update GPS location without a customer record ID.');
+    }
+
+    final isManual = source.toLowerCase() == 'manual';
+    final err = SiteGpsHelper.validateCoordinates(
+      latitude: latitude,
+      longitude: longitude,
+      accuracyMeters: accuracyMeters,
+      isManual: isManual,
+    );
+    if (err != null) {
+      throw Exception(err);
+    }
+
+    final user = SupabaseService.currentUser;
+    final actorName = (user?.userMetadata?['full_name']?.toString().trim().isNotEmpty == true)
+        ? user!.userMetadata!['full_name'].toString().trim()
+        : (user?.email?.split('@').first ?? 'Admin');
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+
+    final updatePayload = <String, dynamic>{
+      'site_latitude': latitude,
+      'site_longitude': longitude,
+      'site_gps_accuracy_meters': accuracyMeters,
+      'site_gps_source': isManual ? 'manual' : 'gps',
+      'site_gps_captured_at': nowIso,
+      'site_gps_captured_by': user?.id,
+      'site_gps_captured_by_name': actorName,
+      'updated_at': nowIso,
+    };
+    if (user != null) {
+      updatePayload['updated_by'] = user.id;
+    }
+
+    final response = await _client
+        .from('consumer_records')
+        .update(updatePayload)
+        .eq('id', record.id!)
+        .select()
+        .single();
+
+    final updated = ConsumerRecord.fromJson(response);
+
+    try {
+      await _client.from('audit_logs').insert({
+        'record_id': record.id!,
+        'consumer_no': record.consumerNo,
+        'action': 'UPDATE',
+        'field_name': 'Site GPS Location',
+        'old_value': record.hasSiteGps
+            ? SiteGpsHelper.formatCoordinates(record.siteLatitude!, record.siteLongitude!)
+            : null,
+        'new_value':
+            '${SiteGpsHelper.formatCoordinates(latitude, longitude)} (${isManual ? "manual" : "gps"})',
+        'changed_by': user?.id,
+        'source': 'Admin Panel',
+        'created_at': nowIso,
+      });
+    } catch (_) {}
+
+    return updated;
   }
 
   /// Update an existing record

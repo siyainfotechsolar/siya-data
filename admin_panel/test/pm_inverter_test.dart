@@ -142,5 +142,28 @@ void main() {
       expect(find.text('Upload Inverter'), findsOneWidget);
       expect(find.text('Upload'), findsOneWidget);
     });
+
+    testWidgets('5. Inverter Data Collector role can Upload/Edit inverter data and cannot see Add Inverter Login',
+        (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PmInverterScreen(
+            userRole: 'inverter_data',
+            initialItemsForTesting: sampleItems,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Total Completed Installations'), findsOneWidget);
+      expect(find.text('Upload Inverter'), findsOneWidget);
+      expect(find.text('Upload'), findsOneWidget);
+      expect(find.text('Add Inverter Login'), findsNothing);
+    });
   });
 }

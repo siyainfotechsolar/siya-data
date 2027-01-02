@@ -25,6 +25,7 @@ import '../models/consumer_vendor_agreement.dart';
 import '../services/agreement_storage_service.dart';
 import '../services/consumer_vendor_agreement_pdf_service.dart';
 import '../widgets/consumer_vendor_agreement_dialog.dart';
+import '../widgets/customer_gps_location_card.dart';
 import '../utils/back_navigation_helper.dart';
 import '../utils/tap_guard.dart';
 import 'task_details_screen.dart';
@@ -46,6 +47,7 @@ class _RecordDetailScreenState extends State<RecordDetailScreen> {
   late ConsumerRecord _record;
   bool _hasChanged = false;
   bool _isSaving = false;
+  bool _canEditGps = true;
   List<OfficeTask> _customerTasks = [];
   bool _isLoadingCustomerTasks = true;
   List<PaymentTransaction> _customerPayments = [];
@@ -57,10 +59,36 @@ class _RecordDetailScreenState extends State<RecordDetailScreen> {
   void initState() {
     super.initState();
     _record = widget.record;
+    _resolveGpsPermission();
     _loadCustomerTasks();
     _loadCustomerPayments();
     _loadCustomerQuotations();
     _loadCustomerAgreements();
+  }
+
+  Future<void> _resolveGpsPermission() async {
+    try {
+      final profile = await MobileRecordService.getCurrentStaffProfile();
+      if (profile == null) return;
+      final role = (profile['role'] as String? ?? 'staff').toLowerCase();
+      bool allowed = false;
+      if (role == 'admin' || role == 'super_admin' || role == 'owner') {
+        allowed = true;
+      } else if (role == 'viewer' || role == 'sub_vendor' || role == 'vendor' || role == 'sales' || role == 'sales_person') {
+        allowed = false;
+      } else {
+        final perms = profile['permissions'];
+        if (perms is Map) {
+          final cust = perms['customer'];
+          if (cust is List) {
+            allowed = cust.contains('edit') || cust.contains('update') || cust.contains('*');
+          }
+        } else {
+          allowed = true;
+        }
+      }
+      if (mounted) setState(() => _canEditGps = allowed);
+    } catch (_) {}
   }
 
   Future<void> _loadCustomerAgreements() async {
@@ -1601,6 +1629,20 @@ class _RecordDetailScreenState extends State<RecordDetailScreen> {
                     ],
                   ),
                 ),
+              ),
+
+              const SizedBox(height: 16),
+
+              // Customer Site GPS Location & Sharing Card
+              CustomerGpsLocationCard(
+                record: _record,
+                canEdit: _canEditGps,
+                onRecordUpdated: (updated) {
+                  setState(() {
+                    _record = updated;
+                    _hasChanged = true;
+                  });
+                },
               ),
 
               const SizedBox(height: 16),

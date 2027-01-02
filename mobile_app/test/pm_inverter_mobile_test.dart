@@ -101,5 +101,23 @@ void main() {
       expect(find.text('My Customers'), findsOneWidget);
       expect(find.text('Upload Inverter'), findsNWidgets(2)); // card button + FAB
     });
+
+    testWidgets('4. Dedicated Inverter Data Collector login shows isolated title, Sign Out & Upload controls',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PmInverterUploadScreen(
+            userRole: 'inverter_data',
+            isDedicatedLogin: true,
+            initialItemsForTesting: sampleItems,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('SIYA ONE — Inverter Data'), findsOneWidget);
+      expect(find.byIcon(Icons.logout_rounded), findsOneWidget);
+      expect(find.text('Upload Inverter'), findsNWidgets(2));
+    });
   });
 }

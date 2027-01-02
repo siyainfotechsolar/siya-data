@@ -106,6 +106,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     return r == 'sales' || r == 'sales_person';
   }
 
+  bool get _isInverterCollector => UserRole.isInverterCollector(_userRole);
+
   bool _canAccessItem(_NavItem item) {
     final roleLower = _userRole.trim().toLowerCase();
     // Fail closed while profile is still loading (before role is resolved)
@@ -114,6 +116,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     }
     if (_isSalesPerson) {
       return item.id == 'pm_surya_ghar';
+    }
+    if (_isInverterCollector) {
+      return item.id == 'pm_inverter';
     }
     final isAdmin = roleLower == 'admin' || roleLower == 'super_admin' || roleLower == 'owner';
     if (isAdmin) return true;
@@ -546,9 +551,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   child: CircularProgressIndicator(strokeWidth: 2, color: theme.colorScheme.primary),
                 ),
               ),
-            if (!_isSalesPerson) _buildNotificationBellAction(),
+            if (!_isSalesPerson && !_isInverterCollector) _buildNotificationBellAction(),
             IconButton(icon: const Icon(Icons.refresh_rounded), tooltip: 'Refresh', onPressed: () {
-              if (!_isSalesPerson) _loadMetrics();
+              if (!_isSalesPerson && !_isInverterCollector) _loadMetrics();
               _loadUserProfile();
               _refreshUnreadNotifications();
             }),
@@ -720,12 +725,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 child: CircularProgressIndicator(strokeWidth: 2, color: theme.colorScheme.primary),
               ),
             ),
-          if (!_isSalesPerson) _buildNotificationBellAction(iconSize: 20),
+          if (!_isSalesPerson && !_isInverterCollector) _buildNotificationBellAction(iconSize: 20),
           IconButton(
             icon: const Icon(Icons.refresh_rounded, size: 20),
             tooltip: 'Refresh',
             onPressed: () {
-              if (!_isSalesPerson) _loadMetrics();
+              if (!_isSalesPerson && !_isInverterCollector) _loadMetrics();
               _loadUserProfile();
               _refreshUnreadNotifications();
             },

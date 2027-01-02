@@ -124,5 +124,44 @@ void main() {
 
       await tester.binding.setSurfaceSize(null);
     });
+
+    testWidgets('4. Inverter Data Collector role sees ONLY Inverter Data module and zero other menus',
+        (tester) async {
+      tester.view.physicalSize = const Size(1366, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: AdminDashboardScreen(
+            initialProfileForTesting: {
+              'id': 'inv-user-1',
+              'full_name': 'Inverter Collector',
+              'email': 'inv1@staff.siyasolar.com',
+              'role': 'inverter_data',
+              'is_active': true,
+              'permissions': {
+                'pm_inverter': ['view', 'create', 'edit'],
+              },
+            },
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.byType(NavigationRail), findsNothing);
+      expect(find.text('PM Surya Ghar — My Customer Inverter Data'), findsNothing);
+      expect(find.text('PM Surya Ghar — Inverter Data Upload'), findsOneWidget);
+      expect(find.text('Dashboard'), findsNothing);
+      expect(find.text('Customers'), findsNothing);
+      expect(find.text('Payments'), findsNothing);
+      expect(find.text('Sub-Vendors'), findsNothing);
+      expect(find.text('PM Surya Ghar'), findsNothing);
+      expect(find.text('Users & Permissions'), findsNothing);
+    });
   });
 }

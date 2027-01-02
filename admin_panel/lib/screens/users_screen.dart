@@ -204,6 +204,18 @@ class _UsersScreenState extends State<UsersScreen> with SingleTickerProviderStat
     );
   }
 
+  void _openAddInverterLoginDialog() {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => AddEditUserDialog(
+        initialRole: UserRole.inverterData,
+        initialDepartment: 'Technical & Installation',
+        onSaved: _loadUsers,
+      ),
+    );
+  }
+
   void _openEditUserDialog(UserProfile user) {
     showDialog(
       context: context,
@@ -511,6 +523,15 @@ class _UsersScreenState extends State<UsersScreen> with SingleTickerProviderStat
                       ),
                       icon: const Icon(Icons.badge_outlined, size: 16),
                       label: Text(isMobile ? '+ Sales' : 'Add Sales Login', style: const TextStyle(fontSize: 12)),
+                    ),
+                    FilledButton.icon(
+                      onPressed: _openAddInverterLoginDialog,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF0F766E),
+                        foregroundColor: Colors.white,
+                      ),
+                      icon: const Icon(Icons.bolt_rounded, size: 16),
+                      label: Text(isMobile ? '+ Inverter' : 'Add Inverter Login', style: const TextStyle(fontSize: 12)),
                     ),
                     FilledButton.icon(
                       onPressed: _openAddUserDialog,

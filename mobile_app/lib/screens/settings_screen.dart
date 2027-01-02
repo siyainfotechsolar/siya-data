@@ -173,8 +173,8 @@ class MobileSettingsScreen extends StatelessWidget {
                       final info = AppUpdateService.instance.state.installedInfo;
                       final ver = (info != null && info.versionName.isNotEmpty)
                           ? info.versionName
-                          : '1.0.70';
-                      final code = info?.versionCode ?? 71;
+                          : '1.0.71';
+                      final code = info?.versionCode ?? 72;
                       return Text(
                         'Version $ver (Build $code)',
                         style: const TextStyle(fontSize: 12),

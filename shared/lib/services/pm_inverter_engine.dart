@@ -249,4 +249,32 @@ class PmInverterEngine {
     final encoded = excel.encode();
     return Uint8List.fromList(encoded ?? const <int>[]);
   }
+
+  /// Staff / Admin / Inverter Data Collector eligibility:
+  /// includes all completed installations, portal-flagged sites
+  /// (`inverter_collection_required`), and existing uploaded records.
+  static bool isEligibleForStaffOrAdmin({
+    required String installationStatus,
+    required bool inverterCollectionRequired,
+    required bool hasExistingInverterRecord,
+  }) {
+    if (hasExistingInverterRecord || inverterCollectionRequired) return true;
+    return installationStatus.trim().toLowerCase().contains('completed');
+  }
+
+  /// Sub Vendor Inverter Data should include only registered assigned work sites
+  /// (`vendor_site_assignments` with portal registration/flag), completed installations,
+  /// or existing inverter records — NOT un-registered pre-portal PM Surya Ghar leads.
+  static bool isEligibleForSubVendor({
+    required bool hasAssignedSite,
+    required String installationStatus,
+    required bool hasExistingInverterRecord,
+    bool inverterCollectionRequired = false,
+    String applicationId = '',
+  }) {
+    if (hasExistingInverterRecord) return true;
+    if (installationStatus.trim().toLowerCase().contains('completed')) return true;
+    if (!hasAssignedSite) return false;
+    return inverterCollectionRequired || applicationId.trim().isNotEmpty;
+  }
 }

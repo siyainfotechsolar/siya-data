@@ -7,6 +7,7 @@ class UserRole {
   static const String sales = 'sales';
   static const String loanStaff = 'loan_staff';
   static const String installationStaff = 'installation_staff';
+  static const String inverterData = 'inverter_data';
   static const String accounts = 'accounts';
   static const String viewer = 'viewer';
   static const String subVendor = 'sub_vendor';
@@ -18,10 +19,18 @@ class UserRole {
     sales,
     loanStaff,
     installationStaff,
+    inverterData,
     accounts,
     viewer,
     subVendor,
   ];
+
+  static bool isInverterCollector(String role) {
+    final r = role.trim().toLowerCase();
+    return r == 'inverter_data' ||
+        r == 'inverter_collector' ||
+        r == 'inverter_staff';
+  }
 
   static String displayName(String role) {
     switch (role.trim().toLowerCase()) {
@@ -42,6 +51,10 @@ class UserRole {
         return 'Loan Staff';
       case 'installation_staff':
         return 'Installation Staff';
+      case 'inverter_data':
+      case 'inverter_collector':
+      case 'inverter_staff':
+        return 'Inverter Data Collector';
       case 'accounts':
         return 'Accounts';
       case 'viewer':
@@ -61,6 +74,7 @@ class UserRole {
         return {
           'customer': ['view', 'create', 'edit', 'delete'],
           'pm_surya_ghar': ['view', 'create', 'edit', 'delete'],
+          'pm_inverter': ['view', 'create', 'edit', 'delete'],
           'loan': ['view', 'create', 'edit', 'delete'],
           'installation': ['view', 'create', 'edit', 'delete'],
           'rts': ['view', 'create', 'edit', 'delete'],
@@ -91,6 +105,7 @@ class UserRole {
         return {
           'customer': ['view', 'create', 'edit'],
           'pm_surya_ghar': ['view', 'create', 'edit'],
+          'pm_inverter': ['view', 'create', 'edit'],
           'loan': ['view', 'edit'],
           'installation': ['view'],
           'rts': ['view', 'edit'],
@@ -136,6 +151,13 @@ class UserRole {
           'sales_commission': ['view', 'create', 'edit'],
           'general_issue': ['view', 'create', 'edit'],
           'misc': ['view', 'create'],
+        };
+
+      case 'inverter_data':
+      case 'inverter_collector':
+      case 'inverter_staff':
+        return {
+          'pm_inverter': ['view', 'create', 'edit'],
         };
 
       case 'accounts':
@@ -193,6 +215,7 @@ class UserRole {
         return {
           'customer': ['view', 'create', 'edit'],
           'pm_surya_ghar': ['view', 'create', 'edit'],
+          'pm_inverter': ['view', 'create', 'edit'],
           'followup': ['view', 'create', 'complete'],
           'general_issue': ['view', 'create'],
           'misc': ['view', 'create'],

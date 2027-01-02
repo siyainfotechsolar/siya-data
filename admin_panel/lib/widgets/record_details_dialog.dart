@@ -18,6 +18,7 @@ import 'work_completion_certificate_dialog.dart';
 import 'bank_loan_quotation_dialog.dart';
 import 'consumer_vendor_agreement_dialog.dart';
 import 'bank_submission_sticker_dialog.dart';
+import 'customer_gps_location_card.dart';
 import 'record_form_dialog.dart';
 import 'package:printing/printing.dart';
 import '../models/solar_quotation.dart';
@@ -1163,6 +1164,16 @@ class _RecordDetailsDialogState extends State<RecordDetailsDialog> {
                           ],
                         ),
                       ),
+                    // Customer Site GPS Location & Sharing
+                    WebCustomerGpsLocationCard(
+                      record: _record,
+                      canEdit: _canEditCustomer,
+                      onRecordUpdated: (updated) {
+                        setState(() => _record = updated);
+                        widget.onRecordUpdated?.call();
+                      },
+                    ),
+                    const SizedBox(height: 16),
                     // Visual Workflow Timeline Tracker
                     _buildVisualTimeline(),
                     const SizedBox(height: 20),

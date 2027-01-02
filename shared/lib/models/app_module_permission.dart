@@ -45,6 +45,15 @@ class AppModuleRegistry {
       icon: Icons.wb_sunny_outlined,
     ),
     AppModuleDefinition(
+      key: 'pm_inverter',
+      nameEn: 'PM Surya Ghar Inverter Data',
+      nameMr: 'इन्व्हर्टर डेटा व सिरीयल अपलोड',
+      descriptionEn: 'Barcode/QR serial scan, inverter photo upload, manufacturer list & Excel export',
+      descriptionMr: 'बारकोड स्कॅन, इन्व्हर्टर सिरीयल फोटो अपलोड, कंपनी यादी व एक्सेल रिपोर्ट',
+      category: 'Operations',
+      icon: Icons.bolt_rounded,
+    ),
+    AppModuleDefinition(
       key: 'loan',
       nameEn: 'Bank Loans & Sanctions',
       nameMr: 'बँक कर्ज, मंजुरी व कागदपत्रे',

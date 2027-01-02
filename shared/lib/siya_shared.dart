@@ -63,6 +63,7 @@ export 'services/workflow_engine.dart';
 export 'i18n/sub_vendor_strings.dart';
 export 'utils/consumer_no_utils.dart';
 export 'utils/number_to_words_utils.dart';
+export 'utils/site_gps_helper.dart';
 export 'utils/solar_quotation_calculations.dart';
 export 'utils/storage_url_helper.dart';
 

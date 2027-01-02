@@ -4,6 +4,7 @@ import 'package:siya_shared/siya_shared.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/pm_surya_ghar_service.dart';
 import '../services/supabase_service.dart';
+import '../widgets/add_edit_user_dialog.dart';
 import '../widgets/pm_inverter_form_dialog.dart';
 
 class PmInverterScreen extends StatefulWidget {
@@ -50,7 +51,7 @@ class _PmInverterScreenState extends State<PmInverterScreen>
 
   bool get _canEdit {
     final r = widget.userRole.toLowerCase();
-    if (_isAdmin || _isSubVendor) return true;
+    if (_isAdmin || _isSubVendor || UserRole.isInverterCollector(r)) return true;
     if (r == 'sales' || r == 'sales_person' || r == 'viewer') {
       return false;
     }
@@ -291,6 +292,24 @@ class _PmInverterScreenState extends State<PmInverterScreen>
                       label: Text(_isExporting ? 'Exporting...' : 'Download Excel'),
                     ),
                     const SizedBox(width: 8),
+                    if (_isAdmin) ...[
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          showDialog(
+                            context: context,
+                            barrierDismissible: false,
+                            builder: (_) => AddEditUserDialog(
+                              initialRole: UserRole.inverterData,
+                              initialDepartment: 'Technical & Installation',
+                              onSaved: _loadAll,
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.person_add_outlined, size: 18),
+                        label: const Text('Add Inverter Login'),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
                     if (_canEdit)
                       FilledButton.icon(
                         onPressed: summary.pendingList.isEmpty ? null : () => _openForm(),

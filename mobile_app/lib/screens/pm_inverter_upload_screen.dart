@@ -3,7 +3,10 @@ import 'package:intl/intl.dart';
 import 'package:siya_shared/siya_shared.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/pm_surya_ghar_service.dart';
+import '../services/push_notification_service.dart';
 import '../services/supabase_service.dart';
+import '../utils/back_navigation_helper.dart';
+import 'login_screen.dart';
 import 'pm_inverter_form_mobile_screen.dart';
 
 class PmInverterUploadScreen extends StatefulWidget {
@@ -11,6 +14,7 @@ class PmInverterUploadScreen extends StatefulWidget {
   final Map<String, dynamic>? userProfile;
   final List<PmCompletedInstallationItem>? initialItemsForTesting;
   final String? initialCustomerId;
+  final bool isDedicatedLogin;
 
   const PmInverterUploadScreen({
     super.key,
@@ -18,6 +22,7 @@ class PmInverterUploadScreen extends StatefulWidget {
     this.userProfile,
     this.initialItemsForTesting,
     this.initialCustomerId,
+    this.isDedicatedLogin = false,
   });
 
   @override
@@ -37,6 +42,7 @@ class _PmInverterUploadScreenState extends State<PmInverterUploadScreen>
   List<String> _manufacturers = List<String>.of(PmInverterManufacturer.defaultList);
   String _query = '';
   bool _didAutoOpenInitialCustomer = false;
+  DateTime? _lastBackPressTime;
   RealtimeChannel? _rtChannel;
 
   PmInverterRepository get _repo => PmInverterRepository(SupabaseService.client);
@@ -51,9 +57,14 @@ class _PmInverterUploadScreenState extends State<PmInverterUploadScreen>
     return r == 'sub_vendor' || r == 'vendor';
   }
 
+  bool get _isInverterCollector =>
+      UserRole.isInverterCollector(widget.userRole);
+
+  bool get _showDedicatedShell => widget.isDedicatedLogin || _isInverterCollector;
+
   bool get _canEdit {
     final r = widget.userRole.toLowerCase();
-    if (_isAdmin || _isSubVendor) return true;
+    if (_isAdmin || _isSubVendor || _isInverterCollector) return true;
     if (r == 'sales' || r == 'sales_person' || r == 'viewer') {
       return false;
     }
@@ -156,6 +167,35 @@ class _PmInverterUploadScreenState extends State<PmInverterUploadScreen>
     });
   }
 
+  Future<void> _signOut() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Sign Out'),
+        content: const Text('Are you sure you want to sign out of SIYA ONE?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            child: const Text('Sign Out'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    try {
+      await PushNotificationService.deactivateOnLogout();
+    } catch (_) {}
+    await SupabaseService.signOut();
+    if (mounted) {
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const MobileLoginScreen()),
+        (route) => false,
+      );
+    }
+  }
+
   Future<void> _exportExcel() async {
     if (_isExporting || _items.isEmpty) return;
     setState(() => _isExporting = true);
@@ -247,9 +287,14 @@ class _PmInverterUploadScreenState extends State<PmInverterUploadScreen>
     final pendingFiltered = PmInverterEngine.searchItems(summary.pendingList, _query);
     final updatedFiltered = PmInverterEngine.searchItems(summary.updatedList, _query);
 
-    return Scaffold(
+    final scaffold = Scaffold(
       appBar: AppBar(
-        title: Text(_isSubVendor ? 'My Inverter Data Upload' : 'Inverter Data Upload'),
+        automaticallyImplyLeading: !_showDedicatedShell,
+        title: Text(
+          _isSubVendor
+              ? 'My Inverter Data Upload'
+              : (_showDedicatedShell ? 'SIYA ONE — Inverter Data' : 'Inverter Data Upload'),
+        ),
         actions: [
           IconButton(
             tooltip: 'Download Excel',
@@ -267,6 +312,12 @@ class _PmInverterUploadScreenState extends State<PmInverterUploadScreen>
             onPressed: _loadAll,
             icon: const Icon(Icons.refresh_rounded),
           ),
+          if (_showDedicatedShell)
+            IconButton(
+              tooltip: 'Sign Out',
+              onPressed: _signOut,
+              icon: const Icon(Icons.logout_rounded),
+            ),
         ],
       ),
       floatingActionButton: _canEdit && summary.pendingList.isNotEmpty
@@ -363,6 +414,19 @@ class _PmInverterUploadScreenState extends State<PmInverterUploadScreen>
           ),
         ],
       ),
+    );
+    if (!_showDedicatedShell) return scaffold;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        BackNavigationHelper.handleDoubleBackPress(
+          context: context,
+          lastBackPressTime: _lastBackPressTime,
+          onTimeUpdated: (t) => _lastBackPressTime = t,
+        );
+      },
+      child: scaffold,
     );
   }
 

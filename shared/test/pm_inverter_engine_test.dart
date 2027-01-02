@@ -227,5 +227,71 @@ void main() {
       expect(merged.where((e) => e.toLowerCase().contains('v-sole') || e.toLowerCase().contains('v sole')).length, equals(1));
       expect(merged, contains('Luminous'));
     });
+
+    test('6. Inverter Data Collector role permissions grant ONLY pm_inverter module access', () {
+      expect(UserRole.isInverterCollector(UserRole.inverterData), isTrue);
+      expect(UserRole.isInverterCollector('inverter_collector'), isTrue);
+      expect(UserRole.isInverterCollector('sales'), isFalse);
+
+      final perms = UserRole.defaultPermissions(UserRole.inverterData);
+      expect(perms.keys.toList(), equals(['pm_inverter']));
+      expect(perms['pm_inverter'], equals(['view', 'create', 'edit']));
+    });
+
+    test('7. Sub Vendor & Staff eligibility exclude un-registered pre-portal leads while keeping portal & completed sites', () {
+      // Unregistered lead: no VSA, Not Started, no inverter record -> EXCLUDED for Sub Vendor
+      expect(
+        PmInverterEngine.isEligibleForSubVendor(
+          hasAssignedSite: false,
+          installationStatus: 'Not Started',
+          hasExistingInverterRecord: false,
+        ),
+        isFalse,
+      );
+
+      // Assigned site in VSA that is STILL un-registered (Pending, no applicationId/flag) -> EXCLUDED
+      expect(
+        PmInverterEngine.isEligibleForSubVendor(
+          hasAssignedSite: true,
+          installationStatus: 'Not Started',
+          hasExistingInverterRecord: false,
+          inverterCollectionRequired: false,
+          applicationId: '',
+        ),
+        isFalse,
+      );
+
+      // Registered assigned site in VSA (with applicationId / portal flag) -> INCLUDED
+      expect(
+        PmInverterEngine.isEligibleForSubVendor(
+          hasAssignedSite: true,
+          installationStatus: 'Not Started',
+          hasExistingInverterRecord: false,
+          inverterCollectionRequired: true,
+          applicationId: 'NP-MHSED26-17598258',
+        ),
+        isTrue,
+      );
+
+      // Completed installation even without VSA -> INCLUDED
+      expect(
+        PmInverterEngine.isEligibleForSubVendor(
+          hasAssignedSite: false,
+          installationStatus: 'Installation Completed',
+          hasExistingInverterRecord: false,
+        ),
+        isTrue,
+      );
+
+      // Staff/Admin: portal-flagged Excel site (Not Started in installation_status) -> INCLUDED
+      expect(
+        PmInverterEngine.isEligibleForStaffOrAdmin(
+          installationStatus: 'Not Started',
+          inverterCollectionRequired: true,
+          hasExistingInverterRecord: false,
+        ),
+        isTrue,
+      );
+    });
   });
 }

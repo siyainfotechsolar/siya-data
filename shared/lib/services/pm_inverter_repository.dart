@@ -114,7 +114,7 @@ class PmInverterRepository {
     bool forSubVendor = false,
   }) async {
     const consumerCols =
-        'id, consumer_no, name, mobile, address, village_city, system_capacity, site_type, installation_status, installation_date, updated_at';
+        'id, consumer_no, application_id, name, mobile, address, village_city, system_capacity, site_type, installation_status, installation_date, inverter_collection_required, updated_at';
 
     var consumerQuery = client
         .from('consumer_records')
@@ -123,10 +123,12 @@ class PmInverterRepository {
         .eq('is_merged', false);
 
     if (!forSubVendor) {
-      consumerQuery = consumerQuery.ilike('installation_status', '%completed%');
+      consumerQuery = consumerQuery.or(
+        'installation_status.ilike.%completed%,inverter_collection_required.eq.true',
+      );
     }
 
-    final results = await Future.wait([
+    final results = await Future.wait<dynamic>([
       consumerQuery.order('name', ascending: true),
       client
           .from('pm_surya_ghar_registrations')
@@ -136,6 +138,10 @@ class PmInverterRepository {
           .from('pm_inverter_records')
           .select('*')
           .eq('is_active', true),
+      if (forSubVendor)
+        client
+            .from('vendor_site_assignments')
+            .select('customer_id, status'),
     ]);
 
     final consumerRows = (results[0] as List)
@@ -147,6 +153,17 @@ class PmInverterRepository {
     final inverterRows = (results[2] as List)
         .map((e) => PmInverterRecord.fromJson(Map<String, dynamic>.from(e as Map)))
         .toList();
+
+    final Set<String> assignedSiteCustomerIds = {};
+    if (forSubVendor && results.length > 3) {
+      for (final row in (results[3] as List)) {
+        final m = row as Map;
+        final st = (m['status']?.toString() ?? 'active').trim().toLowerCase();
+        if (st == 'cancelled') continue;
+        final cid = m['customer_id']?.toString() ?? '';
+        if (cid.isNotEmpty) assignedSiteCustomerIds.add(cid);
+      }
+    }
 
     if (!forSubVendor && inverterRows.isNotEmpty) {
       final loadedIds = consumerRows
@@ -196,6 +213,28 @@ class PmInverterRepository {
 
       final id = c['id']?.toString() ?? '';
       if (id.isEmpty) continue;
+
+      final hasExistingInverter = invByCustomerId.containsKey(id);
+      final instStatus = c['installation_status']?.toString() ?? 'Installation Completed';
+      final invRequired = c['inverter_collection_required'] as bool? ?? false;
+      final appId = c['application_id']?.toString() ?? '';
+      if (forSubVendor) {
+        if (!PmInverterEngine.isEligibleForSubVendor(
+          hasAssignedSite: assignedSiteCustomerIds.contains(id),
+          installationStatus: instStatus,
+          hasExistingInverterRecord: hasExistingInverter,
+          inverterCollectionRequired: invRequired,
+          applicationId: appId,
+        )) {
+          continue;
+        }
+      } else if (!PmInverterEngine.isEligibleForStaffOrAdmin(
+        installationStatus: instStatus,
+        inverterCollectionRequired: invRequired,
+        hasExistingInverterRecord: hasExistingInverter,
+      )) {
+        continue;
+      }
 
       final rawCno = c['consumer_no']?.toString() ?? '';
       final normCno = ConsumerNoNormalizer.normalize(rawCno);

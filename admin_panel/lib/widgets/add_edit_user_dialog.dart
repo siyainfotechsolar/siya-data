@@ -78,6 +78,8 @@ class _AddEditUserDialogState extends State<AddEditUserDialog> with SingleTicker
         _departmentCtrl.text = widget.initialDepartment!;
       } else if (_selectedRole.toLowerCase() == UserRole.sales) {
         _departmentCtrl.text = 'Sales & Marketing';
+      } else if (UserRole.isInverterCollector(_selectedRole)) {
+        _departmentCtrl.text = 'Technical & Installation';
       }
     }
     _permissions = u != null
@@ -127,6 +129,8 @@ class _AddEditUserDialogState extends State<AddEditUserDialog> with SingleTicker
       _permissions = UserRole.defaultPermissions(newRole);
       if (widget.user == null && newRole.toLowerCase() == UserRole.sales && _departmentCtrl.text.trim().isEmpty) {
         _departmentCtrl.text = 'Sales & Marketing';
+      } else if (widget.user == null && UserRole.isInverterCollector(newRole) && _departmentCtrl.text.trim().isEmpty) {
+        _departmentCtrl.text = 'Technical & Installation';
       }
     });
   }

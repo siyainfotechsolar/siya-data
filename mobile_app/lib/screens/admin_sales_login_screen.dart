@@ -126,6 +126,9 @@ class _AdminSalesLoginScreenState extends State<AdminSalesLoginScreen> {
       if (_roleFilter == 'sales' && role != 'sales' && role != 'sales_person') {
         return false;
       }
+      if (_roleFilter == 'inverter_data' && !UserRole.isInverterCollector(role)) {
+        return false;
+      }
       if (q.isNotEmpty) {
         final name = (u['full_name'] ?? '').toString().toLowerCase();
         final empId = (u['employee_id'] ?? '').toString().toLowerCase();
@@ -230,6 +233,7 @@ class _AdminSalesLoginScreenState extends State<AdminSalesLoginScreen> {
                     ),
                     items: const [
                       DropdownMenuItem(value: 'sales', child: Text('Sales Person')),
+                      DropdownMenuItem(value: 'inverter_data', child: Text('Inverter Data Collector')),
                       DropdownMenuItem(value: 'office_staff', child: Text('Office Staff')),
                       DropdownMenuItem(value: 'loan_staff', child: Text('Loan Staff')),
                       DropdownMenuItem(value: 'installation_staff', child: Text('Installation Staff')),
@@ -391,7 +395,9 @@ class _AdminSalesLoginScreenState extends State<AdminSalesLoginScreen> {
                                   'p_employee_id': loginId,
                                   'p_department': selectedRole == 'sales'
                                       ? 'Sales & Marketing'
-                                      : 'General Operations',
+                                      : (UserRole.isInverterCollector(selectedRole)
+                                          ? 'Technical & Installation'
+                                          : 'General Operations'),
                                   'p_status': 'Active',
                                   'p_permissions': UserRole.defaultPermissions(selectedRole),
                                   'p_remarks': 'Created via SIYA ONE Android App',
@@ -678,20 +684,29 @@ Password: $password''';
                   onChanged: (_) => setState(() {}),
                 ),
                 const SizedBox(height: 8),
-                Row(
-                  children: [
-                    ChoiceChip(
-                      label: const Text('Sales Persons'),
-                      selected: _roleFilter == 'sales',
-                      onSelected: (_) => setState(() => _roleFilter = 'sales'),
-                    ),
-                    const SizedBox(width: 8),
-                    ChoiceChip(
-                      label: const Text('All Users'),
-                      selected: _roleFilter == 'all',
-                      onSelected: (_) => setState(() => _roleFilter = 'all'),
-                    ),
-                  ],
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      ChoiceChip(
+                        label: const Text('Sales Persons'),
+                        selected: _roleFilter == 'sales',
+                        onSelected: (_) => setState(() => _roleFilter = 'sales'),
+                      ),
+                      const SizedBox(width: 8),
+                      ChoiceChip(
+                        label: const Text('Inverter Login'),
+                        selected: _roleFilter == 'inverter_data',
+                        onSelected: (_) => setState(() => _roleFilter = 'inverter_data'),
+                      ),
+                      const SizedBox(width: 8),
+                      ChoiceChip(
+                        label: const Text('All Users'),
+                        selected: _roleFilter == 'all',
+                        onSelected: (_) => setState(() => _roleFilter = 'all'),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),

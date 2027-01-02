@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:siya_shared/siya_shared.dart' show SubVendorQuotationSyncHelper;
+import 'package:siya_shared/siya_shared.dart'
+    show SiteGpsHelper, SubVendorQuotationSyncHelper;
 import '../models/consumer_record.dart';
 import '../models/customer_misc_action.dart';
 import '../models/customer_issue.dart';
@@ -754,6 +755,126 @@ class MobileRecordService {
           entityType: 'consumer_record',
           entityId: recordId,
           action: 'UPDATE_PROFILE',
+          payload: updatePayload,
+          userId: user?.id,
+          createdAt: DateTime.now(),
+        ),
+      );
+      return localUpdated;
+    }
+  }
+
+  /// Updates the customer's site GPS coordinates cleanly (Online + Offline-First).
+  static Future<ConsumerRecord> updateCustomerGpsLocation({
+    required ConsumerRecord record,
+    required double latitude,
+    required double longitude,
+    double? accuracyMeters,
+    required String source, // 'gps' | 'manual'
+  }) async {
+    final recordId = record.id;
+    if (recordId == null || recordId.isEmpty) {
+      throw Exception('Cannot save GPS location without a customer record ID.');
+    }
+
+    final isManual = source.toLowerCase() == 'manual';
+    final validationError = SiteGpsHelper.validateCoordinates(
+      latitude: latitude,
+      longitude: longitude,
+      accuracyMeters: accuracyMeters,
+      isManual: isManual,
+    );
+    if (validationError != null) {
+      throw Exception(validationError);
+    }
+
+    final user = SupabaseService.currentUser;
+    final actorName = (user?.userMetadata?['full_name']?.toString().trim().isNotEmpty == true)
+        ? user!.userMetadata!['full_name'].toString().trim()
+        : (user?.email?.split('@').first ?? 'Staff');
+    final now = DateTime.now().toUtc();
+    final nowIso = now.toIso8601String();
+
+    final updatePayload = <String, dynamic>{
+      'site_latitude': latitude,
+      'site_longitude': longitude,
+      'site_gps_accuracy_meters': accuracyMeters,
+      'site_gps_source': isManual ? 'manual' : 'gps',
+      'site_gps_captured_at': nowIso,
+      'site_gps_captured_by': user?.id,
+      'site_gps_captured_by_name': actorName,
+      'updated_at': nowIso,
+    };
+    if (user != null) {
+      updatePayload['updated_by'] = user.id;
+    }
+
+    final localUpdated = record.copyWith(
+      siteLatitude: latitude,
+      siteLongitude: longitude,
+      siteGpsAccuracyMeters: accuracyMeters,
+      siteGpsSource: isManual ? 'manual' : 'gps',
+      siteGpsCapturedAt: now,
+      siteGpsCapturedBy: user?.id,
+      siteGpsCapturedByName: actorName,
+      updatedAt: now,
+      updatedBy: user?.id,
+    );
+
+    await AppDatabase.upsertConsumerRecord(localUpdated, syncStatus: 'Pending Sync');
+
+    if (ConnectivityService.isOffline) {
+      await AppDatabase.enqueueOperation(
+        OfflineOperation(
+          operationId: 'op_${DateTime.now().microsecondsSinceEpoch}',
+          entityType: 'consumer_record',
+          entityId: recordId,
+          action: 'UPDATE_GPS',
+          payload: updatePayload,
+          userId: user?.id,
+          createdAt: DateTime.now(),
+        ),
+      );
+      return localUpdated;
+    }
+
+    try {
+      final response = await _client
+          .from('consumer_records')
+          .update(updatePayload)
+          .eq('id', recordId)
+          .select()
+          .single();
+
+      final synced = ConsumerRecord.fromJson(response);
+      await AppDatabase.upsertConsumerRecord(synced, syncStatus: 'SYNCED');
+
+      try {
+        await _client.from('audit_logs').insert({
+          'record_id': recordId,
+          'consumer_no': record.consumerNo,
+          'action': 'UPDATE',
+          'field_name': 'Site GPS Location',
+          'old_value': record.hasSiteGps
+              ? SiteGpsHelper.formatCoordinates(record.siteLatitude!, record.siteLongitude!)
+              : null,
+          'new_value':
+              '${SiteGpsHelper.formatCoordinates(latitude, longitude)} (${isManual ? "manual" : "gps"})',
+          'changed_by': user?.id,
+          'source': 'Mobile App',
+          'created_at': nowIso,
+        });
+      } catch (_) {}
+
+      return synced;
+    } catch (e) {
+      _log('updateCustomerGpsLocation', e, context: 'recordId=$recordId');
+      await AppDatabase.enqueueOperation(
+        OfflineOperation(
+          operationId: 'op_${DateTime.now().microsecondsSinceEpoch}',
+          entityType: 'consumer_record',
+          entityId: recordId,
+          action: 'UPDATE_GPS',
           payload: updatePayload,
           userId: user?.id,
           createdAt: DateTime.now(),

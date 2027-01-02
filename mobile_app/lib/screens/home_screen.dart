@@ -182,6 +182,18 @@ class _MobileHomeScreenState extends State<MobileHomeScreen> {
       );
       return;
     }
+    if (UserRole.isInverterCollector(role ?? '') && mounted) {
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (_) => PmInverterUploadScreen(
+            userRole: role!,
+            userProfile: profile,
+            isDedicatedLogin: true,
+          ),
+        ),
+      );
+      return;
+    }
     if (mounted) setState(() => _userProfile = profile);
     if (_isSalesPerson) {
       _loadSalesPersonLeads();

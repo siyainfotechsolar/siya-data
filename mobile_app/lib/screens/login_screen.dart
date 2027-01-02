@@ -2,10 +2,12 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:siya_shared/siya_shared.dart';
 import '../services/record_service.dart';
 import '../services/sub_vendor_service.dart';
 import '../services/supabase_service.dart';
 import 'home_screen.dart';
+import 'pm_inverter_upload_screen.dart';
 import 'sales_person_dashboard_screen.dart';
 import 'sub_vendor_dashboard_screen.dart';
 
@@ -152,6 +154,20 @@ class _MobileLoginScreenState extends State<MobileLoginScreen> {
           if (mounted) {
             Navigator.of(context).pushReplacement(
               MaterialPageRoute(builder: (_) => const SalesPersonDashboardScreen()),
+            );
+          }
+          return;
+        }
+        if (UserRole.isInverterCollector(role ?? '')) {
+          if (mounted) {
+            Navigator.of(context).pushReplacement(
+              MaterialPageRoute(
+                builder: (_) => PmInverterUploadScreen(
+                  userRole: role!,
+                  userProfile: profile,
+                  isDedicatedLogin: true,
+                ),
+              ),
             );
           }
           return;

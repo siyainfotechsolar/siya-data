@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../utils/consumer_no_utils.dart';
+import '../utils/site_gps_helper.dart';
 import '../services/workflow_engine.dart';
 
 enum PriorityLevel {
@@ -156,8 +157,28 @@ class ConsumerRecord {
   final String siteType; // 'Subsidy', 'Non-Subsidy'
   final String? systemCapacity; // e.g. '3 kW', '5 kW'
   final String? systemType; // e.g. 'On-Grid', 'Off-Grid', 'Hybrid', 'Solar Pump'
+  final String? villageCity;
+
+  // --- Site GPS Location ---
+  final double? siteLatitude;
+  final double? siteLongitude;
+  final double? siteGpsAccuracyMeters;
+  final String? siteGpsSource; // 'gps' | 'manual'
+  final DateTime? siteGpsCapturedAt;
+  final String? siteGpsCapturedBy;
+  final String? siteGpsCapturedByName;
 
   bool get isDeleted => deleted;
+  bool get hasSiteGps =>
+      siteLatitude != null &&
+      siteLongitude != null &&
+      !(siteLatitude == 0 && siteLongitude == 0);
+  String? get googleMapsViewUrl =>
+      hasSiteGps ? SiteGpsHelper.buildGoogleMapsViewUrl(siteLatitude!, siteLongitude!) : null;
+  String? get googleMapsNavigateUrl =>
+      hasSiteGps ? SiteGpsHelper.buildGoogleMapsNavigateUrl(siteLatitude!, siteLongitude!) : null;
+  String get displayVillage =>
+      SiteGpsHelper.resolveVillage(villageCity: villageCity, address: address);
   bool get isLoanCustomer => loanRequired.trim().toLowerCase() == 'yes';
   bool get isNonSubsidy => siteType.trim().toLowerCase() == 'non-subsidy';
   bool get isSubsidy => !isNonSubsidy;
@@ -284,6 +305,14 @@ class ConsumerRecord {
     this.siteType = 'Subsidy',
     this.systemCapacity,
     this.systemType,
+    this.villageCity,
+    this.siteLatitude,
+    this.siteLongitude,
+    this.siteGpsAccuracyMeters,
+    this.siteGpsSource,
+    this.siteGpsCapturedAt,
+    this.siteGpsCapturedBy,
+    this.siteGpsCapturedByName,
   });
 
   // --- Computed Normalized Keys & Priority Engine ---
@@ -571,6 +600,22 @@ class ConsumerRecord {
       siteType: json['site_type'] as String? ?? 'Subsidy',
       systemCapacity: json['system_capacity'] as String?,
       systemType: json['system_type'] as String?,
+      villageCity: json['village_city'] as String?,
+      siteLatitude: (json['site_latitude'] is num)
+          ? (json['site_latitude'] as num).toDouble()
+          : double.tryParse(json['site_latitude']?.toString() ?? ''),
+      siteLongitude: (json['site_longitude'] is num)
+          ? (json['site_longitude'] as num).toDouble()
+          : double.tryParse(json['site_longitude']?.toString() ?? ''),
+      siteGpsAccuracyMeters: (json['site_gps_accuracy_meters'] is num)
+          ? (json['site_gps_accuracy_meters'] as num).toDouble()
+          : double.tryParse(json['site_gps_accuracy_meters']?.toString() ?? ''),
+      siteGpsSource: json['site_gps_source'] as String?,
+      siteGpsCapturedAt: json['site_gps_captured_at'] != null
+          ? DateTime.tryParse(json['site_gps_captured_at'].toString())
+          : null,
+      siteGpsCapturedBy: json['site_gps_captured_by'] as String?,
+      siteGpsCapturedByName: json['site_gps_captured_by_name'] as String?,
     );
   }
 
@@ -623,6 +668,25 @@ class ConsumerRecord {
       'system_capacity': systemCapacity,
       'system_type': systemType,
     };
+
+    if (villageCity != null && villageCity!.trim().isNotEmpty) {
+      map['village_city'] = villageCity!.trim();
+    }
+    if (siteLatitude != null) map['site_latitude'] = siteLatitude;
+    if (siteLongitude != null) map['site_longitude'] = siteLongitude;
+    if (siteGpsAccuracyMeters != null) map['site_gps_accuracy_meters'] = siteGpsAccuracyMeters;
+    if (siteGpsSource != null && siteGpsSource!.trim().isNotEmpty) {
+      map['site_gps_source'] = siteGpsSource!.trim();
+    }
+    if (siteGpsCapturedAt != null) {
+      map['site_gps_captured_at'] = siteGpsCapturedAt!.toUtc().toIso8601String();
+    }
+    if (siteGpsCapturedBy != null && siteGpsCapturedBy!.trim().isNotEmpty) {
+      map['site_gps_captured_by'] = siteGpsCapturedBy!.trim();
+    }
+    if (siteGpsCapturedByName != null && siteGpsCapturedByName!.trim().isNotEmpty) {
+      map['site_gps_captured_by_name'] = siteGpsCapturedByName!.trim();
+    }
 
     if (paymentDueDate != null) map['payment_due_date'] = paymentDueDate!.toIso8601String().split('T')[0];
 
@@ -744,6 +808,14 @@ class ConsumerRecord {
     String? siteType,
     String? systemCapacity,
     String? systemType,
+    String? villageCity,
+    double? siteLatitude,
+    double? siteLongitude,
+    double? siteGpsAccuracyMeters,
+    String? siteGpsSource,
+    DateTime? siteGpsCapturedAt,
+    String? siteGpsCapturedBy,
+    String? siteGpsCapturedByName,
   }) {
     return ConsumerRecord(
       id: id ?? this.id,
@@ -826,6 +898,14 @@ class ConsumerRecord {
       siteType: siteType ?? this.siteType,
       systemCapacity: systemCapacity ?? this.systemCapacity,
       systemType: systemType ?? this.systemType,
+      villageCity: villageCity ?? this.villageCity,
+      siteLatitude: siteLatitude ?? this.siteLatitude,
+      siteLongitude: siteLongitude ?? this.siteLongitude,
+      siteGpsAccuracyMeters: siteGpsAccuracyMeters ?? this.siteGpsAccuracyMeters,
+      siteGpsSource: siteGpsSource ?? this.siteGpsSource,
+      siteGpsCapturedAt: siteGpsCapturedAt ?? this.siteGpsCapturedAt,
+      siteGpsCapturedBy: siteGpsCapturedBy ?? this.siteGpsCapturedBy,
+      siteGpsCapturedByName: siteGpsCapturedByName ?? this.siteGpsCapturedByName,
     );
   }
 }

@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:siya_shared/siya_shared.dart';
 import 'screens/login_screen.dart';
 import 'screens/home_screen.dart';
+import 'screens/pm_inverter_upload_screen.dart';
 import 'screens/sales_person_dashboard_screen.dart';
 import 'screens/sub_vendor_dashboard_screen.dart';
 import 'screens/create_task_screen.dart';
@@ -441,7 +443,8 @@ class _AuthenticatedRoleRouterState extends State<_AuthenticatedRoleRouter> {
         if (metaRole == 'sub_vendor' ||
             metaRole == 'vendor' ||
             metaRole == 'sales' ||
-            metaRole == 'sales_person') {
+            metaRole == 'sales_person' ||
+            UserRole.isInverterCollector(metaRole ?? '')) {
           setState(() => _resolvedRole = metaRole);
         } else {
           // Fail closed to login when profile check cannot confirm active non-restricted user
@@ -466,6 +469,12 @@ class _AuthenticatedRoleRouterState extends State<_AuthenticatedRoleRouter> {
     }
     if (_resolvedRole == 'sales' || _resolvedRole == 'sales_person') {
       return const SalesPersonDashboardScreen();
+    }
+    if (UserRole.isInverterCollector(_resolvedRole!)) {
+      return PmInverterUploadScreen(
+        userRole: _resolvedRole!,
+        isDedicatedLogin: true,
+      );
     }
     return const MobileHomeScreen();
   }
