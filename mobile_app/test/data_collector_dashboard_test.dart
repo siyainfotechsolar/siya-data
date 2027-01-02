@@ -400,6 +400,13 @@ void main() {
       expect(find.text('All (2)'), findsOneWidget);
       expect(find.text('JAKIR BHIKAN PATEL'), findsOneWidget);
       expect(find.text('Vishwas Patil'), findsNothing);
+
+      // Opening Inverter Data form keeps GPS optional
+      await tester.ensureVisible(find.text('Upload Inverter'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Upload Inverter'));
+      await tester.pumpAndSettle();
+      expect(find.text('Site GPS Location (Optional)'), findsOneWidget);
     });
   });
 }

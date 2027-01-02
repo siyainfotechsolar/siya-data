@@ -415,7 +415,10 @@ class _DataCollectorWebDashboardScreenState
                       ),
                     ),
                     const SizedBox(height: 14),
-                    const Text('2. GPS Details (Optional)', style: TextStyle(fontWeight: FontWeight.w800, color: _sky)),
+                    Text(
+                      _canEditGps ? '2. GPS Details * (Compulsory)' : '2. GPS Details',
+                      style: const TextStyle(fontWeight: FontWeight.w800, color: _sky),
+                    ),
                     const SizedBox(height: 8),
                     Row(
                       children: [

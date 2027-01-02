@@ -414,7 +414,7 @@ class _DataCollectorDashboardScreenState
           pendingCustomers: pendingList.isNotEmpty ? pendingList : [hydrated],
           initialManufacturers: _manufacturers,
           isAdmin: false,
-          requireSiteGps: _canEditGps,
+          requireSiteGps: false,
         ),
       ),
     );

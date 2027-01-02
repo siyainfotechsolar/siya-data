@@ -164,7 +164,7 @@ class _PmInverterUploadScreenState extends State<PmInverterUploadScreen>
           pendingCustomers: summary.pendingList,
           initialManufacturers: _manufacturers,
           isAdmin: _isAdmin,
-          requireSiteGps: _isInverterCollector,
+          requireSiteGps: false,
         ),
       ),
     );
