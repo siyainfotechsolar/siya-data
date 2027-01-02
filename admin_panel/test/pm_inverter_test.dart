@@ -83,10 +83,18 @@ void main() {
       expect(find.text('Pending (1)'), findsOneWidget);
       expect(find.text('Completed / Updated (1)'), findsOneWidget);
       expect(find.textContaining('Shankarrao Pawar'), findsOneWidget);
+      expect(find.text('C.No: 097030010799'), findsOneWidget);
+
+      await tester.tap(find.text('C.No: 097030010799'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(copiedClipboardText, equals('097030010799'));
+      expect(find.text('Consumer Number copied: 097030010799'), findsOneWidget);
 
       await tester.tap(find.text('Completed / Updated (1)'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Vishwas Patil'), findsOneWidget);
+      expect(find.text('C.No: 096580018570'), findsOneWidget);
       expect(find.text('S/N: GW-778899'), findsOneWidget);
       expect(find.text('Copy S/N'), findsOneWidget);
       expect(find.text('Download Photo'), findsOneWidget);

@@ -177,18 +177,26 @@ class _PmInverterScreenState extends State<PmInverterScreen>
 
   bool _downloadingPhoto = false;
 
-  Future<void> _copySerial(String serial) async {
-    final clean = serial.trim();
+  Future<void> _copyValue(String label, String value) async {
+    final clean = value.trim();
     if (clean.isEmpty) return;
     await Clipboard.setData(ClipboardData(text: clean));
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Serial Number copied: $clean'),
-        backgroundColor: const Color(0xFF059669),
-      ),
-    );
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('$label copied: $clean'),
+          backgroundColor: const Color(0xFF059669),
+        ),
+      );
   }
+
+  Future<void> _copySerial(String serial) =>
+      _copyValue('Serial Number', serial);
+
+  Future<void> _copyConsumerNo(String consumerNo) =>
+      _copyValue('Consumer Number', consumerNo);
 
   Future<void> _deleteInverter(PmCompletedInstallationItem item) async {
     if (!_isAdmin || item.inverterRecord == null) return;
@@ -343,7 +351,19 @@ class _PmInverterScreenState extends State<PmInverterScreen>
                   ),
                 ],
               ),
-              Text('Consumer No: ${item.normalizedConsumerNo} • Village: ${item.displayVillage}'),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text('Consumer No: ${item.normalizedConsumerNo} • Village: ${item.displayVillage}'),
+                  ),
+                  if (item.normalizedConsumerNo.trim().isNotEmpty)
+                    TextButton.icon(
+                      onPressed: () => _copyConsumerNo(item.normalizedConsumerNo),
+                      icon: const Icon(Icons.copy_rounded, size: 16),
+                      label: const Text('Copy C.No'),
+                    ),
+                ],
+              ),
               Text('Photo File: ${inv.photoFileName}'),
               if (inv.uploadedByName != null && inv.uploadedByName!.trim().isNotEmpty)
                 Text('Uploaded By: ${inv.uploadedByName}'),
@@ -687,12 +707,22 @@ class _PmInverterScreenState extends State<PmInverterScreen>
                     '${item.mobile.trim().isNotEmpty ? " • Mobile: ${item.mobile.trim()}" : ""}'
                     '${item.hasSiteGps ? " • GPS: ${SiteGpsHelper.formatCoordinates(item.siteLatitude!, item.siteLongitude!)}" : " • GPS: Pending"}',
                   ),
-                  if (inv != null) ...[
-                    const SizedBox(height: 4),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 4,
-                      children: [
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (item.normalizedConsumerNo.trim().isNotEmpty)
+                        ActionChip(
+                          avatar: const Icon(Icons.copy_rounded, size: 14),
+                          tooltip: 'Copy Consumer Number',
+                          label: Text('C.No: ${item.normalizedConsumerNo}'),
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () =>
+                              _copyConsumerNo(item.normalizedConsumerNo),
+                        ),
+                      if (inv != null) ...[
                         Chip(
                           label: Text(inv.manufacturerName),
                           visualDensity: VisualDensity.compact,
@@ -711,8 +741,8 @@ class _PmInverterScreenState extends State<PmInverterScreen>
                             style: const TextStyle(fontSize: 11.5),
                           ),
                       ],
-                    ),
-                  ],
+                    ],
+                  ),
                 ],
               ),
               trailing: Wrap(

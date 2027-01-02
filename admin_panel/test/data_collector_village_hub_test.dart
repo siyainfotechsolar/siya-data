@@ -113,7 +113,8 @@ void main() {
       expect(find.text('SIYA ONE — Data Collector & Village Management'), findsOneWidget);
       expect(find.text('Shankarrao Pawar'), findsOneWidget);
       expect(find.text('Polycab (5 kW) • PC-7788'), findsOneWidget);
-      expect(find.byIcon(Icons.copy_rounded), findsOneWidget);
+      expect(find.byTooltip('Copy Consumer No'), findsNWidgets(2));
+      expect(find.byTooltip('Copy Serial No'), findsOneWidget);
       expect(find.byTooltip('Download Inverter Photo'), findsOneWidget);
       expect(find.text('Inverter Pending'), findsOneWidget);
       expect(find.byIcon(Icons.call), findsNWidgets(2));

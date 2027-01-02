@@ -106,18 +106,26 @@ class _AdminDataCollectorHubScreenState
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
-  Future<void> _copySerial(String serial) async {
-    final clean = serial.trim();
+  Future<void> _copyValue(String label, String value) async {
+    final clean = value.trim();
     if (clean.isEmpty) return;
     await Clipboard.setData(ClipboardData(text: clean));
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Serial Number copied: $clean'),
-        backgroundColor: _emerald,
-      ),
-    );
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('$label copied: $clean'),
+          backgroundColor: _emerald,
+        ),
+      );
   }
+
+  Future<void> _copySerial(String serial) =>
+      _copyValue('Serial Number', serial);
+
+  Future<void> _copyConsumerNo(String consumerNo) =>
+      _copyValue('Consumer Number', consumerNo);
 
   Future<void> _deleteInverter(ConsumerRecord r, PmInverterRecord inv) async {
     if (!_isAdmin || r.id == null) return;
@@ -259,6 +267,19 @@ class _AdminDataCollectorHubScreenState
                   ),
                 ],
               ),
+              if (r.consumerNo.trim().isNotEmpty)
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text('Consumer No: ${r.consumerNo}'),
+                    ),
+                    TextButton.icon(
+                      onPressed: () => _copyConsumerNo(r.consumerNo),
+                      icon: const Icon(Icons.copy_rounded, size: 16),
+                      label: const Text('Copy C.No'),
+                    ),
+                  ],
+                ),
               Text('Capacity: ${inv.systemCapacity.isNotEmpty ? inv.systemCapacity : (r.systemCapacity ?? "-")}'),
             ],
           ),
@@ -1031,7 +1052,23 @@ class _AdminDataCollectorHubScreenState
                                   ],
                                 ),
                               ),
-                              DataCell(Text(r.consumerNo)),
+                              DataCell(
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(r.consumerNo),
+                                    if (r.consumerNo.trim().isNotEmpty) ...[
+                                      const SizedBox(width: 4),
+                                      IconButton(
+                                        tooltip: 'Copy Consumer No',
+                                        visualDensity: VisualDensity.compact,
+                                        icon: const Icon(Icons.copy_rounded, size: 15, color: _navy),
+                                        onPressed: () => _copyConsumerNo(r.consumerNo),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
                               DataCell(
                                 r.hasSiteGps
                                     ? InkWell(
@@ -1375,6 +1412,12 @@ class _AdminDataCollectorHubScreenState
       trailing: Wrap(
         spacing: 4,
         children: [
+          if (r.consumerNo.trim().isNotEmpty)
+            IconButton(
+              tooltip: 'Copy Consumer No',
+              icon: const Icon(Icons.copy_rounded, size: 17, color: _sky),
+              onPressed: () => _copyConsumerNo(r.consumerNo),
+            ),
           if (inv != null) ...[
             IconButton(
               tooltip: 'Copy Serial No',
@@ -1670,6 +1713,12 @@ class _AdminDataCollectorHubScreenState
                         trailing: Wrap(
                           spacing: 8,
                           children: [
+                            if (r.consumerNo.trim().isNotEmpty)
+                              IconButton(
+                                tooltip: 'Copy Consumer No',
+                                icon: const Icon(Icons.copy_rounded, size: 16, color: _navy),
+                                onPressed: () => _copyConsumerNo(r.consumerNo),
+                              ),
                             if (dialUrl != null)
                               OutlinedButton.icon(
                                 onPressed: () => _openUrl(dialUrl),
